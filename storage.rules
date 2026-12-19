@@ -1,0 +1,40 @@
+rules_version = '2';
+service firebase.storage {
+  match /b/{bucket}/o {
+    // قواعد لصور الملفات الشخصية
+    match /profile_photos/{userId}/{allPaths=**} {
+      allow read: if true;
+      allow write: if request.auth != null && request.auth.uid == userId;
+    }
+
+    // قواعد لصور القصائد
+    match /poem_images/{poemId}/{allPaths=**} {
+      allow read: if true;
+      allow write: if request.auth != null;
+    }
+
+    // قواعد للتسجيلات الصوتية
+    match /audio/{poemId}/{allPaths=**} {
+      allow read: if true;
+      allow write: if request.auth != null;
+    }
+
+    // قواعد لمقاطع الفيديو - المسار الرئيسي
+    match /videos/{poemId}/{allPaths=**} {
+      allow read: if true;
+      allow write: if request.auth != null;
+    }
+
+    // قواعد لمقاطع الفيديو - مسار المستخدم
+    match /user_videos/{userId}/{poemId}/{allPaths=**} {
+      allow read: if true;
+      allow write: if request.auth != null && request.auth.uid == userId;
+    }
+
+    // قواعد لمقاطع الفيديو - المسار البديل
+    match /poems/{poemId}/videos/{allPaths=**} {
+      allow read: if true;
+      allow write: if request.auth != null;
+    }
+  }
+}

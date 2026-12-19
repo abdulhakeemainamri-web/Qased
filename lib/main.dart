@@ -1,0 +1,209 @@
+import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
+import 'package:flutter_localizations/flutter_localizations.dart';
+import 'package:timeago/timeago.dart' as timeago;
+import 'package:provider/provider.dart';
+import 'core/theme/app_theme.dart';
+import 'core/services/firebase_service.dart';
+import 'core/services/auth_service.dart';
+import 'core/services/local_storage_service.dart';
+import 'core/services/notification_service.dart';
+import 'core/services/firestore_initialization_service.dart';
+import 'core/services/app_logger.dart';
+import 'core/providers/auth_provider.dart';
+import 'core/providers/theme_provider.dart';
+import 'core/providers/interactions_provider.dart';
+import 'core/providers/settings_provider.dart';
+import 'core/providers/search_provider.dart';
+import 'core/providers/connectivity_provider.dart';
+import 'core/providers/poetry_archive_provider.dart';
+import 'core/services/sync_service.dart';
+import 'features/splash/splash_screen.dart';
+import 'features/auth/auth_screen.dart';
+import 'features/home/home_screen.dart' show EnhancedHomeScreen;
+import 'features/create_poem/create_poem_screen.dart';
+import 'features/profile/profile_screen.dart';
+import 'features/search/search_screen.dart';
+import 'features/notifications/notifications_screen.dart';
+import 'features/settings/settings_screen.dart';
+
+void main() async {
+  WidgetsFlutterBinding.ensureInitialized();
+
+  // تهيئة التخزين المحلي
+  try {
+    await LocalStorageService().initialize();
+    AppLogger.success('Local Storage initialized');
+  } catch (e) {
+    AppLogger.error('Local Storage initialization error: $e');
+  }
+
+  // تهيئة Firebase
+  try {
+    await FirebaseService.initialize();
+    AppLogger.success('Firebase initialized in main');
+  } catch (e) {
+    AppLogger.error('Firebase initialization error: $e');
+  }
+
+  // تهيئة بيانات Firestore النموذجية
+  try {
+    await FirestoreInitializationService().initializeFirestore();
+  } catch (e) {
+    AppLogger.warning('Firestore initialization error (non-critical): $e');
+  }
+
+  // تهيئة خدمة الإشعارات
+  try {
+    await NotificationService().initialize();
+    AppLogger.success('Notifications initialized');
+  } catch (e) {
+    AppLogger.error('Notifications initialization error: $e');
+  }
+
+  // تعيين اللغة العربية لـ timeago
+  timeago.setLocaleMessages('ar', timeago.ArMessages());
+
+  //
+  //
+  // تعيين اتجاه النص من اليمين لليسار
+
+  SystemChrome.setPreferredOrientations([
+    DeviceOrientation.portraitUp,
+    DeviceOrientation.portraitDown,
+  ]);
+
+  // تعيين لون شريط الحالة
+
+  SystemChrome.setSystemUIOverlayStyle(
+    const SystemUiOverlayStyle(
+      statusBarColor: Colors.transparent,
+      statusBarIconBrightness: Brightness.dark,
+    ),
+  );
+
+  runApp(const QasedApp());
+}
+
+class QasedApp extends StatelessWidget {
+  const QasedApp({super.key});
+
+  @override
+  Widget build(BuildContext context) {
+    return MultiProvider(
+      providers: [
+        Provider<FirebaseService>(
+          create: (_) => FirebaseService(),
+        ),
+        Provider<AuthService>(
+          create: (_) => AuthService(),
+        ),
+        ChangeNotifierProvider<SyncService>(
+          create: (_) => SyncService(),
+        ),
+        ChangeNotifierProvider<ThemeProvider>(
+          create: (_) => ThemeProvider(),
+        ),
+        ChangeNotifierProvider<SettingsProvider>(
+          create: (_) => SettingsProvider(),
+        ),
+        ChangeNotifierProvider<AuthProvider>(
+          create: (_) => AuthProvider()..initializeAuth(),
+        ),
+        ChangeNotifierProvider<InteractionsProvider>(
+          create: (_) => InteractionsProvider(),
+        ),
+        ChangeNotifierProvider<SearchProvider>(
+          create: (_) => SearchProvider(),
+        ),
+        ChangeNotifierProvider<ConnectivityProvider>(
+          create: (_) => ConnectivityProvider(),
+        ),
+        ChangeNotifierProvider<PoetryArchiveProvider>(
+          create: (_) => PoetryArchiveProvider(),
+        ),
+      ],
+      child: Consumer<ThemeProvider>(
+        builder: (context, themeProvider, _) {
+          return MaterialApp(
+            title: 'قاصد - منصة الشعراء العرب',
+            debugShowCheckedModeBanner: false,
+
+            // الثيم
+            theme: AppTheme.lightTheme,
+            darkTheme: AppTheme.darkTheme,
+            themeMode: themeProvider.themeMode,
+
+            // اللغة والاتجاه
+            locale: const Locale('ar', 'SA'),
+            supportedLocales: const [
+              Locale('ar', 'SA'),
+              Locale('en', 'US'),
+            ],
+
+            // Localizations
+            localizationsDelegates: const [
+              GlobalMaterialLocalizations.delegate,
+              GlobalWidgetsLocalizations.delegate,
+              GlobalCupertinoLocalizations.delegate,
+            ],
+
+            // التوجيه من اليمين لليسار
+            builder: (context, child) {
+              return Directionality(
+                textDirection: TextDirection.rtl,
+                child: child!,
+              );
+            },
+
+            // الصفحة الأولى - تفحص حالة المصادقة
+            home: const _RootPage(),
+
+            // المسارات
+            routes: {
+              '/splash': (context) => const SplashScreen(),
+              '/auth': (context) => const AuthScreen(),
+              '/home': (context) => const EnhancedHomeScreen(),
+              '/create-poem': (context) => const CreatePoemScreen(),
+              '/profile': (context) => const ProfileScreen(),
+              '/search': (context) => const SearchScreen(),
+              '/notifications': (context) => const NotificationsScreen(),
+              '/settings': (context) => const SettingsScreen(),
+            },
+          );
+        },
+      ),
+    );
+  }
+}
+
+/// صفحة الاختيار - تحدد ما إذا كان المستخدم مسجل دخول أم لا
+class _RootPage extends StatelessWidget {
+  const _RootPage();
+
+  @override
+  Widget build(BuildContext context) {
+    final authProvider = context.watch<AuthProvider>();
+
+    // إذا لم يتم تهيئة المزود بعد، عرض Loading
+    if (!authProvider.isInitialized) {
+      return Scaffold(
+        body: Center(
+          child: CircularProgressIndicator(
+            valueColor: AlwaysStoppedAnimation<Color>(
+              Theme.of(context).primaryColor,
+            ),
+          ),
+        ),
+      );
+    }
+
+    // إذا كان المستخدم مسجل دخول، اعرض Home
+    // إلا فعرض Auth
+    return  authProvider.isAuthenticated
+      ? const EnhancedHomeScreen()
+      : const AuthScreen();
+
+
+  }
+}

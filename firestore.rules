@@ -1,0 +1,49 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // المستخدمون: الوصول لحسابهم فقط
+    match /users/{userId} {
+      allow read: if request.auth != null;
+      allow write: if request.auth != null && request.auth.uid == userId;
+    }
+
+    // القصائد: القراءة للجميع، الكتابة للمسجلين
+    match /poems/{poemId} {
+      allow read: if true;
+      allow create, update, delete: if request.auth != null;
+
+      // التعليقات
+      match /comments/{commentId} {
+        allow read: if true;
+        allow create: if request.auth != null;
+        allow update, delete: if request.auth != null &&
+          request.auth.uid == request.resource.data.userId;
+      }
+
+      // الإعجابات الفردية
+      match /likes/{userId} {
+        allow read: if true;
+        allow write: if request.auth != null && request.auth.uid == userId;
+      }
+
+      // المشاركات الفردية
+      match /shares/{userId} {
+        allow read: if true;
+        allow write: if request.auth != null && request.auth.uid == userId;
+      }
+
+      // المشاهدات الفردية
+      match /views/{userId} {
+        allow read: if true;
+        allow write: if request.auth != null && request.auth.uid == userId;
+      }
+    }
+
+    // ملاحظات الشعرية: للمستخدم نفسه فقط
+    match /poetry_notes/{noteId} {
+      allow read, write: if request.auth != null &&
+        request.auth.uid == resource.data.userId;
+    }
+  }
+}

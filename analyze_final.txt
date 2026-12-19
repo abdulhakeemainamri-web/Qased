@@ -1,0 +1,15 @@
+Analyzing Qased...                                              
+
+warning - Unused import: 'package:qased/core/services/app_logger.dart' - lib\core\services\app_logger.dart:1:8 - unused_import
+   info - The private field _progress could be 'final' - lib\features\create_poem\widgets\video_compression_dialog.dart:22:10 - prefer_final_fields
+   info - Don't use 'BuildContext's across async gaps, guarded by an unrelated 'mounted' check - lib\features\home\widgets\enhanced_poem_card.dart:859:48 - use_build_context_synchronously
+  error - The argument type 'String' can't be assigned to the parameter type 'ShareParams'.  - lib\features\poetry_archive\poetry_archive_screen.dart:842:7 - argument_type_not_assignable
+  error - The named parameter 'subject' isn't defined - lib\features\poetry_archive\poetry_archive_screen.dart:843:7 - undefined_named_parameter
+   info - 'withOpacity' is deprecated and shouldn't be used. Use .withValues() to avoid precision loss - lib\features\poetry_archive\select_poem_screen.dart:159:59 - deprecated_member_use
+   info - 'withOpacity' is deprecated and shouldn't be used. Use .withValues() to avoid precision loss - lib\features\poetry_archive\widgets\advanced_view_widget.dart:32:39 - deprecated_member_use
+   info - 'withOpacity' is deprecated and shouldn't be used. Use .withValues() to avoid precision loss - lib\features\poetry_archive\widgets\advanced_view_widget.dart:94:38 - deprecated_member_use
+   info - 'withOpacity' is deprecated and shouldn't be used. Use .withValues() to avoid precision loss - lib\features\poetry_archive\widgets\advanced_view_widget.dart:95:38 - deprecated_member_use
+   info - 'withOpacity' is deprecated and shouldn't be used. Use .withValues() to avoid precision loss - lib\features\poetry_archive\widgets\advanced_view_widget.dart:158:52 - deprecated_member_use
+   info - 'withOpacity' is deprecated and shouldn't be used. Use .withValues() to avoid precision loss - lib\features\poetry_archive\widgets\advanced_view_widget.dart:188:45 - deprecated_member_use
+   info - 'withOpacity' is deprecated and shouldn't be used. Use .withValues() to avoid precision loss - lib\features\poetry_archive\widgets\poetry_note_card.dart:147:57 - deprecated_member_use
+

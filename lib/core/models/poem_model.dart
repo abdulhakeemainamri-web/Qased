@@ -1,0 +1,338 @@
+import 'package:qased/core/services/app_logger.dart';
+/// نموذج القصيدة
+class PoemModel {
+  final String id;
+  final String poetId; // معرف الشاعر
+  final String poetName; // اسم الشاعر
+  final String? poetImage; // صورة الشاعر
+  final String title; // عنوان القصيدة
+  final String content; // محتوى القصيدة
+  final PoemType poemType; // نوع القصيدة (حر، عمودي، نثري)
+  final String? audioUrl; // رابط التسجيل الصوتي
+  final String? backgroundMusic; // رابط الموسيقى الخلفية
+  final String? videoUrl; // رابط الفيديو
+  final List<String> tags; // الوسوم
+  final DateTime createdAt;
+  final DateTime? updatedAt;
+  final int likesCount;
+  final int commentsCount;
+  final int sharesCount;
+  final int viewsCount;
+  final bool isLiked; // هل أعجب بها المستخدم الحالي
+  final bool isSaved; // هل حفظها المستخدم الحالي
+
+  // حقول إضافية للتوافق مع الكود القديم
+  String get type => poemType.arabicName;
+  String get authorId => poetId;
+  String get authorName => poetName;
+  String get authorAvatar => getValidAvatarUrl();
+  bool get hasAudio => audioUrl != null;
+  bool get hasMusic => backgroundMusic != null;
+  bool get hasVideo => videoUrl != null && videoUrl!.isNotEmpty;
+  bool get isLikedByCurrentUser => isLiked;
+  bool get isSavedByCurrentUser => isSaved;
+
+  String getValidAvatarUrl() {
+    if (poetImage != null && poetImage!.isNotEmpty && poetImage != 'null') {
+      final trimmed = poetImage!.trim();
+      if (trimmed.isNotEmpty && !trimmed.startsWith('file://')) {
+        try {
+          Uri.parse(trimmed);
+          return trimmed;
+        } catch (e) {
+          AppLogger.info('⚠️ Invalid poet image URL: $trimmed');
+          return 'https://i.pravatar.cc/150?img=12';
+        }
+      }
+    }
+    return 'https://i.pravatar.cc/150?img=12';
+  }
+
+  PoemModel({
+    required this.id,
+    required this.poetId,
+    required this.poetName,
+    this.poetImage,
+    required this.title,
+    required this.content,
+    required this.poemType,
+    this.audioUrl,
+    this.backgroundMusic,
+    this.videoUrl,
+    this.tags = const [],
+    required this.createdAt,
+    this.updatedAt,
+    this.likesCount = 0,
+    this.commentsCount = 0,
+    this.sharesCount = 0,
+    this.viewsCount = 0,
+    this.isLiked = false,
+    this.isSaved = false,
+  });
+
+  // Constructor للتوافق مع الكود القديم
+  factory PoemModel.legacy({
+    required String id,
+    required String title,
+    required String content,
+    required String type,
+    required String authorId,
+    required String authorName,
+    String? authorAvatar,
+    required DateTime createdAt,
+    int likesCount = 0,
+    int commentsCount = 0,
+    int sharesCount = 0,
+    int viewsCount = 0,
+    List<String> tags = const [],
+    bool? hasAudio,
+    bool? hasMusic,
+  }) {
+    // تحويل type النصي إلى PoemType
+    PoemType poemType;
+    if (type.contains('عمودي')) {
+      poemType = PoemType.classical;
+    } else if (type.contains('نثر')) {
+      poemType = PoemType.prose;
+    } else {
+      poemType = PoemType.free;
+    }
+
+    return PoemModel(
+      id: id,
+      poetId: authorId,
+      poetName: authorName,
+      poetImage: authorAvatar,
+      title: title,
+      content: content,
+      poemType: poemType,
+      audioUrl: hasAudio == true ? 'dummy_audio_url' : null,
+      backgroundMusic: hasMusic == true ? 'dummy_music_url' : null,
+      videoUrl: null,
+      tags: tags,
+      createdAt: createdAt,
+      likesCount: likesCount,
+      commentsCount: commentsCount,
+      sharesCount: sharesCount,
+      viewsCount: viewsCount,
+    );
+  }
+
+  // تحويل من JSON مع معالجة شاملة للأخطاء
+  factory PoemModel.fromJson(Map<String, dynamic> json) {
+    try {
+      String id = '';
+      String poetId = '';
+      String poetName = '';
+      String? poetImage;
+      String title = '';
+      String content = '';
+      PoemType poemType = PoemType.free;
+      
+      if (json['id'] is String) {
+        id = json['id'] as String;
+      } else if (json['id'] != null) {
+        id = json['id'].toString();
+      }
+      
+      if (json['poetId'] is String) {
+        poetId = json['poetId'] as String;
+      } else if (json['authorId'] is String) {
+        poetId = json['authorId'] as String;
+      }
+      
+      if (json['poetName'] is String) {
+        poetName = json['poetName'] as String;
+      } else if (json['authorName'] is String) {
+        poetName = json['authorName'] as String;
+      }
+      
+      if (json['poetImage'] is String) {
+        final img = json['poetImage'] as String;
+        if (img.trim().isNotEmpty && img != 'null') {
+          poetImage = img.trim();
+        }
+      } else if (json['authorAvatar'] is String) {
+        final img = json['authorAvatar'] as String;
+        if (img.trim().isNotEmpty && img != 'null') {
+          poetImage = img.trim();
+        }
+      }
+      
+      if (json['title'] is String) {
+        title = json['title'] as String;
+      }
+      
+      if (json['content'] is String) {
+        content = json['content'] as String;
+      }
+      
+      if (json['poemType'] is String) {
+        final typeStr = json['poemType'] as String;
+        poemType = PoemType.values.firstWhere(
+          (e) => e.toString().contains(typeStr),
+          orElse: () => PoemType.free,
+        );
+      }
+      
+      return PoemModel(
+        id: id,
+        poetId: poetId,
+        poetName: poetName,
+        poetImage: poetImage,
+        title: title,
+        content: content,
+        poemType: poemType,
+        audioUrl: json['audioUrl'] is String ? json['audioUrl'] as String : null,
+        backgroundMusic: json['backgroundMusic'] is String ? json['backgroundMusic'] as String : null,
+        videoUrl: json['videoUrl'] is String ? json['videoUrl'] as String : null,
+        tags: json['tags'] != null ? List<String>.from(json['tags'] as List? ?? []) : [],
+        createdAt: json['createdAt'] is String 
+          ? DateTime.parse(json['createdAt'] as String)
+          : (json['createdAt'] is DateTime ? json['createdAt'] as DateTime : DateTime.now()),
+        updatedAt: json['updatedAt'] is String 
+          ? DateTime.parse(json['updatedAt'] as String)
+          : (json['updatedAt'] is DateTime ? json['updatedAt'] as DateTime : null),
+        likesCount: (json['likesCount'] as int?) ?? 0,
+        commentsCount: (json['commentsCount'] as int?) ?? 0,
+        sharesCount: (json['sharesCount'] as int?) ?? 0,
+        viewsCount: (json['viewsCount'] as int?) ?? 0,
+        isLiked: (json['isLiked'] as bool?) ?? (json['isLikedByCurrentUser'] as bool?) ?? false,
+        isSaved: (json['isSaved'] as bool?) ?? (json['isSavedByCurrentUser'] as bool?) ?? false,
+      );
+    } catch (e) {
+      AppLogger.info('❌ Error parsing PoemModel from JSON: $e');
+      rethrow;
+    }
+  }
+
+  // تحويل إلى JSON
+  Map<String, dynamic> toJson() {
+    return {
+      'id': id,
+      'poetId': poetId,
+      'poetName': poetName,
+      'poetImage': poetImage,
+      'title': title,
+      'content': content,
+      'poemType': poemType.toString().split('.').last,
+      'audioUrl': audioUrl,
+      'backgroundMusic': backgroundMusic,
+      'videoUrl': videoUrl,
+      'tags': tags,
+      'createdAt': createdAt.toIso8601String(),
+      'updatedAt': updatedAt?.toIso8601String(),
+      'likesCount': likesCount,
+      'commentsCount': commentsCount,
+      'sharesCount': sharesCount,
+      'viewsCount': viewsCount,
+      'isLiked': isLiked,
+      'isSaved': isSaved,
+      'searchText': _generateSearchKeywords(),
+    };
+  }
+
+  List<String> _generateSearchKeywords() {
+    final List<String> keywords = [];
+    
+    // إضافة كلمات العنوان
+    keywords.addAll(_generateKeywords(title));
+    
+    // إضافة كلمات المحتوى (أول 100 كلمة فقط لتجنب الحجم الكبير)
+    keywords.addAll(_generateKeywords(content.length > 500 ? content.substring(0, 500) : content));
+    
+    // إضافة اسم الشاعر
+    keywords.addAll(_generateKeywords(poetName));
+    
+    // إضافة الوسوم
+    for (var tag in tags) {
+      keywords.add(tag.toLowerCase());
+    }
+    
+    return keywords.toSet().toList(); // إزالة التكرار
+  }
+
+  List<String> _generateKeywords(String text) {
+    if (text.isEmpty) return [];
+    
+    return text
+        .toLowerCase()
+        .replaceAll(RegExp(r'[^\w\s\u0600-\u06FF]'), '') // إزالة الرموز
+        .split(RegExp(r'\s+'))
+        .where((word) => word.length > 2) // تجاهل الكلمات القصيرة جداً
+        .toList();
+  }
+
+  // نسخ مع تعديل
+  PoemModel copyWith({
+    String? id,
+    String? poetId,
+    String? poetName,
+    String? poetImage,
+    String? title,
+    String? content,
+    PoemType? poemType,
+    String? audioUrl,
+    String? backgroundMusic,
+    String? videoUrl,
+    List<String>? tags,
+    DateTime? createdAt,
+    DateTime? updatedAt,
+    int? likesCount,
+    int? commentsCount,
+    int? sharesCount,
+    int? viewsCount,
+    bool? isLiked,
+    bool? isSaved,
+  }) {
+    return PoemModel(
+      id: id ?? this.id,
+      poetId: poetId ?? this.poetId,
+      poetName: poetName ?? this.poetName,
+      poetImage: poetImage ?? this.poetImage,
+      title: title ?? this.title,
+      content: content ?? this.content,
+      poemType: poemType ?? this.poemType,
+      audioUrl: audioUrl ?? this.audioUrl,
+      backgroundMusic: backgroundMusic ?? this.backgroundMusic,
+      videoUrl: videoUrl ?? this.videoUrl,
+      tags: tags ?? this.tags,
+      createdAt: createdAt ?? this.createdAt,
+      updatedAt: updatedAt ?? this.updatedAt,
+      likesCount: likesCount ?? this.likesCount,
+      commentsCount: commentsCount ?? this.commentsCount,
+      sharesCount: sharesCount ?? this.sharesCount,
+      viewsCount: viewsCount ?? this.viewsCount,
+      isLiked: isLiked ?? this.isLiked,
+      isSaved: isSaved ?? this.isSaved,
+    );
+  }
+
+  // الحصول على أول سطرين من القصيدة للمعاينة
+  String get preview {
+    final lines = content.split('\n');
+    if (lines.length <= 2) return content;
+    return '${lines[0]}\n${lines[1]}...';
+  }
+}
+
+/// نوع القصيدة
+enum PoemType {
+  free, // شعر حر
+  classical, // شعر عمودي
+  prose, // شعر نثري
+}
+
+/// امتداد لتحويل نوع القصيدة إلى نص عربي
+extension PoemTypeExtension on PoemType {
+  String get arabicName {
+    switch (this) {
+      case PoemType.free:
+        return 'شعر حر';
+      case PoemType.classical:
+        return 'شعر عمودي';
+      case PoemType.prose:
+        return 'شعر نثري';
+    }
+  }
+}
