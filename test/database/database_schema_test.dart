@@ -15,11 +15,12 @@ void main() {
       expect(db.schemaVersion, 1);
     });
 
-    test('all 21 tables are created', () async {
+    test('all 22 tables are created', () async {
       final tables = await existingTables(db);
       final expected = [
         'collection_poems',
         'collections',
+        'comment_likes',
         'comments',
         'drafts',
         'follows',

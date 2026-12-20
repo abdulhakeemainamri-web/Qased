@@ -1,0 +1,119 @@
+import 'package:qased/core/data/datasources/local/base_local_data_source.dart';
+import 'package:qased/core/data/datasources/local/poems_local_data_source.dart';
+import 'package:qased/core/data/datasources/remote/remote_data_sources.dart';
+import 'package:qased/core/data/repositories/base_repository.dart';
+import 'package:qased/core/models/poem_model.dart';
+import 'package:qased/core/services/connectivity_service.dart';
+
+/// مستودع القصائد — قراءة محلية + كتابة Local-First + سحب عند التوفر.
+class PoemsRepository extends BaseRepository {
+  PoemsRepository({
+    required super.db,
+    required super.sync,
+    required this.local,
+    required this.remote,
+    required this.connectivity,
+  });
+
+  final PoemsLocalDataSource local;
+  final PoemsRemoteDataSource remote;
+  final ConnectivityService connectivity;
+
+  // ==================== القراءة (محلي دائمًا) ====================
+
+  Stream<List<PoemModel>> watchFeed({int limit = 20}) =>
+      local.watchFeed(limit: limit, currentUserId: currentUserId);
+
+  Stream<PoemModel?> watchPoem(String poemId) =>
+      local.watchPoem(poemId, currentUserId: currentUserId);
+
+  Stream<List<PoemModel>> watchPoetPoems(String poetId, {int limit = 20}) =>
+      local.watchPoetPoems(poetId, limit: limit, currentUserId: currentUserId);
+
+  Future<PoemModel?> getPoem(String poemId) =>
+      local.getPoem(poemId, currentUserId: currentUserId);
+
+  Future<List<PoemModel>> getByType(String poemType, {int limit = 20}) =>
+      local.getByType(poemType, limit: limit, currentUserId: currentUserId);
+
+  /// بحث محلي — يعمل دون إنترنت بالكامل.
+  /// عند توفر الشبكة يُحدَّث الفهرس أولًا (best-effort).
+  Future<List<PoemModel>> search(String query, {int limit = 20}) async {
+    if (query.trim().isEmpty) return [];
+    if (connectivity.isOnline) {
+      try {
+        final remoteResults =
+            await remote.searchPoems(query, limit: limit);
+        for (final p in remoteResults) {
+          await local.upsertFromPull(p);
+        }
+      } catch (_) {
+        // السحابة اختيارية — نكمل بالفهرس المحلي
+      }
+    }
+    return local.search(query, limit: limit, currentUserId: currentUserId);
+  }
+
+  Future<int> countByPoet(String poetId) => local.countByPoet(poetId);
+
+  // ==================== السحب (Pull-Through) ====================
+
+  /// تحديث الصفحة الرئيسية من السحابة ثم العودة بالبيانات المحلية
+  Future<List<PoemModel>> refresh({int limit = 20}) async {
+    if (connectivity.isOnline) {
+      try {
+        final remotePoems = await remote.getAllPoems(limit: limit);
+        for (final p in remotePoems) {
+          await local.upsertFromPull(p);
+        }
+      } catch (e) {
+        // فشل السحب لا يُسقط القراءة المحلية
+      }
+    }
+    return local
+        .watchFeed(limit: limit, currentUserId: currentUserId)
+        .first;
+  }
+
+  Future<PoemModel?> refreshPoem(String poemId) async {
+    if (connectivity.isOnline) {
+      try {
+        final remotePoem = await remote.getPoem(poemId);
+        if (remotePoem != null) await local.upsertFromPull(remotePoem);
+      } catch (_) {}
+    }
+    return local.getPoem(poemId, currentUserId: currentUserId);
+  }
+
+  Future<void> refreshPoetPoems(String poetId, {int limit = 20}) async {
+    if (!connectivity.isOnline) return;
+    try {
+      final remotePoems = await remote.getPoetPoems(poetId, limit: limit);
+      for (final p in remotePoems) {
+        await local.upsertFromPull(p);
+      }
+    } catch (_) {}
+  }
+
+  // ==================== الكتابة (Local-First) ====================
+
+  /// إنشاء قصيدة — تعمل فورًا محليًا ثم تُرفع عند توفر الشبكة
+  Future<void> createPoem(PoemModel poem) async {
+    final withId = poem.id.isEmpty
+        ? poem.copyWith(id: BaseLocalDataSource.newId())
+        : poem;
+    await local.savePoem(withId, userId: withId.poetId);
+    await requestDrain();
+  }
+
+  Future<void> updatePoem(PoemModel poem) async {
+    await local.savePoem(poem, userId: poem.poetId);
+    await requestDrain();
+  }
+
+  /// حذف ناعم (tombstone) — يظهر للحذف فورًا محليًا
+  Future<void> deletePoem(String poemId) async {
+    await local.softDeletePoem(poemId, userId: currentUserId);
+    await requestDrain();
+  }
+}

@@ -35,6 +35,7 @@ part 'app_database.g.dart';
   PoemMedia,
   // الاجتماعي
   Comments,
+  CommentLikes,
   Likes,
   SavedPoems,
   Shares,

@@ -208,6 +208,7 @@ abstract class TableNames {
   static const poems = 'poems';
   static const poemMedia = 'poem_media';
   static const comments = 'comments';
+  static const commentLikes = 'comment_likes';
   static const likes = 'likes';
   static const savedPoems = 'saved_poems';
   static const shares = 'shares';

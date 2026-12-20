@@ -50,6 +50,30 @@ class Comments extends Table {
   Set<Column> get primaryKey => {id};
 }
 
+// ==================== إعجابات التعليقات ====================
+// (أُضيف في Phase 3 — CommentModel.likes مخزنة كعدّاد + حالة فردية لكل مستخدم)
+@DataClassName('CommentLikeEntity')
+@TableIndex(name: 'idx_comment_likes_comment', columns: {#commentId})
+class CommentLikes extends Table {
+  TextColumn get id => text()();
+  TextColumn get commentId =>
+      text().references(Comments, #id, onDelete: KeyAction.cascade)();
+
+  /// قد يكون مستخدمًا غير موجود محليًا — بلا FK (كما في likes)
+  TextColumn get userId => text()();
+
+  IntColumn get createdAt => integer()();
+  TextColumn get syncStatus =>
+      text().withDefault(const Constant('pending')).check(
+          syncStatus.isIn(['pending', 'syncing', 'synced', 'failed', 'conflict', 'local_only']))();
+
+  @override
+  Set<Column> get primaryKey => {id};
+
+  @override
+  List<Set<Column>> get uniqueKeys => [{commentId, userId}];
+}
+
 // ==================== الإعجابات ====================
 // Set semantics: فريد (user_id, poem_id) — إعجاب مكرر = no-op idempotent.
 @DataClassName('LikeEntity')

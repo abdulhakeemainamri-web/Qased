@@ -4488,6 +4488,328 @@ class CommentsCompanion extends UpdateCompanion<CommentEntity> {
   }
 }
 
+class $CommentLikesTable extends CommentLikes
+    with TableInfo<$CommentLikesTable, CommentLikeEntity> {
+  @override
+  final GeneratedDatabase attachedDatabase;
+  final String? _alias;
+  $CommentLikesTable(this.attachedDatabase, [this._alias]);
+  static const VerificationMeta _idMeta = const VerificationMeta('id');
+  @override
+  late final GeneratedColumn<String> id = GeneratedColumn<String>(
+      'id', aliasedName, false,
+      type: DriftSqlType.string, requiredDuringInsert: true);
+  static const VerificationMeta _commentIdMeta =
+      const VerificationMeta('commentId');
+  @override
+  late final GeneratedColumn<String> commentId = GeneratedColumn<String>(
+      'comment_id', aliasedName, false,
+      type: DriftSqlType.string,
+      requiredDuringInsert: true,
+      defaultConstraints: GeneratedColumn.constraintIsAlways(
+          'REFERENCES comments (id) ON DELETE CASCADE'));
+  static const VerificationMeta _userIdMeta = const VerificationMeta('userId');
+  @override
+  late final GeneratedColumn<String> userId = GeneratedColumn<String>(
+      'user_id', aliasedName, false,
+      type: DriftSqlType.string, requiredDuringInsert: true);
+  static const VerificationMeta _createdAtMeta =
+      const VerificationMeta('createdAt');
+  @override
+  late final GeneratedColumn<int> createdAt = GeneratedColumn<int>(
+      'created_at', aliasedName, false,
+      type: DriftSqlType.int, requiredDuringInsert: true);
+  static const VerificationMeta _syncStatusMeta =
+      const VerificationMeta('syncStatus');
+  @override
+  late final GeneratedColumn<String> syncStatus = GeneratedColumn<String>(
+      'sync_status', aliasedName, false,
+      check: () => syncStatus.isIn(
+          ['pending', 'syncing', 'synced', 'failed', 'conflict', 'local_only']),
+      type: DriftSqlType.string,
+      requiredDuringInsert: false,
+      defaultValue: const Constant('pending'));
+  @override
+  List<GeneratedColumn> get $columns =>
+      [id, commentId, userId, createdAt, syncStatus];
+  @override
+  String get aliasedName => _alias ?? actualTableName;
+  @override
+  String get actualTableName => $name;
+  static const String $name = 'comment_likes';
+  @override
+  VerificationContext validateIntegrity(Insertable<CommentLikeEntity> instance,
+      {bool isInserting = false}) {
+    final context = VerificationContext();
+    final data = instance.toColumns(true);
+    if (data.containsKey('id')) {
+      context.handle(_idMeta, id.isAcceptableOrUnknown(data['id']!, _idMeta));
+    } else if (isInserting) {
+      context.missing(_idMeta);
+    }
+    if (data.containsKey('comment_id')) {
+      context.handle(_commentIdMeta,
+          commentId.isAcceptableOrUnknown(data['comment_id']!, _commentIdMeta));
+    } else if (isInserting) {
+      context.missing(_commentIdMeta);
+    }
+    if (data.containsKey('user_id')) {
+      context.handle(_userIdMeta,
+          userId.isAcceptableOrUnknown(data['user_id']!, _userIdMeta));
+    } else if (isInserting) {
+      context.missing(_userIdMeta);
+    }
+    if (data.containsKey('created_at')) {
+      context.handle(_createdAtMeta,
+          createdAt.isAcceptableOrUnknown(data['created_at']!, _createdAtMeta));
+    } else if (isInserting) {
+      context.missing(_createdAtMeta);
+    }
+    if (data.containsKey('sync_status')) {
+      context.handle(
+          _syncStatusMeta,
+          syncStatus.isAcceptableOrUnknown(
+              data['sync_status']!, _syncStatusMeta));
+    }
+    return context;
+  }
+
+  @override
+  Set<GeneratedColumn> get $primaryKey => {id};
+  @override
+  List<Set<GeneratedColumn>> get uniqueKeys => [
+        {commentId, userId},
+      ];
+  @override
+  CommentLikeEntity map(Map<String, dynamic> data, {String? tablePrefix}) {
+    final effectivePrefix = tablePrefix != null ? '$tablePrefix.' : '';
+    return CommentLikeEntity(
+      id: attachedDatabase.typeMapping
+          .read(DriftSqlType.string, data['${effectivePrefix}id'])!,
+      commentId: attachedDatabase.typeMapping
+          .read(DriftSqlType.string, data['${effectivePrefix}comment_id'])!,
+      userId: attachedDatabase.typeMapping
+          .read(DriftSqlType.string, data['${effectivePrefix}user_id'])!,
+      createdAt: attachedDatabase.typeMapping
+          .read(DriftSqlType.int, data['${effectivePrefix}created_at'])!,
+      syncStatus: attachedDatabase.typeMapping
+          .read(DriftSqlType.string, data['${effectivePrefix}sync_status'])!,
+    );
+  }
+
+  @override
+  $CommentLikesTable createAlias(String alias) {
+    return $CommentLikesTable(attachedDatabase, alias);
+  }
+}
+
+class CommentLikeEntity extends DataClass
+    implements Insertable<CommentLikeEntity> {
+  final String id;
+  final String commentId;
+
+  /// قد يكون مستخدمًا غير موجود محليًا — بلا FK (كما في likes)
+  final String userId;
+  final int createdAt;
+  final String syncStatus;
+  const CommentLikeEntity(
+      {required this.id,
+      required this.commentId,
+      required this.userId,
+      required this.createdAt,
+      required this.syncStatus});
+  @override
+  Map<String, Expression> toColumns(bool nullToAbsent) {
+    final map = <String, Expression>{};
+    map['id'] = Variable<String>(id);
+    map['comment_id'] = Variable<String>(commentId);
+    map['user_id'] = Variable<String>(userId);
+    map['created_at'] = Variable<int>(createdAt);
+    map['sync_status'] = Variable<String>(syncStatus);
+    return map;
+  }
+
+  CommentLikesCompanion toCompanion(bool nullToAbsent) {
+    return CommentLikesCompanion(
+      id: Value(id),
+      commentId: Value(commentId),
+      userId: Value(userId),
+      createdAt: Value(createdAt),
+      syncStatus: Value(syncStatus),
+    );
+  }
+
+  factory CommentLikeEntity.fromJson(Map<String, dynamic> json,
+      {ValueSerializer? serializer}) {
+    serializer ??= driftRuntimeOptions.defaultSerializer;
+    return CommentLikeEntity(
+      id: serializer.fromJson<String>(json['id']),
+      commentId: serializer.fromJson<String>(json['commentId']),
+      userId: serializer.fromJson<String>(json['userId']),
+      createdAt: serializer.fromJson<int>(json['createdAt']),
+      syncStatus: serializer.fromJson<String>(json['syncStatus']),
+    );
+  }
+  @override
+  Map<String, dynamic> toJson({ValueSerializer? serializer}) {
+    serializer ??= driftRuntimeOptions.defaultSerializer;
+    return <String, dynamic>{
+      'id': serializer.toJson<String>(id),
+      'commentId': serializer.toJson<String>(commentId),
+      'userId': serializer.toJson<String>(userId),
+      'createdAt': serializer.toJson<int>(createdAt),
+      'syncStatus': serializer.toJson<String>(syncStatus),
+    };
+  }
+
+  CommentLikeEntity copyWith(
+          {String? id,
+          String? commentId,
+          String? userId,
+          int? createdAt,
+          String? syncStatus}) =>
+      CommentLikeEntity(
+        id: id ?? this.id,
+        commentId: commentId ?? this.commentId,
+        userId: userId ?? this.userId,
+        createdAt: createdAt ?? this.createdAt,
+        syncStatus: syncStatus ?? this.syncStatus,
+      );
+  CommentLikeEntity copyWithCompanion(CommentLikesCompanion data) {
+    return CommentLikeEntity(
+      id: data.id.present ? data.id.value : this.id,
+      commentId: data.commentId.present ? data.commentId.value : this.commentId,
+      userId: data.userId.present ? data.userId.value : this.userId,
+      createdAt: data.createdAt.present ? data.createdAt.value : this.createdAt,
+      syncStatus:
+          data.syncStatus.present ? data.syncStatus.value : this.syncStatus,
+    );
+  }
+
+  @override
+  String toString() {
+    return (StringBuffer('CommentLikeEntity(')
+          ..write('id: $id, ')
+          ..write('commentId: $commentId, ')
+          ..write('userId: $userId, ')
+          ..write('createdAt: $createdAt, ')
+          ..write('syncStatus: $syncStatus')
+          ..write(')'))
+        .toString();
+  }
+
+  @override
+  int get hashCode => Object.hash(id, commentId, userId, createdAt, syncStatus);
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      (other is CommentLikeEntity &&
+          other.id == this.id &&
+          other.commentId == this.commentId &&
+          other.userId == this.userId &&
+          other.createdAt == this.createdAt &&
+          other.syncStatus == this.syncStatus);
+}
+
+class CommentLikesCompanion extends UpdateCompanion<CommentLikeEntity> {
+  final Value<String> id;
+  final Value<String> commentId;
+  final Value<String> userId;
+  final Value<int> createdAt;
+  final Value<String> syncStatus;
+  final Value<int> rowid;
+  const CommentLikesCompanion({
+    this.id = const Value.absent(),
+    this.commentId = const Value.absent(),
+    this.userId = const Value.absent(),
+    this.createdAt = const Value.absent(),
+    this.syncStatus = const Value.absent(),
+    this.rowid = const Value.absent(),
+  });
+  CommentLikesCompanion.insert({
+    required String id,
+    required String commentId,
+    required String userId,
+    required int createdAt,
+    this.syncStatus = const Value.absent(),
+    this.rowid = const Value.absent(),
+  })  : id = Value(id),
+        commentId = Value(commentId),
+        userId = Value(userId),
+        createdAt = Value(createdAt);
+  static Insertable<CommentLikeEntity> custom({
+    Expression<String>? id,
+    Expression<String>? commentId,
+    Expression<String>? userId,
+    Expression<int>? createdAt,
+    Expression<String>? syncStatus,
+    Expression<int>? rowid,
+  }) {
+    return RawValuesInsertable({
+      if (id != null) 'id': id,
+      if (commentId != null) 'comment_id': commentId,
+      if (userId != null) 'user_id': userId,
+      if (createdAt != null) 'created_at': createdAt,
+      if (syncStatus != null) 'sync_status': syncStatus,
+      if (rowid != null) 'rowid': rowid,
+    });
+  }
+
+  CommentLikesCompanion copyWith(
+      {Value<String>? id,
+      Value<String>? commentId,
+      Value<String>? userId,
+      Value<int>? createdAt,
+      Value<String>? syncStatus,
+      Value<int>? rowid}) {
+    return CommentLikesCompanion(
+      id: id ?? this.id,
+      commentId: commentId ?? this.commentId,
+      userId: userId ?? this.userId,
+      createdAt: createdAt ?? this.createdAt,
+      syncStatus: syncStatus ?? this.syncStatus,
+      rowid: rowid ?? this.rowid,
+    );
+  }
+
+  @override
+  Map<String, Expression> toColumns(bool nullToAbsent) {
+    final map = <String, Expression>{};
+    if (id.present) {
+      map['id'] = Variable<String>(id.value);
+    }
+    if (commentId.present) {
+      map['comment_id'] = Variable<String>(commentId.value);
+    }
+    if (userId.present) {
+      map['user_id'] = Variable<String>(userId.value);
+    }
+    if (createdAt.present) {
+      map['created_at'] = Variable<int>(createdAt.value);
+    }
+    if (syncStatus.present) {
+      map['sync_status'] = Variable<String>(syncStatus.value);
+    }
+    if (rowid.present) {
+      map['rowid'] = Variable<int>(rowid.value);
+    }
+    return map;
+  }
+
+  @override
+  String toString() {
+    return (StringBuffer('CommentLikesCompanion(')
+          ..write('id: $id, ')
+          ..write('commentId: $commentId, ')
+          ..write('userId: $userId, ')
+          ..write('createdAt: $createdAt, ')
+          ..write('syncStatus: $syncStatus, ')
+          ..write('rowid: $rowid')
+          ..write(')'))
+        .toString();
+  }
+}
+
 class $LikesTable extends Likes with TableInfo<$LikesTable, LikeEntity> {
   @override
   final GeneratedDatabase attachedDatabase;
@@ -10990,6 +11312,7 @@ abstract class _$AppDatabase extends GeneratedDatabase {
   late final $PoemsTable poems = $PoemsTable(this);
   late final $PoemMediaTable poemMedia = $PoemMediaTable(this);
   late final $CommentsTable comments = $CommentsTable(this);
+  late final $CommentLikesTable commentLikes = $CommentLikesTable(this);
   late final $LikesTable likes = $LikesTable(this);
   late final $SavedPoemsTable savedPoems = $SavedPoemsTable(this);
   late final $SharesTable shares = $SharesTable(this);
@@ -11032,6 +11355,8 @@ abstract class _$AppDatabase extends GeneratedDatabase {
       'CREATE INDEX idx_comments_user ON comments (user_id)');
   late final Index idxCommentsParent = Index('idx_comments_parent',
       'CREATE INDEX idx_comments_parent ON comments (parent_comment_id)');
+  late final Index idxCommentLikesComment = Index('idx_comment_likes_comment',
+      'CREATE INDEX idx_comment_likes_comment ON comment_likes (comment_id)');
   late final Index idxLikesPoem =
       Index('idx_likes_poem', 'CREATE INDEX idx_likes_poem ON likes (poem_id)');
   late final Index idxLikesUser =
@@ -11102,6 +11427,7 @@ abstract class _$AppDatabase extends GeneratedDatabase {
         poems,
         poemMedia,
         comments,
+        commentLikes,
         likes,
         savedPoems,
         shares,
@@ -11130,6 +11456,7 @@ abstract class _$AppDatabase extends GeneratedDatabase {
         idxCommentsPoemCreated,
         idxCommentsUser,
         idxCommentsParent,
+        idxCommentLikesComment,
         idxLikesPoem,
         idxLikesUser,
         idxLikesUserPoem,
@@ -11188,6 +11515,13 @@ abstract class _$AppDatabase extends GeneratedDatabase {
                 limitUpdateKind: UpdateKind.delete),
             result: [
               TableUpdate('comments', kind: UpdateKind.delete),
+            ],
+          ),
+          WritePropagation(
+            on: TableUpdateQuery.onTableName('comments',
+                limitUpdateKind: UpdateKind.delete),
+            result: [
+              TableUpdate('comment_likes', kind: UpdateKind.delete),
             ],
           ),
           WritePropagation(
@@ -14321,6 +14655,21 @@ final class $$CommentsTableReferences
     return ProcessedTableManager(
         manager.$state.copyWith(prefetchedData: [item]));
   }
+
+  static MultiTypedResultKey<$CommentLikesTable, List<CommentLikeEntity>>
+      _commentLikesRefsTable(_$AppDatabase db) => MultiTypedResultKey.fromTable(
+          db.commentLikes,
+          aliasName:
+              $_aliasNameGenerator(db.comments.id, db.commentLikes.commentId));
+
+  $$CommentLikesTableProcessedTableManager get commentLikesRefs {
+    final manager = $$CommentLikesTableTableManager($_db, $_db.commentLikes)
+        .filter((f) => f.commentId.id.sqlEquals($_itemColumn<String>('id')!));
+
+    final cache = $_typedResult.readTableOrNull(_commentLikesRefsTable($_db));
+    return ProcessedTableManager(
+        manager.$state.copyWith(prefetchedData: cache));
+  }
 }
 
 class $$CommentsTableFilterComposer
@@ -14390,6 +14739,27 @@ class $$CommentsTableFilterComposer
                   $removeJoinBuilderFromRootComposer,
             ));
     return composer;
+  }
+
+  Expression<bool> commentLikesRefs(
+      Expression<bool> Function($$CommentLikesTableFilterComposer f) f) {
+    final $$CommentLikesTableFilterComposer composer = $composerBuilder(
+        composer: this,
+        getCurrentColumn: (t) => t.id,
+        referencedTable: $db.commentLikes,
+        getReferencedColumn: (t) => t.commentId,
+        builder: (joinBuilder,
+                {$addJoinBuilderToRootComposer,
+                $removeJoinBuilderFromRootComposer}) =>
+            $$CommentLikesTableFilterComposer(
+              $db: $db,
+              $table: $db.commentLikes,
+              $addJoinBuilderToRootComposer: $addJoinBuilderToRootComposer,
+              joinBuilder: joinBuilder,
+              $removeJoinBuilderFromRootComposer:
+                  $removeJoinBuilderFromRootComposer,
+            ));
+    return f(composer);
   }
 }
 
@@ -14530,6 +14900,27 @@ class $$CommentsTableAnnotationComposer
             ));
     return composer;
   }
+
+  Expression<T> commentLikesRefs<T extends Object>(
+      Expression<T> Function($$CommentLikesTableAnnotationComposer a) f) {
+    final $$CommentLikesTableAnnotationComposer composer = $composerBuilder(
+        composer: this,
+        getCurrentColumn: (t) => t.id,
+        referencedTable: $db.commentLikes,
+        getReferencedColumn: (t) => t.commentId,
+        builder: (joinBuilder,
+                {$addJoinBuilderToRootComposer,
+                $removeJoinBuilderFromRootComposer}) =>
+            $$CommentLikesTableAnnotationComposer(
+              $db: $db,
+              $table: $db.commentLikes,
+              $addJoinBuilderToRootComposer: $addJoinBuilderToRootComposer,
+              joinBuilder: joinBuilder,
+              $removeJoinBuilderFromRootComposer:
+                  $removeJoinBuilderFromRootComposer,
+            ));
+    return f(composer);
+  }
 }
 
 class $$CommentsTableTableManager extends RootTableManager<
@@ -14543,7 +14934,7 @@ class $$CommentsTableTableManager extends RootTableManager<
     $$CommentsTableUpdateCompanionBuilder,
     (CommentEntity, $$CommentsTableReferences),
     CommentEntity,
-    PrefetchHooks Function({bool poemId})> {
+    PrefetchHooks Function({bool poemId, bool commentLikesRefs})> {
   $$CommentsTableTableManager(_$AppDatabase db, $CommentsTable table)
       : super(TableManagerState(
           db: db,
@@ -14626,10 +15017,10 @@ class $$CommentsTableTableManager extends RootTableManager<
               .map((e) =>
                   (e.readTable(table), $$CommentsTableReferences(db, table, e)))
               .toList(),
-          prefetchHooksCallback: ({poemId = false}) {
+          prefetchHooksCallback: ({poemId = false, commentLikesRefs = false}) {
             return PrefetchHooks(
               db: db,
-              explicitlyWatchedTables: [],
+              explicitlyWatchedTables: [if (commentLikesRefs) db.commentLikes],
               addJoins: <
                   T extends TableManagerState<
                       dynamic,
@@ -14656,7 +15047,21 @@ class $$CommentsTableTableManager extends RootTableManager<
                 return state;
               },
               getPrefetchedDataCallback: (items) async {
-                return [];
+                return [
+                  if (commentLikesRefs)
+                    await $_getPrefetchedData<CommentEntity, $CommentsTable,
+                            CommentLikeEntity>(
+                        currentTable: table,
+                        referencedTable: $$CommentsTableReferences
+                            ._commentLikesRefsTable(db),
+                        managerFromTypedResult: (p0) =>
+                            $$CommentsTableReferences(db, table, p0)
+                                .commentLikesRefs,
+                        referencedItemsForCurrentItem:
+                            (item, referencedItems) => referencedItems
+                                .where((e) => e.commentId == item.id),
+                        typedResults: items)
+                ];
               },
             );
           },
@@ -14674,7 +15079,282 @@ typedef $$CommentsTableProcessedTableManager = ProcessedTableManager<
     $$CommentsTableUpdateCompanionBuilder,
     (CommentEntity, $$CommentsTableReferences),
     CommentEntity,
-    PrefetchHooks Function({bool poemId})>;
+    PrefetchHooks Function({bool poemId, bool commentLikesRefs})>;
+typedef $$CommentLikesTableCreateCompanionBuilder = CommentLikesCompanion
+    Function({
+  required String id,
+  required String commentId,
+  required String userId,
+  required int createdAt,
+  Value<String> syncStatus,
+  Value<int> rowid,
+});
+typedef $$CommentLikesTableUpdateCompanionBuilder = CommentLikesCompanion
+    Function({
+  Value<String> id,
+  Value<String> commentId,
+  Value<String> userId,
+  Value<int> createdAt,
+  Value<String> syncStatus,
+  Value<int> rowid,
+});
+
+final class $$CommentLikesTableReferences extends BaseReferences<_$AppDatabase,
+    $CommentLikesTable, CommentLikeEntity> {
+  $$CommentLikesTableReferences(super.$_db, super.$_table, super.$_typedResult);
+
+  static $CommentsTable _commentIdTable(_$AppDatabase db) =>
+      db.comments.createAlias(
+          $_aliasNameGenerator(db.commentLikes.commentId, db.comments.id));
+
+  $$CommentsTableProcessedTableManager get commentId {
+    final $_column = $_itemColumn<String>('comment_id')!;
+
+    final manager = $$CommentsTableTableManager($_db, $_db.comments)
+        .filter((f) => f.id.sqlEquals($_column));
+    final item = $_typedResult.readTableOrNull(_commentIdTable($_db));
+    if (item == null) return manager;
+    return ProcessedTableManager(
+        manager.$state.copyWith(prefetchedData: [item]));
+  }
+}
+
+class $$CommentLikesTableFilterComposer
+    extends Composer<_$AppDatabase, $CommentLikesTable> {
+  $$CommentLikesTableFilterComposer({
+    required super.$db,
+    required super.$table,
+    super.joinBuilder,
+    super.$addJoinBuilderToRootComposer,
+    super.$removeJoinBuilderFromRootComposer,
+  });
+  ColumnFilters<String> get id => $composableBuilder(
+      column: $table.id, builder: (column) => ColumnFilters(column));
+
+  ColumnFilters<String> get userId => $composableBuilder(
+      column: $table.userId, builder: (column) => ColumnFilters(column));
+
+  ColumnFilters<int> get createdAt => $composableBuilder(
+      column: $table.createdAt, builder: (column) => ColumnFilters(column));
+
+  ColumnFilters<String> get syncStatus => $composableBuilder(
+      column: $table.syncStatus, builder: (column) => ColumnFilters(column));
+
+  $$CommentsTableFilterComposer get commentId {
+    final $$CommentsTableFilterComposer composer = $composerBuilder(
+        composer: this,
+        getCurrentColumn: (t) => t.commentId,
+        referencedTable: $db.comments,
+        getReferencedColumn: (t) => t.id,
+        builder: (joinBuilder,
+                {$addJoinBuilderToRootComposer,
+                $removeJoinBuilderFromRootComposer}) =>
+            $$CommentsTableFilterComposer(
+              $db: $db,
+              $table: $db.comments,
+              $addJoinBuilderToRootComposer: $addJoinBuilderToRootComposer,
+              joinBuilder: joinBuilder,
+              $removeJoinBuilderFromRootComposer:
+                  $removeJoinBuilderFromRootComposer,
+            ));
+    return composer;
+  }
+}
+
+class $$CommentLikesTableOrderingComposer
+    extends Composer<_$AppDatabase, $CommentLikesTable> {
+  $$CommentLikesTableOrderingComposer({
+    required super.$db,
+    required super.$table,
+    super.joinBuilder,
+    super.$addJoinBuilderToRootComposer,
+    super.$removeJoinBuilderFromRootComposer,
+  });
+  ColumnOrderings<String> get id => $composableBuilder(
+      column: $table.id, builder: (column) => ColumnOrderings(column));
+
+  ColumnOrderings<String> get userId => $composableBuilder(
+      column: $table.userId, builder: (column) => ColumnOrderings(column));
+
+  ColumnOrderings<int> get createdAt => $composableBuilder(
+      column: $table.createdAt, builder: (column) => ColumnOrderings(column));
+
+  ColumnOrderings<String> get syncStatus => $composableBuilder(
+      column: $table.syncStatus, builder: (column) => ColumnOrderings(column));
+
+  $$CommentsTableOrderingComposer get commentId {
+    final $$CommentsTableOrderingComposer composer = $composerBuilder(
+        composer: this,
+        getCurrentColumn: (t) => t.commentId,
+        referencedTable: $db.comments,
+        getReferencedColumn: (t) => t.id,
+        builder: (joinBuilder,
+                {$addJoinBuilderToRootComposer,
+                $removeJoinBuilderFromRootComposer}) =>
+            $$CommentsTableOrderingComposer(
+              $db: $db,
+              $table: $db.comments,
+              $addJoinBuilderToRootComposer: $addJoinBuilderToRootComposer,
+              joinBuilder: joinBuilder,
+              $removeJoinBuilderFromRootComposer:
+                  $removeJoinBuilderFromRootComposer,
+            ));
+    return composer;
+  }
+}
+
+class $$CommentLikesTableAnnotationComposer
+    extends Composer<_$AppDatabase, $CommentLikesTable> {
+  $$CommentLikesTableAnnotationComposer({
+    required super.$db,
+    required super.$table,
+    super.joinBuilder,
+    super.$addJoinBuilderToRootComposer,
+    super.$removeJoinBuilderFromRootComposer,
+  });
+  GeneratedColumn<String> get id =>
+      $composableBuilder(column: $table.id, builder: (column) => column);
+
+  GeneratedColumn<String> get userId =>
+      $composableBuilder(column: $table.userId, builder: (column) => column);
+
+  GeneratedColumn<int> get createdAt =>
+      $composableBuilder(column: $table.createdAt, builder: (column) => column);
+
+  GeneratedColumn<String> get syncStatus => $composableBuilder(
+      column: $table.syncStatus, builder: (column) => column);
+
+  $$CommentsTableAnnotationComposer get commentId {
+    final $$CommentsTableAnnotationComposer composer = $composerBuilder(
+        composer: this,
+        getCurrentColumn: (t) => t.commentId,
+        referencedTable: $db.comments,
+        getReferencedColumn: (t) => t.id,
+        builder: (joinBuilder,
+                {$addJoinBuilderToRootComposer,
+                $removeJoinBuilderFromRootComposer}) =>
+            $$CommentsTableAnnotationComposer(
+              $db: $db,
+              $table: $db.comments,
+              $addJoinBuilderToRootComposer: $addJoinBuilderToRootComposer,
+              joinBuilder: joinBuilder,
+              $removeJoinBuilderFromRootComposer:
+                  $removeJoinBuilderFromRootComposer,
+            ));
+    return composer;
+  }
+}
+
+class $$CommentLikesTableTableManager extends RootTableManager<
+    _$AppDatabase,
+    $CommentLikesTable,
+    CommentLikeEntity,
+    $$CommentLikesTableFilterComposer,
+    $$CommentLikesTableOrderingComposer,
+    $$CommentLikesTableAnnotationComposer,
+    $$CommentLikesTableCreateCompanionBuilder,
+    $$CommentLikesTableUpdateCompanionBuilder,
+    (CommentLikeEntity, $$CommentLikesTableReferences),
+    CommentLikeEntity,
+    PrefetchHooks Function({bool commentId})> {
+  $$CommentLikesTableTableManager(_$AppDatabase db, $CommentLikesTable table)
+      : super(TableManagerState(
+          db: db,
+          table: table,
+          createFilteringComposer: () =>
+              $$CommentLikesTableFilterComposer($db: db, $table: table),
+          createOrderingComposer: () =>
+              $$CommentLikesTableOrderingComposer($db: db, $table: table),
+          createComputedFieldComposer: () =>
+              $$CommentLikesTableAnnotationComposer($db: db, $table: table),
+          updateCompanionCallback: ({
+            Value<String> id = const Value.absent(),
+            Value<String> commentId = const Value.absent(),
+            Value<String> userId = const Value.absent(),
+            Value<int> createdAt = const Value.absent(),
+            Value<String> syncStatus = const Value.absent(),
+            Value<int> rowid = const Value.absent(),
+          }) =>
+              CommentLikesCompanion(
+            id: id,
+            commentId: commentId,
+            userId: userId,
+            createdAt: createdAt,
+            syncStatus: syncStatus,
+            rowid: rowid,
+          ),
+          createCompanionCallback: ({
+            required String id,
+            required String commentId,
+            required String userId,
+            required int createdAt,
+            Value<String> syncStatus = const Value.absent(),
+            Value<int> rowid = const Value.absent(),
+          }) =>
+              CommentLikesCompanion.insert(
+            id: id,
+            commentId: commentId,
+            userId: userId,
+            createdAt: createdAt,
+            syncStatus: syncStatus,
+            rowid: rowid,
+          ),
+          withReferenceMapper: (p0) => p0
+              .map((e) => (
+                    e.readTable(table),
+                    $$CommentLikesTableReferences(db, table, e)
+                  ))
+              .toList(),
+          prefetchHooksCallback: ({commentId = false}) {
+            return PrefetchHooks(
+              db: db,
+              explicitlyWatchedTables: [],
+              addJoins: <
+                  T extends TableManagerState<
+                      dynamic,
+                      dynamic,
+                      dynamic,
+                      dynamic,
+                      dynamic,
+                      dynamic,
+                      dynamic,
+                      dynamic,
+                      dynamic,
+                      dynamic,
+                      dynamic>>(state) {
+                if (commentId) {
+                  state = state.withJoin(
+                    currentTable: table,
+                    currentColumn: table.commentId,
+                    referencedTable:
+                        $$CommentLikesTableReferences._commentIdTable(db),
+                    referencedColumn:
+                        $$CommentLikesTableReferences._commentIdTable(db).id,
+                  ) as T;
+                }
+
+                return state;
+              },
+              getPrefetchedDataCallback: (items) async {
+                return [];
+              },
+            );
+          },
+        ));
+}
+
+typedef $$CommentLikesTableProcessedTableManager = ProcessedTableManager<
+    _$AppDatabase,
+    $CommentLikesTable,
+    CommentLikeEntity,
+    $$CommentLikesTableFilterComposer,
+    $$CommentLikesTableOrderingComposer,
+    $$CommentLikesTableAnnotationComposer,
+    $$CommentLikesTableCreateCompanionBuilder,
+    $$CommentLikesTableUpdateCompanionBuilder,
+    (CommentLikeEntity, $$CommentLikesTableReferences),
+    CommentLikeEntity,
+    PrefetchHooks Function({bool commentId})>;
 typedef $$LikesTableCreateCompanionBuilder = LikesCompanion Function({
   required String id,
   required String userId,
@@ -19026,6 +19706,8 @@ class $AppDatabaseManager {
       $$PoemMediaTableTableManager(_db, _db.poemMedia);
   $$CommentsTableTableManager get comments =>
       $$CommentsTableTableManager(_db, _db.comments);
+  $$CommentLikesTableTableManager get commentLikes =>
+      $$CommentLikesTableTableManager(_db, _db.commentLikes);
   $$LikesTableTableManager get likes =>
       $$LikesTableTableManager(_db, _db.likes);
   $$SavedPoemsTableTableManager get savedPoems =>

@@ -1,0 +1,199 @@
+import 'package:qased/core/data/datasources/local/archive_local_data_source.dart';
+import 'package:qased/core/data/datasources/local/drafts_local_data_source.dart';
+import 'package:qased/core/data/datasources/local/notifications_local_data_source.dart';
+import 'package:qased/core/data/datasources/local/poems_local_data_source.dart';
+import 'package:qased/core/data/datasources/local/settings_local_data_source.dart';
+import 'package:qased/core/data/datasources/local/social_local_data_source.dart';
+import 'package:qased/core/data/datasources/local/users_local_data_source.dart';
+import 'package:qased/core/data/datasources/remote/firebase_remote_data_sources.dart';
+import 'package:qased/core/data/datasources/remote/remote_data_sources.dart';
+import 'package:qased/core/data/repositories/archive_repository.dart';
+import 'package:qased/core/data/repositories/misc_repository.dart';
+import 'package:qased/core/data/repositories/notifications_repository.dart';
+import 'package:qased/core/data/repositories/poems_repository.dart';
+import 'package:qased/core/data/repositories/social_repository.dart';
+import 'package:qased/core/data/repositories/users_repository.dart';
+import 'package:qased/core/data/sync/sync_handlers.dart';
+import 'package:qased/core/data/sync/sync_manager.dart';
+import 'package:qased/core/database/app_database.dart';
+import 'package:qased/core/services/connectivity_service.dart';
+
+/// تجميع يدوي بسيط (بدون GetIt — نفس أسلوب ServiceLocator الحالي).
+///
+/// التشغيل الافتراضي: SQLite كمصدر تشغيلي + مصادر Firebase للسحب/الرفع.
+/// الاختبارات: `initForTesting(...)` لحقن SQLite in-memory ومصادر وهمية.
+///
+/// تفعيل Supabase لاحقًا: تنفيذ SupabaseRemote يطبّق نفس الواجهات
+/// ويُمرَّر هنا — لا تغيير في المستودعات ولا الشاشات.
+class ServiceLocator {
+  ServiceLocator._();
+
+  static final ServiceLocator instance = ServiceLocator._();
+
+  AppDatabase? _database;
+  SyncManager? _syncManager;
+
+  PoemsLocalDataSource? _poemsLocal;
+  UsersLocalDataSource? _usersLocal;
+  SocialLocalDataSource? _socialLocal;
+  ArchiveLocalDataSource? _archiveLocal;
+  NotificationsLocalDataSource? _notificationsLocal;
+  SettingsLocalDataSource? _settingsLocal;
+  DraftsLocalDataSource? _draftsLocal;
+
+  PoemsRemoteDataSource? _poemsRemote;
+  UsersRemoteDataSource? _usersRemote;
+  CommentsRemoteDataSource? _commentsRemote;
+  InteractionsRemoteDataSource? _interactionsRemote;
+  ArchiveRemoteDataSource? _archiveRemote;
+  NotificationsRemoteDataSource? _notificationsRemote;
+  SettingsRemoteDataSource? _settingsRemote;
+
+  PoemsRepository? _poemsRepository;
+  SocialRepository? _socialRepository;
+  ArchiveRepository? _archiveRepository;
+  UsersRepository? _usersRepository;
+  NotificationsRepository? _notificationsRepository;
+  MiscRepository? _miscRepository;
+
+  /// تهيئة الوضع الافتراضي (يدعوها main() بعد Firebase.initializeApp)
+  Future<void> init() async {
+    if (_database != null) return;
+    _database = AppDatabase();
+    _poemsLocal = PoemsLocalDataSource(_database!);
+    _usersLocal = UsersLocalDataSource(_database!);
+    _socialLocal = SocialLocalDataSource(_database!);
+    _archiveLocal = ArchiveLocalDataSource(_database!);
+    _notificationsLocal = NotificationsLocalDataSource(_database!);
+    _settingsLocal = SettingsLocalDataSource(_database!);
+    _draftsLocal = DraftsLocalDataSource(_database!);
+
+    _poemsRemote = FirebasePoemsRemote();
+    _usersRemote = FirebaseUsersRemote();
+    _commentsRemote = FirebaseCommentsRemote();
+    _interactionsRemote = FirebaseInteractionsRemote();
+    _archiveRemote = FirebaseArchiveRemote();
+    _notificationsRemote = FirebaseNotificationsRemote();
+    _settingsRemote = FirebaseSettingsRemote();
+
+    _buildRepositories();
+  }
+
+  /// تهيئة للاختبارات: قاعدة in-memory + مصادر بعيدة وهمية (FakeRemote)
+  Future<void> initForTesting({
+    required AppDatabase database,
+    required PoemsRemoteDataSource poems,
+    required UsersRemoteDataSource users,
+    required CommentsRemoteDataSource comments,
+    required InteractionsRemoteDataSource interactions,
+    required ArchiveRemoteDataSource archive,
+    required NotificationsRemoteDataSource notifications,
+    required SettingsRemoteDataSource settings,
+    ConnectivityService? connectivity,
+  }) async {
+    _database = database;
+    _poemsLocal = PoemsLocalDataSource(database);
+    _usersLocal = UsersLocalDataSource(database);
+    _socialLocal = SocialLocalDataSource(database);
+    _archiveLocal = ArchiveLocalDataSource(database);
+    _notificationsLocal = NotificationsLocalDataSource(database);
+    _settingsLocal = SettingsLocalDataSource(database);
+    _draftsLocal = DraftsLocalDataSource(database);
+
+    _poemsRemote = poems;
+    _usersRemote = users;
+    _commentsRemote = comments;
+    _interactionsRemote = interactions;
+    _archiveRemote = archive;
+    _notificationsRemote = notifications;
+    _settingsRemote = settings;
+
+    _buildRepositories(connectivityOverride: connectivity);
+  }
+
+  void _buildRepositories({ConnectivityService? connectivityOverride}) {
+    final connectivity = connectivityOverride ?? ConnectivityService();
+
+    _syncManager = SyncManager(
+      db: _database!,
+      connectivity: connectivity,
+      handlers: buildSyncHandlers(
+        db: _database!,
+        poems: _poemsRemote!,
+        users: _usersRemote!,
+        comments: _commentsRemote!,
+        interactions: _interactionsRemote!,
+        archive: _archiveRemote!,
+        settings: _settingsRemote!,
+      ),
+    );
+
+    _poemsRepository = PoemsRepository(
+      db: _database!,
+      sync: _syncManager!,
+      local: _poemsLocal!,
+      remote: _poemsRemote!,
+      connectivity: connectivity,
+    );
+    _socialRepository = SocialRepository(
+      db: _database!,
+      sync: _syncManager!,
+      local: _socialLocal!,
+      remote: _interactionsRemote!,
+      commentsRemote: _commentsRemote!,
+      connectivity: connectivity,
+    );
+    _archiveRepository = ArchiveRepository(
+      db: _database!,
+      sync: _syncManager!,
+      local: _archiveLocal!,
+      remote: _archiveRemote!,
+      connectivity: connectivity,
+    );
+    _usersRepository = UsersRepository(
+      db: _database!,
+      sync: _syncManager!,
+      local: _usersLocal!,
+      settingsLocal: _settingsLocal!,
+      remote: _usersRemote!,
+      settingsRemote: _settingsRemote!,
+      connectivity: connectivity,
+    );
+    _notificationsRepository = NotificationsRepository(
+      db: _database!,
+      sync: _syncManager!,
+      local: _notificationsLocal!,
+      remote: _notificationsRemote!,
+      connectivity: connectivity,
+    );
+    _miscRepository = MiscRepository(
+      db: _database!,
+      sync: _syncManager!,
+      local: _draftsLocal!,
+    );
+  }
+
+  // ==================== الوصول ====================
+
+  AppDatabase get database =>
+      _database ?? (throw StateError('ServiceLocator not initialized'));
+  SyncManager get syncManager =>
+      _syncManager ?? (throw StateError('ServiceLocator not initialized'));
+
+  PoemsRepository get poemsRepository =>
+      _poemsRepository ?? (throw StateError('ServiceLocator not initialized'));
+  SocialRepository get socialRepository =>
+      _socialRepository ?? (throw StateError('ServiceLocator not initialized'));
+  ArchiveRepository get archiveRepository =>
+      _archiveRepository ??
+      (throw StateError('ServiceLocator not initialized'));
+  UsersRepository get usersRepository =>
+      _usersRepository ?? (throw StateError('ServiceLocator not initialized'));
+  NotificationsRepository get notificationsRepository =>
+      _notificationsRepository ??
+      (throw StateError('ServiceLocator not initialized'));
+  MiscRepository get miscRepository =>
+      _miscRepository ?? (throw StateError('ServiceLocator not initialized'));
+
+  bool get isInitialized => _database != null;
+}

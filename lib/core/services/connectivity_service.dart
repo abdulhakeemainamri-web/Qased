@@ -16,6 +16,15 @@ class ConnectivityService {
   
   bool get isOnline => _isOnline;
   bool get isOffline => !_isOnline;
+
+  /// ضبط يدوي للحالة (الاختبارات/وضع الطيران اليدوي) — لا يستدعي الشبكة.
+  /// `checkConnectivity()` يعيد للوضع الحقيقي في أي فحص لاحق.
+  set isOnline(bool value) {
+    if (_isOnline != value) {
+      _isOnline = value;
+      _connectivityController?.add(value);
+    }
+  }
   
   Stream<bool> get connectivityStream => _connectivityController?.stream ?? Stream.value(_isOnline);
   
