@@ -15,6 +15,8 @@ import 'package:qased/core/data/repositories/social_repository.dart';
 import 'package:qased/core/data/repositories/users_repository.dart';
 import 'dart:io';
 
+import 'package:qased/core/data/migration/legacy_data_migrator.dart';
+import 'package:qased/core/data/migration/legacy_store.dart';
 import 'package:qased/core/data/sync/media_upload_manager.dart';
 import 'package:qased/core/data/sync/sync_handlers.dart';
 import 'package:qased/core/data/sync/sync_manager.dart';
@@ -88,6 +90,11 @@ class ServiceLocator {
     // مزامنة تلقائية: طابور المزامنة + رفع الوسائط (دوري + عند الاتصال)
     _syncManager!.startAutoSync();
     _mediaUploadManager!.startAutoSync();
+
+    // ترحيل التخزين القديم (SP + Hive) — قابل للاستئناف، لا يحذف المصدر
+    migrateLegacyData().catchError((Object e) {
+      AppLogger.info('⚠️ Legacy migration error: $e');
+    });
     // أول إفراغ فوري عند الإقلاع
     _syncManager!.requestDrain().catchError((Object e) {
       AppLogger.info('⚠️ Initial drain error: $e');
@@ -219,6 +226,24 @@ class ServiceLocator {
       (throw StateError('ServiceLocator not initialized'));
   MiscRepository get miscRepository =>
       _miscRepository ?? (throw StateError('ServiceLocator not initialized'));
+
+  /// ترحيل التخزين القديم (SP + Hive) إلى SQLite — قابل للاستئناف عبر
+  /// migration_log. يُستدعى عند الإقلاع (بدون مستخدم) وعند تفعيل المستخدم
+  /// (لأقسام سجل البحث والإعدادات).
+  Future<void> migrateLegacyData({String? userId}) async {
+    if (_database == null) return;
+    try {
+      final migrator = LegacyDataMigrator(
+        db: _database!,
+        store: LocalStorageLegacyStore(),
+        currentUserId: userId,
+      );
+      final summary = await migrator.run();
+      AppLogger.info('📦 Legacy migration done: $summary');
+    } catch (e) {
+      AppLogger.info('⚠️ Legacy migration error: $e');
+    }
+  }
 
   MediaUploadManager get mediaUploadManager =>
       _mediaUploadManager ??

@@ -338,6 +338,10 @@ class AuthProvider with ChangeNotifier {
       if (existing == null) {
         await locator.usersRepository.createUser(user);
       }
+
+      // ترحيل أقسام التخزين القديم التي تحتاج معرّف المستخدم
+      // (recent_searches + settings_sync_queue) — قابل للاستئناف
+      locator.migrateLegacyData(userId: user.id);
     } catch (e) {
       AppLogger.info('⚠️ activateUser local binding error: $e');
     }

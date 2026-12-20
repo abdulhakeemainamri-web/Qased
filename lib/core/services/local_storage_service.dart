@@ -373,4 +373,26 @@ class LocalStorageService {
       _logger.error('❌ خطأ في تنظيف الخدمة', e);
     }
   }
+
+
+  /// لقطة كاملة من التخزين القديم (SharedPreferences + صندوق Hive) —
+  /// للترحيل إلى SQLite فقط (LegacyDataMigrator). لا يُحذف شيء.
+  Map<String, Object?> dumpForMigration() {
+    final out = <String, Object?>{};
+    try {
+      if (_prefs != null) {
+        for (final k in _prefs!.getKeys()) {
+          out[k] = _prefs!.get(k);
+        }
+      }
+      if (_hiveBox != null) {
+        _hiveBox!.toMap().forEach((k, v) {
+          if (k is String) out[k] = v;
+        });
+      }
+    } catch (e) {
+      _logger.error('❌ خطأ في لقطة التخزين القديم', e);
+    }
+    return out;
+  }
 }
