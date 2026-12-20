@@ -1,3 +1,4 @@
+import 'dart:convert';
 import 'package:drift/drift.dart';
 import 'package:qased/core/database/app_database.dart';
 import 'package:qased/core/database/database_constants.dart';
@@ -87,7 +88,15 @@ class UsersLocalDataSource extends BaseLocalDataSource {
       final existing =
           await (db.select(db.users)..where((u) => u.id.equals(user.id)))
               .getSingleOrNull();
-      if (existing != null && existing.syncStatus != 'synced') return;
+      if (existing != null && existing.syncStatus != 'synced') {
+        await recordConflict(
+          entityType: 'user',
+          entityId: user.id,
+          localPayload: jsonEncode(existing.toModel().toSyncJson()),
+          remotePayload: jsonEncode(user.toSyncJson()),
+        );
+        return;
+      }
       await db.into(db.users)
           .insertOnConflictUpdate(user.toCompanion(syncStatus: 'synced'));
     });

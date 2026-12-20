@@ -19,13 +19,10 @@ class QasedMigration {
           await _createCustomIndexes(db);
         },
         onUpgrade: (m, from, to) async {
-          // === قالب الخطوات (تُفعَّل عند schemaVersion = 2+) ===
-          // if (from < 2) {
-          //   await m.addColumn(db.poems, db.poems.description);
-          //   ...
-          // }
-          if (from < to) {
-            // لا توجد ترحيلات بعد — الإصدار الحالي 1 (إنشاء من الصفر)
+          // === خطوات الترحيل (كل إصدار كتلة واحدة لا تُعدَّل بعد نشرها) ===
+          if (from < 2) {
+            // v2: زمن آخر محاولة إرسال — أساس التأخير الأُسّي في SyncManager
+            await m.addColumn(db.syncQueue, db.syncQueue.lastAttemptAt);
           }
         },
         beforeOpen: (details) async {

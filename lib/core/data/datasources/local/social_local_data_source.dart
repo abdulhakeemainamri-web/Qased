@@ -1,3 +1,4 @@
+import 'dart:convert';
 import 'package:drift/drift.dart';
 import 'package:qased/core/database/app_database.dart';
 import 'package:qased/core/database/database_constants.dart';
@@ -79,7 +80,15 @@ class SocialLocalDataSource extends BaseLocalDataSource {
       final existing =
           await (db.select(db.comments)..where((c) => c.id.equals(entity.id)))
               .getSingleOrNull();
-      if (existing != null && existing.syncStatus != 'synced') return;
+      if (existing != null && existing.syncStatus != 'synced') {
+        await recordConflict(
+          entityType: 'comment',
+          entityId: entity.id,
+          localPayload: jsonEncode(existing.toModel().toSyncJson()),
+          remotePayload: jsonEncode(entity.toModel().toSyncJson()),
+        );
+        return;
+      }
       await db.into(db.comments).insertOnConflictUpdate(CommentsCompanion(
         id: Value(entity.id),
         poemId: Value(entity.poemId),

@@ -3198,6 +3198,14 @@ class $PoemMediaTable extends PoemMedia
       type: DriftSqlType.string,
       requiredDuringInsert: false,
       defaultValue: const Constant('pending'));
+  static const VerificationMeta _retryCountMeta =
+      const VerificationMeta('retryCount');
+  @override
+  late final GeneratedColumn<int> retryCount = GeneratedColumn<int>(
+      'retry_count', aliasedName, false,
+      type: DriftSqlType.int,
+      requiredDuringInsert: false,
+      defaultValue: const Constant(0));
   static const VerificationMeta _createdAtMeta =
       const VerificationMeta('createdAt');
   @override
@@ -3232,6 +3240,7 @@ class $PoemMediaTable extends PoemMedia
         thumbnailPath,
         contentHash,
         uploadStatus,
+        retryCount,
         createdAt,
         updatedAt,
         syncStatus
@@ -3297,6 +3306,12 @@ class $PoemMediaTable extends PoemMedia
           uploadStatus.isAcceptableOrUnknown(
               data['upload_status']!, _uploadStatusMeta));
     }
+    if (data.containsKey('retry_count')) {
+      context.handle(
+          _retryCountMeta,
+          retryCount.isAcceptableOrUnknown(
+              data['retry_count']!, _retryCountMeta));
+    }
     if (data.containsKey('created_at')) {
       context.handle(_createdAtMeta,
           createdAt.isAcceptableOrUnknown(data['created_at']!, _createdAtMeta));
@@ -3344,6 +3359,8 @@ class $PoemMediaTable extends PoemMedia
           .read(DriftSqlType.string, data['${effectivePrefix}content_hash']),
       uploadStatus: attachedDatabase.typeMapping
           .read(DriftSqlType.string, data['${effectivePrefix}upload_status'])!,
+      retryCount: attachedDatabase.typeMapping
+          .read(DriftSqlType.int, data['${effectivePrefix}retry_count'])!,
       createdAt: attachedDatabase.typeMapping
           .read(DriftSqlType.int, data['${effectivePrefix}created_at'])!,
       updatedAt: attachedDatabase.typeMapping
@@ -3382,6 +3399,9 @@ class PoemMediaEntity extends DataClass implements Insertable<PoemMediaEntity> {
 
   /// pending | uploading | uploaded | failed
   final String uploadStatus;
+
+  /// محاولات الرفع الفاشلة (نفاد المحاولات → failed)
+  final int retryCount;
   final int createdAt;
   final int updatedAt;
   final String syncStatus;
@@ -3396,6 +3416,7 @@ class PoemMediaEntity extends DataClass implements Insertable<PoemMediaEntity> {
       this.thumbnailPath,
       this.contentHash,
       required this.uploadStatus,
+      required this.retryCount,
       required this.createdAt,
       required this.updatedAt,
       required this.syncStatus});
@@ -3424,6 +3445,7 @@ class PoemMediaEntity extends DataClass implements Insertable<PoemMediaEntity> {
       map['content_hash'] = Variable<String>(contentHash);
     }
     map['upload_status'] = Variable<String>(uploadStatus);
+    map['retry_count'] = Variable<int>(retryCount);
     map['created_at'] = Variable<int>(createdAt);
     map['updated_at'] = Variable<int>(updatedAt);
     map['sync_status'] = Variable<String>(syncStatus);
@@ -3454,6 +3476,7 @@ class PoemMediaEntity extends DataClass implements Insertable<PoemMediaEntity> {
           ? const Value.absent()
           : Value(contentHash),
       uploadStatus: Value(uploadStatus),
+      retryCount: Value(retryCount),
       createdAt: Value(createdAt),
       updatedAt: Value(updatedAt),
       syncStatus: Value(syncStatus),
@@ -3474,6 +3497,7 @@ class PoemMediaEntity extends DataClass implements Insertable<PoemMediaEntity> {
       thumbnailPath: serializer.fromJson<String?>(json['thumbnailPath']),
       contentHash: serializer.fromJson<String?>(json['contentHash']),
       uploadStatus: serializer.fromJson<String>(json['uploadStatus']),
+      retryCount: serializer.fromJson<int>(json['retryCount']),
       createdAt: serializer.fromJson<int>(json['createdAt']),
       updatedAt: serializer.fromJson<int>(json['updatedAt']),
       syncStatus: serializer.fromJson<String>(json['syncStatus']),
@@ -3493,6 +3517,7 @@ class PoemMediaEntity extends DataClass implements Insertable<PoemMediaEntity> {
       'thumbnailPath': serializer.toJson<String?>(thumbnailPath),
       'contentHash': serializer.toJson<String?>(contentHash),
       'uploadStatus': serializer.toJson<String>(uploadStatus),
+      'retryCount': serializer.toJson<int>(retryCount),
       'createdAt': serializer.toJson<int>(createdAt),
       'updatedAt': serializer.toJson<int>(updatedAt),
       'syncStatus': serializer.toJson<String>(syncStatus),
@@ -3510,6 +3535,7 @@ class PoemMediaEntity extends DataClass implements Insertable<PoemMediaEntity> {
           Value<String?> thumbnailPath = const Value.absent(),
           Value<String?> contentHash = const Value.absent(),
           String? uploadStatus,
+          int? retryCount,
           int? createdAt,
           int? updatedAt,
           String? syncStatus}) =>
@@ -3525,6 +3551,7 @@ class PoemMediaEntity extends DataClass implements Insertable<PoemMediaEntity> {
             thumbnailPath.present ? thumbnailPath.value : this.thumbnailPath,
         contentHash: contentHash.present ? contentHash.value : this.contentHash,
         uploadStatus: uploadStatus ?? this.uploadStatus,
+        retryCount: retryCount ?? this.retryCount,
         createdAt: createdAt ?? this.createdAt,
         updatedAt: updatedAt ?? this.updatedAt,
         syncStatus: syncStatus ?? this.syncStatus,
@@ -3546,6 +3573,8 @@ class PoemMediaEntity extends DataClass implements Insertable<PoemMediaEntity> {
       uploadStatus: data.uploadStatus.present
           ? data.uploadStatus.value
           : this.uploadStatus,
+      retryCount:
+          data.retryCount.present ? data.retryCount.value : this.retryCount,
       createdAt: data.createdAt.present ? data.createdAt.value : this.createdAt,
       updatedAt: data.updatedAt.present ? data.updatedAt.value : this.updatedAt,
       syncStatus:
@@ -3566,6 +3595,7 @@ class PoemMediaEntity extends DataClass implements Insertable<PoemMediaEntity> {
           ..write('thumbnailPath: $thumbnailPath, ')
           ..write('contentHash: $contentHash, ')
           ..write('uploadStatus: $uploadStatus, ')
+          ..write('retryCount: $retryCount, ')
           ..write('createdAt: $createdAt, ')
           ..write('updatedAt: $updatedAt, ')
           ..write('syncStatus: $syncStatus')
@@ -3585,6 +3615,7 @@ class PoemMediaEntity extends DataClass implements Insertable<PoemMediaEntity> {
       thumbnailPath,
       contentHash,
       uploadStatus,
+      retryCount,
       createdAt,
       updatedAt,
       syncStatus);
@@ -3602,6 +3633,7 @@ class PoemMediaEntity extends DataClass implements Insertable<PoemMediaEntity> {
           other.thumbnailPath == this.thumbnailPath &&
           other.contentHash == this.contentHash &&
           other.uploadStatus == this.uploadStatus &&
+          other.retryCount == this.retryCount &&
           other.createdAt == this.createdAt &&
           other.updatedAt == this.updatedAt &&
           other.syncStatus == this.syncStatus);
@@ -3618,6 +3650,7 @@ class PoemMediaCompanion extends UpdateCompanion<PoemMediaEntity> {
   final Value<String?> thumbnailPath;
   final Value<String?> contentHash;
   final Value<String> uploadStatus;
+  final Value<int> retryCount;
   final Value<int> createdAt;
   final Value<int> updatedAt;
   final Value<String> syncStatus;
@@ -3633,6 +3666,7 @@ class PoemMediaCompanion extends UpdateCompanion<PoemMediaEntity> {
     this.thumbnailPath = const Value.absent(),
     this.contentHash = const Value.absent(),
     this.uploadStatus = const Value.absent(),
+    this.retryCount = const Value.absent(),
     this.createdAt = const Value.absent(),
     this.updatedAt = const Value.absent(),
     this.syncStatus = const Value.absent(),
@@ -3649,6 +3683,7 @@ class PoemMediaCompanion extends UpdateCompanion<PoemMediaEntity> {
     this.thumbnailPath = const Value.absent(),
     this.contentHash = const Value.absent(),
     this.uploadStatus = const Value.absent(),
+    this.retryCount = const Value.absent(),
     required int createdAt,
     required int updatedAt,
     this.syncStatus = const Value.absent(),
@@ -3669,6 +3704,7 @@ class PoemMediaCompanion extends UpdateCompanion<PoemMediaEntity> {
     Expression<String>? thumbnailPath,
     Expression<String>? contentHash,
     Expression<String>? uploadStatus,
+    Expression<int>? retryCount,
     Expression<int>? createdAt,
     Expression<int>? updatedAt,
     Expression<String>? syncStatus,
@@ -3685,6 +3721,7 @@ class PoemMediaCompanion extends UpdateCompanion<PoemMediaEntity> {
       if (thumbnailPath != null) 'thumbnail_path': thumbnailPath,
       if (contentHash != null) 'content_hash': contentHash,
       if (uploadStatus != null) 'upload_status': uploadStatus,
+      if (retryCount != null) 'retry_count': retryCount,
       if (createdAt != null) 'created_at': createdAt,
       if (updatedAt != null) 'updated_at': updatedAt,
       if (syncStatus != null) 'sync_status': syncStatus,
@@ -3703,6 +3740,7 @@ class PoemMediaCompanion extends UpdateCompanion<PoemMediaEntity> {
       Value<String?>? thumbnailPath,
       Value<String?>? contentHash,
       Value<String>? uploadStatus,
+      Value<int>? retryCount,
       Value<int>? createdAt,
       Value<int>? updatedAt,
       Value<String>? syncStatus,
@@ -3718,6 +3756,7 @@ class PoemMediaCompanion extends UpdateCompanion<PoemMediaEntity> {
       thumbnailPath: thumbnailPath ?? this.thumbnailPath,
       contentHash: contentHash ?? this.contentHash,
       uploadStatus: uploadStatus ?? this.uploadStatus,
+      retryCount: retryCount ?? this.retryCount,
       createdAt: createdAt ?? this.createdAt,
       updatedAt: updatedAt ?? this.updatedAt,
       syncStatus: syncStatus ?? this.syncStatus,
@@ -3758,6 +3797,9 @@ class PoemMediaCompanion extends UpdateCompanion<PoemMediaEntity> {
     if (uploadStatus.present) {
       map['upload_status'] = Variable<String>(uploadStatus.value);
     }
+    if (retryCount.present) {
+      map['retry_count'] = Variable<int>(retryCount.value);
+    }
     if (createdAt.present) {
       map['created_at'] = Variable<int>(createdAt.value);
     }
@@ -3786,6 +3828,7 @@ class PoemMediaCompanion extends UpdateCompanion<PoemMediaEntity> {
           ..write('thumbnailPath: $thumbnailPath, ')
           ..write('contentHash: $contentHash, ')
           ..write('uploadStatus: $uploadStatus, ')
+          ..write('retryCount: $retryCount, ')
           ..write('createdAt: $createdAt, ')
           ..write('updatedAt: $updatedAt, ')
           ..write('syncStatus: $syncStatus, ')
@@ -9587,6 +9630,12 @@ class $SyncQueueTable extends SyncQueue
   late final GeneratedColumn<int> sentAt = GeneratedColumn<int>(
       'sent_at', aliasedName, true,
       type: DriftSqlType.int, requiredDuringInsert: false);
+  static const VerificationMeta _lastAttemptAtMeta =
+      const VerificationMeta('lastAttemptAt');
+  @override
+  late final GeneratedColumn<int> lastAttemptAt = GeneratedColumn<int>(
+      'last_attempt_at', aliasedName, true,
+      type: DriftSqlType.int, requiredDuringInsert: false);
   static const VerificationMeta _userIdMeta = const VerificationMeta('userId');
   @override
   late final GeneratedColumn<String> userId = GeneratedColumn<String>(
@@ -9605,6 +9654,7 @@ class $SyncQueueTable extends SyncQueue
         lastError,
         status,
         sentAt,
+        lastAttemptAt,
         userId
       ];
   @override
@@ -9676,6 +9726,12 @@ class $SyncQueueTable extends SyncQueue
       context.handle(_sentAtMeta,
           sentAt.isAcceptableOrUnknown(data['sent_at']!, _sentAtMeta));
     }
+    if (data.containsKey('last_attempt_at')) {
+      context.handle(
+          _lastAttemptAtMeta,
+          lastAttemptAt.isAcceptableOrUnknown(
+              data['last_attempt_at']!, _lastAttemptAtMeta));
+    }
     if (data.containsKey('user_id')) {
       context.handle(_userIdMeta,
           userId.isAcceptableOrUnknown(data['user_id']!, _userIdMeta));
@@ -9711,6 +9767,8 @@ class $SyncQueueTable extends SyncQueue
           .read(DriftSqlType.string, data['${effectivePrefix}status'])!,
       sentAt: attachedDatabase.typeMapping
           .read(DriftSqlType.int, data['${effectivePrefix}sent_at']),
+      lastAttemptAt: attachedDatabase.typeMapping
+          .read(DriftSqlType.int, data['${effectivePrefix}last_attempt_at']),
       userId: attachedDatabase.typeMapping
           .read(DriftSqlType.string, data['${effectivePrefix}user_id']),
     );
@@ -9752,6 +9810,9 @@ class SyncQueueItem extends DataClass implements Insertable<SyncQueueItem> {
   /// وقت آخر إرسال ناجح (epoch ms UTC)
   final int? sentAt;
 
+  /// وقت آخر محاولة إرسال (نجحت أو فشلت) — أساس التأخير الأُسّي
+  final int? lastAttemptAt;
+
   /// هوية المستخدم الذي تنتمي إليه العملية (للفلترة عند تبديل الحساب)
   final String? userId;
   const SyncQueueItem(
@@ -9766,6 +9827,7 @@ class SyncQueueItem extends DataClass implements Insertable<SyncQueueItem> {
       this.lastError,
       required this.status,
       this.sentAt,
+      this.lastAttemptAt,
       this.userId});
   @override
   Map<String, Expression> toColumns(bool nullToAbsent) {
@@ -9784,6 +9846,9 @@ class SyncQueueItem extends DataClass implements Insertable<SyncQueueItem> {
     map['status'] = Variable<String>(status);
     if (!nullToAbsent || sentAt != null) {
       map['sent_at'] = Variable<int>(sentAt);
+    }
+    if (!nullToAbsent || lastAttemptAt != null) {
+      map['last_attempt_at'] = Variable<int>(lastAttemptAt);
     }
     if (!nullToAbsent || userId != null) {
       map['user_id'] = Variable<String>(userId);
@@ -9807,6 +9872,9 @@ class SyncQueueItem extends DataClass implements Insertable<SyncQueueItem> {
       status: Value(status),
       sentAt:
           sentAt == null && nullToAbsent ? const Value.absent() : Value(sentAt),
+      lastAttemptAt: lastAttemptAt == null && nullToAbsent
+          ? const Value.absent()
+          : Value(lastAttemptAt),
       userId:
           userId == null && nullToAbsent ? const Value.absent() : Value(userId),
     );
@@ -9827,6 +9895,7 @@ class SyncQueueItem extends DataClass implements Insertable<SyncQueueItem> {
       lastError: serializer.fromJson<String?>(json['lastError']),
       status: serializer.fromJson<String>(json['status']),
       sentAt: serializer.fromJson<int?>(json['sentAt']),
+      lastAttemptAt: serializer.fromJson<int?>(json['lastAttemptAt']),
       userId: serializer.fromJson<String?>(json['userId']),
     );
   }
@@ -9845,6 +9914,7 @@ class SyncQueueItem extends DataClass implements Insertable<SyncQueueItem> {
       'lastError': serializer.toJson<String?>(lastError),
       'status': serializer.toJson<String>(status),
       'sentAt': serializer.toJson<int?>(sentAt),
+      'lastAttemptAt': serializer.toJson<int?>(lastAttemptAt),
       'userId': serializer.toJson<String?>(userId),
     };
   }
@@ -9861,6 +9931,7 @@ class SyncQueueItem extends DataClass implements Insertable<SyncQueueItem> {
           Value<String?> lastError = const Value.absent(),
           String? status,
           Value<int?> sentAt = const Value.absent(),
+          Value<int?> lastAttemptAt = const Value.absent(),
           Value<String?> userId = const Value.absent()}) =>
       SyncQueueItem(
         id: id ?? this.id,
@@ -9874,6 +9945,8 @@ class SyncQueueItem extends DataClass implements Insertable<SyncQueueItem> {
         lastError: lastError.present ? lastError.value : this.lastError,
         status: status ?? this.status,
         sentAt: sentAt.present ? sentAt.value : this.sentAt,
+        lastAttemptAt:
+            lastAttemptAt.present ? lastAttemptAt.value : this.lastAttemptAt,
         userId: userId.present ? userId.value : this.userId,
       );
   SyncQueueItem copyWithCompanion(SyncQueueCompanion data) {
@@ -9891,6 +9964,9 @@ class SyncQueueItem extends DataClass implements Insertable<SyncQueueItem> {
       lastError: data.lastError.present ? data.lastError.value : this.lastError,
       status: data.status.present ? data.status.value : this.status,
       sentAt: data.sentAt.present ? data.sentAt.value : this.sentAt,
+      lastAttemptAt: data.lastAttemptAt.present
+          ? data.lastAttemptAt.value
+          : this.lastAttemptAt,
       userId: data.userId.present ? data.userId.value : this.userId,
     );
   }
@@ -9909,14 +9985,27 @@ class SyncQueueItem extends DataClass implements Insertable<SyncQueueItem> {
           ..write('lastError: $lastError, ')
           ..write('status: $status, ')
           ..write('sentAt: $sentAt, ')
+          ..write('lastAttemptAt: $lastAttemptAt, ')
           ..write('userId: $userId')
           ..write(')'))
         .toString();
   }
 
   @override
-  int get hashCode => Object.hash(id, entityType, entityId, operation, payload,
-      priority, createdAt, retryCount, lastError, status, sentAt, userId);
+  int get hashCode => Object.hash(
+      id,
+      entityType,
+      entityId,
+      operation,
+      payload,
+      priority,
+      createdAt,
+      retryCount,
+      lastError,
+      status,
+      sentAt,
+      lastAttemptAt,
+      userId);
   @override
   bool operator ==(Object other) =>
       identical(this, other) ||
@@ -9932,6 +10021,7 @@ class SyncQueueItem extends DataClass implements Insertable<SyncQueueItem> {
           other.lastError == this.lastError &&
           other.status == this.status &&
           other.sentAt == this.sentAt &&
+          other.lastAttemptAt == this.lastAttemptAt &&
           other.userId == this.userId);
 }
 
@@ -9947,6 +10037,7 @@ class SyncQueueCompanion extends UpdateCompanion<SyncQueueItem> {
   final Value<String?> lastError;
   final Value<String> status;
   final Value<int?> sentAt;
+  final Value<int?> lastAttemptAt;
   final Value<String?> userId;
   final Value<int> rowid;
   const SyncQueueCompanion({
@@ -9961,6 +10052,7 @@ class SyncQueueCompanion extends UpdateCompanion<SyncQueueItem> {
     this.lastError = const Value.absent(),
     this.status = const Value.absent(),
     this.sentAt = const Value.absent(),
+    this.lastAttemptAt = const Value.absent(),
     this.userId = const Value.absent(),
     this.rowid = const Value.absent(),
   });
@@ -9976,6 +10068,7 @@ class SyncQueueCompanion extends UpdateCompanion<SyncQueueItem> {
     this.lastError = const Value.absent(),
     this.status = const Value.absent(),
     this.sentAt = const Value.absent(),
+    this.lastAttemptAt = const Value.absent(),
     this.userId = const Value.absent(),
     this.rowid = const Value.absent(),
   })  : id = Value(id),
@@ -9996,6 +10089,7 @@ class SyncQueueCompanion extends UpdateCompanion<SyncQueueItem> {
     Expression<String>? lastError,
     Expression<String>? status,
     Expression<int>? sentAt,
+    Expression<int>? lastAttemptAt,
     Expression<String>? userId,
     Expression<int>? rowid,
   }) {
@@ -10011,6 +10105,7 @@ class SyncQueueCompanion extends UpdateCompanion<SyncQueueItem> {
       if (lastError != null) 'last_error': lastError,
       if (status != null) 'status': status,
       if (sentAt != null) 'sent_at': sentAt,
+      if (lastAttemptAt != null) 'last_attempt_at': lastAttemptAt,
       if (userId != null) 'user_id': userId,
       if (rowid != null) 'rowid': rowid,
     });
@@ -10028,6 +10123,7 @@ class SyncQueueCompanion extends UpdateCompanion<SyncQueueItem> {
       Value<String?>? lastError,
       Value<String>? status,
       Value<int?>? sentAt,
+      Value<int?>? lastAttemptAt,
       Value<String?>? userId,
       Value<int>? rowid}) {
     return SyncQueueCompanion(
@@ -10042,6 +10138,7 @@ class SyncQueueCompanion extends UpdateCompanion<SyncQueueItem> {
       lastError: lastError ?? this.lastError,
       status: status ?? this.status,
       sentAt: sentAt ?? this.sentAt,
+      lastAttemptAt: lastAttemptAt ?? this.lastAttemptAt,
       userId: userId ?? this.userId,
       rowid: rowid ?? this.rowid,
     );
@@ -10083,6 +10180,9 @@ class SyncQueueCompanion extends UpdateCompanion<SyncQueueItem> {
     if (sentAt.present) {
       map['sent_at'] = Variable<int>(sentAt.value);
     }
+    if (lastAttemptAt.present) {
+      map['last_attempt_at'] = Variable<int>(lastAttemptAt.value);
+    }
     if (userId.present) {
       map['user_id'] = Variable<String>(userId.value);
     }
@@ -10106,6 +10206,7 @@ class SyncQueueCompanion extends UpdateCompanion<SyncQueueItem> {
           ..write('lastError: $lastError, ')
           ..write('status: $status, ')
           ..write('sentAt: $sentAt, ')
+          ..write('lastAttemptAt: $lastAttemptAt, ')
           ..write('userId: $userId, ')
           ..write('rowid: $rowid')
           ..write(')'))
@@ -14220,6 +14321,7 @@ typedef $$PoemMediaTableCreateCompanionBuilder = PoemMediaCompanion Function({
   Value<String?> thumbnailPath,
   Value<String?> contentHash,
   Value<String> uploadStatus,
+  Value<int> retryCount,
   required int createdAt,
   required int updatedAt,
   Value<String> syncStatus,
@@ -14236,6 +14338,7 @@ typedef $$PoemMediaTableUpdateCompanionBuilder = PoemMediaCompanion Function({
   Value<String?> thumbnailPath,
   Value<String?> contentHash,
   Value<String> uploadStatus,
+  Value<int> retryCount,
   Value<int> createdAt,
   Value<int> updatedAt,
   Value<String> syncStatus,
@@ -14296,6 +14399,9 @@ class $$PoemMediaTableFilterComposer
 
   ColumnFilters<String> get uploadStatus => $composableBuilder(
       column: $table.uploadStatus, builder: (column) => ColumnFilters(column));
+
+  ColumnFilters<int> get retryCount => $composableBuilder(
+      column: $table.retryCount, builder: (column) => ColumnFilters(column));
 
   ColumnFilters<int> get createdAt => $composableBuilder(
       column: $table.createdAt, builder: (column) => ColumnFilters(column));
@@ -14365,6 +14471,9 @@ class $$PoemMediaTableOrderingComposer
       column: $table.uploadStatus,
       builder: (column) => ColumnOrderings(column));
 
+  ColumnOrderings<int> get retryCount => $composableBuilder(
+      column: $table.retryCount, builder: (column) => ColumnOrderings(column));
+
   ColumnOrderings<int> get createdAt => $composableBuilder(
       column: $table.createdAt, builder: (column) => ColumnOrderings(column));
 
@@ -14431,6 +14540,9 @@ class $$PoemMediaTableAnnotationComposer
   GeneratedColumn<String> get uploadStatus => $composableBuilder(
       column: $table.uploadStatus, builder: (column) => column);
 
+  GeneratedColumn<int> get retryCount => $composableBuilder(
+      column: $table.retryCount, builder: (column) => column);
+
   GeneratedColumn<int> get createdAt =>
       $composableBuilder(column: $table.createdAt, builder: (column) => column);
 
@@ -14494,6 +14606,7 @@ class $$PoemMediaTableTableManager extends RootTableManager<
             Value<String?> thumbnailPath = const Value.absent(),
             Value<String?> contentHash = const Value.absent(),
             Value<String> uploadStatus = const Value.absent(),
+            Value<int> retryCount = const Value.absent(),
             Value<int> createdAt = const Value.absent(),
             Value<int> updatedAt = const Value.absent(),
             Value<String> syncStatus = const Value.absent(),
@@ -14510,6 +14623,7 @@ class $$PoemMediaTableTableManager extends RootTableManager<
             thumbnailPath: thumbnailPath,
             contentHash: contentHash,
             uploadStatus: uploadStatus,
+            retryCount: retryCount,
             createdAt: createdAt,
             updatedAt: updatedAt,
             syncStatus: syncStatus,
@@ -14526,6 +14640,7 @@ class $$PoemMediaTableTableManager extends RootTableManager<
             Value<String?> thumbnailPath = const Value.absent(),
             Value<String?> contentHash = const Value.absent(),
             Value<String> uploadStatus = const Value.absent(),
+            Value<int> retryCount = const Value.absent(),
             required int createdAt,
             required int updatedAt,
             Value<String> syncStatus = const Value.absent(),
@@ -14542,6 +14657,7 @@ class $$PoemMediaTableTableManager extends RootTableManager<
             thumbnailPath: thumbnailPath,
             contentHash: contentHash,
             uploadStatus: uploadStatus,
+            retryCount: retryCount,
             createdAt: createdAt,
             updatedAt: updatedAt,
             syncStatus: syncStatus,
@@ -18831,6 +18947,7 @@ typedef $$SyncQueueTableCreateCompanionBuilder = SyncQueueCompanion Function({
   Value<String?> lastError,
   Value<String> status,
   Value<int?> sentAt,
+  Value<int?> lastAttemptAt,
   Value<String?> userId,
   Value<int> rowid,
 });
@@ -18846,6 +18963,7 @@ typedef $$SyncQueueTableUpdateCompanionBuilder = SyncQueueCompanion Function({
   Value<String?> lastError,
   Value<String> status,
   Value<int?> sentAt,
+  Value<int?> lastAttemptAt,
   Value<String?> userId,
   Value<int> rowid,
 });
@@ -18891,6 +19009,9 @@ class $$SyncQueueTableFilterComposer
 
   ColumnFilters<int> get sentAt => $composableBuilder(
       column: $table.sentAt, builder: (column) => ColumnFilters(column));
+
+  ColumnFilters<int> get lastAttemptAt => $composableBuilder(
+      column: $table.lastAttemptAt, builder: (column) => ColumnFilters(column));
 
   ColumnFilters<String> get userId => $composableBuilder(
       column: $table.userId, builder: (column) => ColumnFilters(column));
@@ -18938,6 +19059,10 @@ class $$SyncQueueTableOrderingComposer
   ColumnOrderings<int> get sentAt => $composableBuilder(
       column: $table.sentAt, builder: (column) => ColumnOrderings(column));
 
+  ColumnOrderings<int> get lastAttemptAt => $composableBuilder(
+      column: $table.lastAttemptAt,
+      builder: (column) => ColumnOrderings(column));
+
   ColumnOrderings<String> get userId => $composableBuilder(
       column: $table.userId, builder: (column) => ColumnOrderings(column));
 }
@@ -18984,6 +19109,9 @@ class $$SyncQueueTableAnnotationComposer
   GeneratedColumn<int> get sentAt =>
       $composableBuilder(column: $table.sentAt, builder: (column) => column);
 
+  GeneratedColumn<int> get lastAttemptAt => $composableBuilder(
+      column: $table.lastAttemptAt, builder: (column) => column);
+
   GeneratedColumn<String> get userId =>
       $composableBuilder(column: $table.userId, builder: (column) => column);
 }
@@ -19025,6 +19153,7 @@ class $$SyncQueueTableTableManager extends RootTableManager<
             Value<String?> lastError = const Value.absent(),
             Value<String> status = const Value.absent(),
             Value<int?> sentAt = const Value.absent(),
+            Value<int?> lastAttemptAt = const Value.absent(),
             Value<String?> userId = const Value.absent(),
             Value<int> rowid = const Value.absent(),
           }) =>
@@ -19040,6 +19169,7 @@ class $$SyncQueueTableTableManager extends RootTableManager<
             lastError: lastError,
             status: status,
             sentAt: sentAt,
+            lastAttemptAt: lastAttemptAt,
             userId: userId,
             rowid: rowid,
           ),
@@ -19055,6 +19185,7 @@ class $$SyncQueueTableTableManager extends RootTableManager<
             Value<String?> lastError = const Value.absent(),
             Value<String> status = const Value.absent(),
             Value<int?> sentAt = const Value.absent(),
+            Value<int?> lastAttemptAt = const Value.absent(),
             Value<String?> userId = const Value.absent(),
             Value<int> rowid = const Value.absent(),
           }) =>
@@ -19070,6 +19201,7 @@ class $$SyncQueueTableTableManager extends RootTableManager<
             lastError: lastError,
             status: status,
             sentAt: sentAt,
+            lastAttemptAt: lastAttemptAt,
             userId: userId,
             rowid: rowid,
           ),

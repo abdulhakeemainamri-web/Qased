@@ -468,6 +468,29 @@ class _CreatePoemScreenState extends State<CreatePoemScreen> {
       // Local-First: صف فوري في SQLite + طابور رفع تلقائي
       await ServiceLocator.instance.poemsRepository.createPoem(poem);
 
+      // وسائط لم تُرفع (أوفلاين أو فشل مؤقت) → رفع مؤجل تلقائي:
+      // المسار يُحفظ في SQLite (poem_media) ويرفع عند عودة الاتصال،
+      // ثم يُحدَّث صف القصيدة ويُرفع تحديثه عبر طابور المزامنة.
+      if (hasVideo &&
+          _selectedVideoFile != null &&
+          (videoUrl == null || videoUrl.isEmpty)) {
+        await ServiceLocator.instance.mediaUploadManager.enqueue(
+          poemId: poemId,
+          localPath: _selectedVideoFile!.path,
+          mediaType: 'video',
+          fileSize: _selectedVideoFile!.lengthSync(),
+        );
+      }
+      if (hasAudio &&
+          _recordedAudio != null &&
+          (audioUrl == null || audioUrl.isEmpty)) {
+        await ServiceLocator.instance.mediaUploadManager.enqueue(
+          poemId: poemId,
+          localPath: _recordedAudio!.filePath,
+          mediaType: 'audio',
+        );
+      }
+
       if (mounted) {
         Navigator.pop(context);
         setState(() => _isPublishing = false);

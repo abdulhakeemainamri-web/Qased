@@ -17,6 +17,54 @@ abstract class BaseLocalDataSource {
   /// معرّف UUID v4 جديد (مشترك مع PostgreSQL المستقبلي)
   static String newId() => _uuid.v4();
 
+  /// تسجيل تعارض مزامنة (حفظ الخاسر — لا فقدان بيانات أبدًا).
+  /// يُسجَّل مرة واحدة لكل كيان (يحدّث النسخة السحابية عند تكرار السحب).
+  Future<void> recordConflict({
+    required String entityType,
+    required String entityId,
+    required String localPayload,
+    required String remotePayload,
+  }) async {
+    final now = DateTime.now().millisecondsSinceEpoch;
+    final existing = await (db.select(db.syncConflicts)
+          ..where((c) =>
+              c.entityType.equals(entityType) &
+              c.entityId.equals(entityId) &
+              c.resolution.equals('pending')))
+        .getSingleOrNull();
+    if (existing != null) {
+      await (db.update(db.syncConflicts)
+            ..where((c) => c.id.equals(existing.id)))
+          .write(SyncConflictsCompanion(
+        remotePayload: Value(remotePayload),
+        detectedAt: Value(now),
+      ));
+      return;
+    }
+    await db.into(db.syncConflicts).insert(SyncConflictsCompanion.insert(
+          id: newId(),
+          entityType: entityType,
+          entityId: entityId,
+          localPayload: localPayload,
+          remotePayload: remotePayload,
+          detectedAt: now,
+        ));
+  }
+
+  /// تسوية تعارضات كيان بعد نجاح رفع نسخته المحلية (حالة `local`)
+  Future<void> resolveConflictsAsLocal(String entityType, String entityId) async {
+    final now = DateTime.now().millisecondsSinceEpoch;
+    await (db.update(db.syncConflicts)
+          ..where((c) =>
+              c.entityType.equals(entityType) &
+              c.entityId.equals(entityId) &
+              c.resolution.equals('pending')))
+        .write(SyncConflictsCompanion(
+      resolution: const Value('local'),
+      resolvedAt: Value(now),
+    ));
+  }
+
   /// تسجيل عملية مزامنة (يُستدعى داخل transaction مع الكتابة نفسها).
   ///
   /// يطبّق قاعدة الاندماج: إذا وُجد صف نشط (pending/running) للكيان نفسه

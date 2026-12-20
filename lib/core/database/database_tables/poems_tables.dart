@@ -115,6 +115,9 @@ class PoemMedia extends Table {
   TextColumn get uploadStatus =>
       text().withDefault(const Constant('pending')).check(uploadStatus.isIn(['pending', 'uploading', 'uploaded', 'failed']))();
 
+  /// محاولات الرفع الفاشلة (نفاد المحاولات → failed)
+  IntColumn get retryCount => integer().withDefault(const Constant(0))();
+
   IntColumn get createdAt => integer()();
   IntColumn get updatedAt => integer()();
 

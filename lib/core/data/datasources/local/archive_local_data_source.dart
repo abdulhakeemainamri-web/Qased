@@ -1,3 +1,4 @@
+import 'dart:convert';
 import 'package:drift/drift.dart';
 import 'package:qased/core/database/app_database.dart';
 import 'package:qased/core/database/database_constants.dart';
@@ -129,7 +130,15 @@ class ArchiveLocalDataSource extends BaseLocalDataSource {
       final existing =
           await (db.select(db.poetryNotes)..where((n) => n.id.equals(entity.id)))
               .getSingleOrNull();
-      if (existing != null && existing.syncStatus != 'synced') return;
+      if (existing != null && existing.syncStatus != 'synced') {
+        await recordConflict(
+          entityType: 'poetry_note',
+          entityId: entity.id,
+          localPayload: jsonEncode(existing.toModel().toSyncJson()),
+          remotePayload: jsonEncode(entity.toModel().toSyncJson()),
+        );
+        return;
+      }
       await db.into(db.poetryNotes).insertOnConflictUpdate(
             PoetryNotesCompanion(
               id: Value(entity.id),

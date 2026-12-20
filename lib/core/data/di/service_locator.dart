@@ -13,9 +13,14 @@ import 'package:qased/core/data/repositories/notifications_repository.dart';
 import 'package:qased/core/data/repositories/poems_repository.dart';
 import 'package:qased/core/data/repositories/social_repository.dart';
 import 'package:qased/core/data/repositories/users_repository.dart';
+import 'dart:io';
+
+import 'package:qased/core/data/sync/media_upload_manager.dart';
 import 'package:qased/core/data/sync/sync_handlers.dart';
 import 'package:qased/core/data/sync/sync_manager.dart';
+import 'package:qased/core/services/firebase_service.dart';
 import 'package:qased/core/database/app_database.dart';
+import 'package:qased/core/services/app_logger.dart';
 import 'package:qased/core/services/connectivity_service.dart';
 
 /// تجميع يدوي بسيط (بدون GetIt — نفس أسلوب ServiceLocator الحالي).
@@ -49,6 +54,8 @@ class ServiceLocator {
   NotificationsRemoteDataSource? _notificationsRemote;
   SettingsRemoteDataSource? _settingsRemote;
 
+  MediaUploadManager? _mediaUploadManager;
+
   PoemsRepository? _poemsRepository;
   SocialRepository? _socialRepository;
   ArchiveRepository? _archiveRepository;
@@ -77,6 +84,18 @@ class ServiceLocator {
     _settingsRemote = FirebaseSettingsRemote();
 
     _buildRepositories();
+
+    // مزامنة تلقائية: طابور المزامنة + رفع الوسائط (دوري + عند الاتصال)
+    _syncManager!.startAutoSync();
+    _mediaUploadManager!.startAutoSync();
+    // أول إفراغ فوري عند الإقلاع
+    _syncManager!.requestDrain().catchError((Object e) {
+      AppLogger.info('⚠️ Initial drain error: $e');
+    });
+    _mediaUploadManager!.drain().catchError((Object e) {
+      AppLogger.info('⚠️ Initial media drain error: $e');
+      return 0;
+    });
   }
 
   /// تهيئة للاختبارات: قاعدة in-memory + مصادر بعيدة وهمية (FakeRemote)
@@ -126,6 +145,12 @@ class ServiceLocator {
         archive: _archiveRemote!,
         settings: _settingsRemote!,
       ),
+    );
+
+    _mediaUploadManager = MediaUploadManager(
+      db: _database!,
+      connectivity: connectivity,
+      uploader: _firebaseUploader,
     );
 
     _poemsRepository = PoemsRepository(
@@ -195,5 +220,22 @@ class ServiceLocator {
   MiscRepository get miscRepository =>
       _miscRepository ?? (throw StateError('ServiceLocator not initialized'));
 
+  MediaUploadManager get mediaUploadManager =>
+      _mediaUploadManager ??
+      (throw StateError('ServiceLocator not initialized'));
+
   bool get isInitialized => _database != null;
+
+  /// المُرفِع الافتراضي: Firebase Storage (لا يُلامس إلا عند الاستدعاء)
+  static Future<String> _firebaseUploader(
+      String localPath, String mediaType) async {
+    final file = File(localPath);
+    final fileName = localPath.split('/').last;
+    final stamp = DateTime.now().millisecondsSinceEpoch;
+    final ref = FirebaseService()
+        .storage
+        .ref('poems/media/${stamp}_$fileName');
+    await ref.putFile(file);
+    return await ref.getDownloadURL();
+  }
 }

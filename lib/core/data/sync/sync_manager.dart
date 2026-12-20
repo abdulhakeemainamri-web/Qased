@@ -3,11 +3,12 @@ import 'dart:async';
 import 'package:drift/drift.dart';
 import 'package:qased/core/database/app_database.dart';
 import 'package:qased/core/services/connectivity_service.dart';
+import 'package:qased/core/services/app_logger.dart';
 
 /// معالج عملية مزامنة واحدة — يُسجَّل لكل نوع كيان
 typedef SyncHandler = Future<void> Function(SyncQueueItem item);
 
-/// حالة موجز المزامنة (واجهة المستخدم لاحقًا)
+/// حالة موجز المزامنة (واجهة المستخدم)
 class SyncStatusSnapshot {
   const SyncStatusSnapshot({
     required this.pending,
@@ -22,17 +23,17 @@ class SyncStatusSnapshot {
   final String? lastError;
 }
 
-/// محرك المزامنة الأساسي (Seed — القدرات الكاملة في Phase 5).
+/// محرك المزامنة (Phase 5 — نسخة كاملة):
 ///
-/// ما يعمل الآن:
-/// - طابور بترتيب: الأولوية ثم التوقيت (users=10 ... notifications=80)
-/// - idempotency عبر فهارس فريدة + إرسال بعمليات مجمّعة
-/// - إعادة المحاولة: `failed` → `pending` بحد أقصى `maxRetries` ثم `dead`
-/// - منع الإرسال عند غياب الاتصال (IsOffline = queued فقط)
-/// - انقلاص عمليات متكررة للكيان نفسه (enqueue collapse في القاعدة)
-///
-/// ما يُترك لـ Phase 5: backoff أُسّي، حل التعارضات (version/LWW/field-merge) +
-/// tombstones، فصل المعالجات لمجلدات، مؤقّت بالخلفية، ومسح `done` القديم.
+/// - ترتيب: الأولوية ثم التوقيت (users=10 ... notifications=80)
+/// - idempotency: فهارس فريدة + انقلاص العمليات + إرسال بعمليات
+/// - تأخير أُسّي: 5s × 2^retryCount بحد أقصى 5 دقائق بين المحاولات
+/// - حد المحاولات: بعد `maxRetries` → `dead` (يعاد يدويًا بـ retryAll)
+/// - تعافي الانهيارات: صفوف `running` المعلّقة تعود `pending` عند الإقلاع
+/// - تنقية: حذف `done` الأقدم من 7 أيام تلقائيًا
+/// - تعارضات: عند نجاح الرفع تُسوَّى تعارضات الكيان بحالة `local`
+/// - مزامنة تلقائية: دورية كل 60 ثانية + عند عودة الاتصال
+/// - لا إرسال عند غياب الاتصال (IsOffline = queued فقط)
 class SyncManager {
   SyncManager({
     required this.db,
@@ -41,6 +42,7 @@ class SyncManager {
     this.maxRetries = 3,
     this.batchSize = 10,
     this.maxOpsPerDrain = 50,
+    this.autoInterval = const Duration(seconds: 60),
   });
 
   final AppDatabase db;
@@ -56,18 +58,51 @@ class SyncManager {
   /// حد العمليات في كل drain (حماية من الحلقة اللانهائية)
   final int maxOpsPerDrain;
 
+  /// فترة المزامنة التلقائية
+  final Duration autoInterval;
+
   bool _draining = false;
+  Timer? _autoTimer;
+  StreamSubscription<bool>? _connectivitySub;
   final _statusController = StreamController<SyncStatusSnapshot>.broadcast();
 
   /// حالة المزامنة للواجهة (pending/failed + هل يعمل حاليًا)
   Stream<SyncStatusSnapshot> get statusStream => _statusController.stream;
 
   bool get isDraining => _draining;
+  bool get isAutoSyncing => _autoTimer != null;
 
   /// استدعاء بعد أي عملية كتابة محلية — يحاول الإرسال فورًا
   Future<void> requestDrain() async {
     if (!connectivity.isOnline) return;
     await drain();
+  }
+
+  /// تشغيل المزامنة التلقائية: دورية + عند عودة الاتصال
+  void startAutoSync() {
+    if (_autoTimer != null) return;
+    _autoTimer = Timer.periodic(autoInterval, (_) {
+      if (connectivity.isOnline) {
+        drain().catchError((e) {
+          AppLogger.info('⚠️ Auto-sync drain error: $e');
+          return 0;
+        });
+      }
+    });
+    _connectivitySub = connectivity.startListening((isOnline) {
+      if (isOnline) {
+        requestDrain();
+      }
+    });
+    AppLogger.info('🔄 Sync auto-sync started (${autoInterval.inSeconds}s)');
+  }
+
+  /// إيقاف المزامنة التلقائية (تنظيف المؤقّتات)
+  void stopAutoSync() {
+    _autoTimer?.cancel();
+    _autoTimer = null;
+    _connectivitySub?.cancel();
+    _connectivitySub = null;
   }
 
   /// معالجة الطابور — تعيد عدد العمليات التي حُوّلت إلى حالة نهائية.
@@ -77,21 +112,35 @@ class SyncManager {
     _draining = true;
     var totalProcessed = 0;
     try {
+      // 1) تعافي الانهيارات: running معلّق = كان قيد التنفيذ وقت الإغلاق
+      await (db.update(db.syncQueue)..where((q) => q.status.equals('running')))
+          .write(const SyncQueueCompanion(status: Value('pending')));
+
+      // 2) تنقية السجلات النهائية القديمة (7 أيام)
+      await _purgeDone();
+
       final attempted = <String>{};
+      final now = DateTime.now().millisecondsSinceEpoch;
+
       while (totalProcessed < maxOpsPerDrain) {
         if (!connectivity.isOnline) break;
 
-        final batch = await (db.select(db.syncQueue)
+        final candidates = await (db.select(db.syncQueue)
               ..where((q) =>
                   q.status.isIn(['pending', 'failed']) &
-                  q.retryCount.isSmallerThanValue(maxRetries) &
                   q.id.isNotIn(attempted))
               ..orderBy([
                 (q) => OrderingTerm.asc(q.priority),
                 (q) => OrderingTerm.asc(q.createdAt),
               ])
-              ..limit(batchSize))
+              ..limit(batchSize * 3))
             .get();
+
+        // 3) التأخير الأُسّي: failed تنتظر 5s×2^n (بحد أقصى 5 دقائق)
+        final batch = candidates
+            .where((q) => _backoffElapsed(q, now))
+            .take(batchSize)
+            .toList();
 
         if (batch.isEmpty) break;
 
@@ -100,7 +149,7 @@ class SyncManager {
           if (!connectivity.isOnline) break;
           attempted.add(item.id);
 
-          await _markRunning(item.id);
+          await _markRunning(item.id, now);
 
           try {
             final handler = handlers[item.entityType];
@@ -109,9 +158,9 @@ class SyncManager {
                   'لا يوجد معالج مزامنة لنوع الكيان: ${item.entityType}');
             }
             await handler(item);
-            await _markDone(item.id);
+            await _markDone(item.id, now);
           } catch (e) {
-            await _markFailed(item.id, e);
+            await _markFailed(item.id, e, now);
           }
 
           totalProcessed++;
@@ -127,15 +176,34 @@ class SyncManager {
     return totalProcessed;
   }
 
-  // ==================== إدارة الحالات ====================
-
-  Future<void> _markRunning(String id) async {
-    await (db.update(db.syncQueue)..where((q) => q.id.equals(id)))
-        .write(const SyncQueueCompanion(status: Value('running')));
+  /// التأخير الأُسّي: هل انقضى وقت انتظار هذه العملية؟
+  bool _backoffElapsed(SyncQueueItem item, int now) {
+    if (item.status != 'failed') return true; // pending/running → فورًا
+    final retry = item.retryCount;
+    // أول إعادة فورية (استجابة سريعة لعودة الاتصال/نجاح لاحق)
+    if (retry <= 1) return true;
+    // ثم تأخير أُسّي: 5s × 2^(retry-1) بحد أقصى 5 دقائق
+    final delay =
+        (5000 * (1 << (retry > 8 ? 8 : retry - 1))).clamp(5000, 300000);
+    final last = item.lastAttemptAt ?? 0;
+    return now - last >= delay;
   }
 
-  Future<void> _markDone(String id) async {
-    final now = DateTime.now().millisecondsSinceEpoch;
+  // ==================== إدارة الحالات ====================
+
+  Future<void> _markRunning(String id, int now) async {
+    await (db.update(db.syncQueue)..where((q) => q.id.equals(id))).write(
+      SyncQueueCompanion(
+        status: const Value('running'),
+        lastAttemptAt: Value(now),
+      ),
+    );
+  }
+
+  Future<void> _markDone(String id, int now) async {
+    final item =
+        await (db.select(db.syncQueue)..where((q) => q.id.equals(id)))
+            .getSingleOrNull();
     await (db.update(db.syncQueue)..where((q) => q.id.equals(id))).write(
       SyncQueueCompanion(
         status: const Value('done'),
@@ -143,9 +211,21 @@ class SyncManager {
         lastError: const Value(null),
       ),
     );
+    // تسوية أي تعارض مسجّل للكيان: نسختنا المحلية هي التي رُفعت
+    if (item != null) {
+      await (db.update(db.syncConflicts)
+            ..where((c) =>
+                c.entityType.equals(item.entityType) &
+                c.entityId.equals(item.entityId) &
+                c.resolution.equals('pending')))
+          .write(SyncConflictsCompanion(
+        resolution: const Value('local'),
+        resolvedAt: Value(now),
+      ));
+    }
   }
 
-  Future<void> _markFailed(String id, Object error) async {
+  Future<void> _markFailed(String id, Object error, int now) async {
     final item =
         await (db.select(db.syncQueue)..where((q) => q.id.equals(id)))
             .getSingleOrNull();
@@ -156,6 +236,7 @@ class SyncManager {
       SyncQueueCompanion(
         status: Value(isDead ? 'dead' : 'failed'),
         retryCount: Value(nextRetry),
+        lastAttemptAt: Value(now),
         lastError: Value(error.toString().length > 500
             ? error.toString().substring(0, 500)
             : error.toString()),
@@ -163,14 +244,39 @@ class SyncManager {
     );
   }
 
-  /// إعادة محاولات العمليات `failed` المعلّقة (نداء يدوي/دوري لاحقًا)
-  Future<int> retryFailed() async {
+  /// إعادة محاولات العمليات `failed` (+ `dead` اختياري) — نداء يدوي
+  Future<int> retryFailed({bool includeDead = false}) async {
     await (db.update(db.syncQueue)
           ..where((q) =>
-              q.status.equals('failed') & q.retryCount.isSmallerThanValue(maxRetries)))
-        .write(const SyncQueueCompanion(status: Value('pending')));
+              (q.status.equals('failed') |
+                  (includeDead ? q.status.equals('dead') : const Constant(false))) &
+              q.retryCount.isSmallerThanValue(1000)))
+        .write(const SyncQueueCompanion(
+          status: Value('pending'),
+          retryCount: Value(0),
+          lastError: Value(null),
+        ));
     return drain();
   }
+
+  /// حذف السجلات النهائية الأقدم من 7 أيام (تنظيف دوري)
+  Future<void> _purgeDone({int keepDays = 7}) async {
+    final cutoff = DateTime.now().millisecondsSinceEpoch - keepDays * 86400000;
+    await (db.delete(db.syncQueue)
+          ..where((q) =>
+              q.status.equals('done') &
+              q.sentAt.isNotNull() &
+              q.sentAt.isSmallerThanValue(cutoff)))
+        .go();
+  }
+
+  /// مسح يدوي للسجلات الميتة (بعد فحصها يدويًا) — لا يُستدعى تلقائيًا
+  Future<int> purgeDead() async {
+    return (db.delete(db.syncQueue)..where((q) => q.status.equals('dead')))
+        .go();
+  }
+
+  // ==================== الحالة والإغلاق ====================
 
   Future<void> _emitStatus() async {
     if (_statusController.isClosed) return;
@@ -193,6 +299,9 @@ class SyncManager {
   }
 
   void dispose() {
-    _statusController.close();
+    stopAutoSync();
+    if (!_statusController.isClosed) {
+      _statusController.close();
+    }
   }
 }

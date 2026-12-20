@@ -49,6 +49,9 @@ class SyncQueue extends Table {
   /// وقت آخر إرسال ناجح (epoch ms UTC)
   IntColumn get sentAt => integer().nullable()();
 
+  /// وقت آخر محاولة إرسال (نجحت أو فشلت) — أساس التأخير الأُسّي
+  IntColumn get lastAttemptAt => integer().nullable()();
+
   /// هوية المستخدم الذي تنتمي إليه العملية (للفلترة عند تبديل الحساب)
   TextColumn get userId => text().nullable()();
 

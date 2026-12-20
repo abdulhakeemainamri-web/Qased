@@ -11,8 +11,9 @@ void main() {
   tearDown(() => db.close());
 
   group('Database creation', () {
-    test('schemaVersion is 1', () {
-      expect(db.schemaVersion, 1);
+    // v2 = Phase 5: lastAttemptAt لجدول sync_queue (تأخير أُسّي)
+    test('schemaVersion is 2', () {
+      expect(db.schemaVersion, 2);
     });
 
     test('all 22 tables are created', () async {

@@ -80,14 +80,15 @@ class ConnectivityService {
   
   Timer? _watchdog;
 
-  void startListening(Function(bool) onChanged) {
+  StreamSubscription<bool> startListening(Function(bool) onChanged) {
     _connectivityController ??= StreamController<bool>.broadcast();
-    connectivityStream.listen(onChanged);
+    final sub = connectivityStream.listen(onChanged);
 
     // مؤقّت مراقبة واحد فقط (سابقًا: مؤقّت جديد مع كل مستمع = تسريب)
     _watchdog ??= Timer.periodic(const Duration(seconds: 10), (_) {
       checkConnectivity();
     });
+    return sub;
   }
 
   void dispose() {

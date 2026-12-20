@@ -1,0 +1,227 @@
+import 'dart:async';
+import 'dart:convert';
+import 'dart:io';
+
+import 'package:drift/drift.dart';
+import 'package:qased/core/database/app_database.dart';
+import 'package:qased/core/database/database_constants.dart';
+import 'package:qased/core/data/datasources/local/base_local_data_source.dart';
+import 'package:qased/core/data/mappers/entity_mappers.dart';
+import 'package:qased/core/services/connectivity_service.dart';
+import 'package:qased/core/services/app_logger.dart';
+
+/// يرفع ملفًا محليًا ويعيد الرابط السحابي
+typedef MediaUploader = Future<String> Function(
+    String localPath, String mediaType);
+
+/// مدير رفع الوسائط (Phase 5):
+///
+/// - مسارات الملفات تُخزَّن في SQLite (poem_media) — لا ثنائيات في القاعدة
+/// - حالات: pending → uploading → uploaded | failed (مع إعادة محاولة)
+/// - رفع تلقائي عند توفر الاتصال — القصيدة تُنشر بلا رابط ثم يُحدَّث صفها
+///   ويُرفع تحديثها عبر طابور المزامنة (payload محدث لا قديم)
+/// - المُرفِع قابل للحقن (Firebase Storage افتراضيًا، وهمي في الاختبارات)
+class MediaUploadManager {
+  MediaUploadManager({
+    required this.db,
+    required this.connectivity,
+    required this.uploader,
+    this.maxRetries = 3,
+  });
+
+  final AppDatabase db;
+  final ConnectivityService connectivity;
+  final MediaUploader uploader;
+
+  /// أقصى محاولات رفع لملف واحد
+  final int maxRetries;
+
+  bool _draining = false;
+  Timer? _autoTimer;
+  StreamSubscription<bool>? _connectivitySub;
+  bool get isDraining => _draining;
+  bool get isAutoSyncing => _autoTimer != null;
+
+  /// رفع تلقائي: دوري + عند عودة الاتصال
+  void startAutoSync({Duration interval = const Duration(seconds: 90)}) {
+    if (_autoTimer != null) return;
+    _autoTimer = Timer.periodic(interval, (_) {
+      if (connectivity.isOnline) {
+        drain().catchError((e) {
+          AppLogger.info('⚠️ Auto media drain error: $e');
+          return 0;
+        });
+      }
+    });
+    _connectivitySub = connectivity.startListening((isOnline) {
+      if (isOnline) {
+        drain();
+      }
+    });
+  }
+
+  void stopAutoSync() {
+    _autoTimer?.cancel();
+    _autoTimer = null;
+    _connectivitySub?.cancel();
+    _connectivitySub = null;
+  }
+
+  /// تسجيل رفع مؤجل — صف واحد فقط لكل (قصيدة، نوع) بانتظار الرفع
+  Future<void> enqueue({
+    required String poemId,
+    required String localPath,
+    required String mediaType,
+    int? fileSize,
+    int? duration,
+  }) async {
+    final now = DateTime.now().millisecondsSinceEpoch;
+    await db.transaction(() async {
+      // استبدال أي رفع سابق غير مكتمل لنفس (القصيدة، النوع)
+      await (db.delete(db.poemMedia)
+            ..where((m) =>
+                m.poemId.equals(poemId) &
+                m.mediaType.equals(mediaType) &
+                m.uploadStatus.isIn(['pending', 'uploading', 'failed'])))
+          .go();
+      await db.into(db.poemMedia).insert(PoemMediaCompanion.insert(
+            id: BaseLocalDataSource.newId(),
+            poemId: poemId,
+            localPath: Value(localPath),
+            mediaType: mediaType,
+            fileSize: Value(fileSize),
+            duration: Value(duration),
+            createdAt: now,
+            updatedAt: now,
+          ));
+    });
+    AppLogger.info('📎 Media queued for upload: $localPath ($mediaType)');
+  }
+
+  /// معالجة قائمة الانتظار — تعيد عدد الملفات التي بلغت حالة نهائية
+  Future<int> drain() async {
+    if (_draining || !connectivity.isOnline) return 0;
+    _draining = true;
+    var processed = 0;
+    try {
+      final rows = await (db.select(db.poemMedia)
+            ..where((m) =>
+                m.uploadStatus.isIn(['pending', 'failed']) &
+                m.localPath.isNotNull())
+            ..orderBy([(m) => OrderingTerm.asc(m.createdAt)])
+            ..limit(20))
+          .get();
+
+      for (final row in rows) {
+        if (!connectivity.isOnline) break;
+        if (row.retryCount >= maxRetries) continue; // ميت — إعادة يدوية
+
+        // حجز الصف (idempotent — يمنع رفعًا مزدوجًا عند تداخل drain)
+        final now = DateTime.now().millisecondsSinceEpoch;
+        final claimed = await (db.update(db.poemMedia)
+              ..where((m) =>
+                  m.id.equals(row.id) &
+                  m.uploadStatus.isIn(['pending', 'failed'])))
+            .write(PoemMediaCompanion(
+          uploadStatus: const Value('uploading'),
+          updatedAt: Value(now),
+        ));
+        if (claimed == 0) continue;
+
+        try {
+          final localPath = row.localPath!;
+          if (!await File(localPath).exists()) {
+            await _markFailed(row.id, 'الملف غير موجود: $localPath');
+            processed++;
+            continue;
+          }
+
+          final url = await uploader(localPath, row.mediaType);
+          final doneAt = DateTime.now().millisecondsSinceEpoch;
+          await (db.update(db.poemMedia)..where((m) => m.id.equals(row.id)))
+              .write(PoemMediaCompanion(
+            remoteUrl: Value(url),
+            uploadStatus: const Value('uploaded'),
+            updatedAt: Value(doneAt),
+          ));
+          await _attachUrlToPoem(row.poemId, row.mediaType, url);
+          processed++;
+        } catch (e) {
+          await _markFailed(row.id, '$e');
+          processed++;
+        }
+      }
+    } finally {
+      _draining = false;
+    }
+    return processed;
+  }
+
+  Future<void> _markFailed(String id, String error) async {
+    final row = await (db.select(db.poemMedia)..where((m) => m.id.equals(id)))
+        .getSingleOrNull();
+    if (row == null) return;
+    final now = DateTime.now().millisecondsSinceEpoch;
+    final nextRetry = row.retryCount + 1;
+    await (db.update(db.poemMedia)..where((m) => m.id.equals(id))).write(
+      PoemMediaCompanion(
+        // تنتهي بـ failed عند نفاد المحاولات، وإلا تعود pending للدفعة القادمة
+        uploadStatus: Value(nextRetry >= maxRetries ? 'failed' : 'pending'),
+        retryCount: Value(nextRetry),
+        updatedAt: Value(now),
+      ),
+    );
+    AppLogger.info('❌ Media upload failed (attempt $nextRetry): $error');
+  }
+
+  /// إرفاق الرابط بالقصيدة محليًا + طلب رفع تحديثها للسحابة
+  Future<void> _attachUrlToPoem(
+      String poemId, String mediaType, String url) async {
+    final now = DateTime.now().millisecondsSinceEpoch;
+    final column = switch (mediaType) {
+      'video' => 'video_url',
+      'audio' || 'music' => 'audio_url',
+      _ => null,
+    };
+    if (column == null) return;
+
+    await db.customUpdate(
+      'UPDATE poems SET $column = ?, updated_at = ?, sync_status = ? WHERE id = ?',
+      variables: [
+        Variable.withString(url),
+        Variable.withInt(now),
+        Variable.withString('pending'),
+        Variable.withString(poemId),
+      ],
+      updates: {db.poems},
+    );
+
+    // تحديث للسحابة بحالة القصيدة الحالية (payload محدث لا قديم)
+    final poem = await (db.select(db.poems)..where((p) => p.id.equals(poemId)))
+        .getSingleOrNull();
+    if (poem == null) return;
+    await db.into(db.syncQueue).insertOnConflictUpdate(
+          SyncQueueCompanion(
+            id: Value(BaseLocalDataSource.newId()),
+            entityType: const Value('poem'),
+            entityId: Value(poemId),
+            operation: const Value('update'),
+            payload: Value(jsonEncode(poem.toModel().toSyncJson())),
+            createdAt: Value(now),
+            priority: Value(SyncPriority.poems),
+          ),
+        );
+    AppLogger.info('✅ Media attached to poem $poemId ($mediaType)');
+  }
+
+  /// إعادة محاولات الملفات الميتة (استنفاد المحاولات) — نداء يدوي
+  Future<int> retryAll() async {
+    await (db.update(db.poemMedia)
+          ..where((m) => m.uploadStatus.equals('failed')))
+        .write(const PoemMediaCompanion(
+      uploadStatus: Value('pending'),
+      retryCount: Value(0),
+    ));
+    return drain();
+  }
+}

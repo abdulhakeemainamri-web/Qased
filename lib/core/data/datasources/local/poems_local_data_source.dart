@@ -1,3 +1,4 @@
+import 'dart:convert';
 import 'package:drift/drift.dart';
 import 'package:qased/core/database/app_database.dart';
 import 'package:qased/core/database/database_constants.dart';
@@ -186,7 +187,14 @@ class PoemsLocalDataSource extends BaseLocalDataSource {
           await (db.select(db.poems)..where((p) => p.id.equals(poem.id)))
               .getSingleOrNull();
       if (existing != null && existing.syncStatus != 'synced') {
-        return; // تعديل محلي معلّق — لا يُستبدل (تعارض يُعالج في Phase 5)
+        // تعارض: تعديل محلي معلّق + نسخة سحابية — نحفظ النسختين
+        await recordConflict(
+          entityType: 'poem',
+          entityId: poem.id,
+          localPayload: jsonEncode(existing.toModel().toSyncJson()),
+          remotePayload: jsonEncode(poem.toSyncJson()),
+        );
+        return; // المحلية تبقى حتى ينجح الرفع ثم تُسوَّى
       }
       await db.into(db.poems).insertOnConflictUpdate(
             poem.toCompanion(syncStatus: 'synced'),
