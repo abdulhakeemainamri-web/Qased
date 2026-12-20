@@ -1,7 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:animate_do/animate_do.dart';
 import 'package:qased/core/models/poem_model.dart';
-import 'package:qased/core/services/firestore_service.dart';
+import 'package:qased/core/data/di/service_locator.dart';
 import 'package:qased/core/theme/app_colors.dart';
 
 class SelectPoemScreen extends StatefulWidget {
@@ -19,7 +19,6 @@ class SelectPoemScreen extends StatefulWidget {
 }
 
 class _SelectPoemScreenState extends State<SelectPoemScreen> {
-  late FirestoreService _firestoreService;
   List<PoemModel> _poems = [];
   List<String> _selectedPoemIds = [];
   bool _isLoading = true;
@@ -28,14 +27,15 @@ class _SelectPoemScreenState extends State<SelectPoemScreen> {
   @override
   void initState() {
     super.initState();
-    _firestoreService = FirestoreService();
     _selectedPoemIds = List.from(widget.currentRelatedPoemIds);
     _loadPoems();
   }
 
   Future<void> _loadPoems() async {
     try {
-      final poems = await _firestoreService.getAllPoems(limit: 100);
+      // قراءة محلية مع سحب أفضل-جهد (تعمل دون إنترنت)
+      final poems =
+          await ServiceLocator.instance.poemsRepository.refresh(limit: 100);
       setState(() {
         _poems = poems.cast<PoemModel>();
         _isLoading = false;

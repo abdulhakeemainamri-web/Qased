@@ -92,6 +92,20 @@ class PoemsLocalDataSource extends BaseLocalDataSource {
     return _withFlags(rows, currentUserId);
   }
 
+  /// بحث على هيئة تدفق (يتحدث تلقائيًا مع أي تغيير في الجدول)
+  Stream<List<PoemModel>> watchSearch(String query,
+      {int limit = 50, String? currentUserId}) {
+    final q = '%$query%';
+    return (db.select(db.poems)
+          ..where((p) =>
+              p.isDeleted.equals(false) &
+              (p.title.like(q) | p.content.like(q) | p.poetName.like(q)))
+          ..orderBy([(p) => OrderingTerm.desc(p.createdAt)])
+          ..limit(limit))
+        .watch()
+        .asyncMap((rows) => _withFlags(rows, currentUserId));
+  }
+
   Future<int> countByPoet(String poetId) async {
     final count = db.poems.id.count();
     final q = db.selectOnly(db.poems)

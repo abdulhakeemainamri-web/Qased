@@ -7,8 +7,8 @@ import 'package:google_fonts/google_fonts.dart';
 import '../../core/theme/app_colors.dart';
 import '../../core/models/poem_model.dart';
 import '../../core/models/poem_source.dart';
-import '../../core/services/firestore_service.dart';
-import '../../core/services/firestore_streams.dart';
+import '../../core/data/di/service_locator.dart';
+import '../../core/data/repositories/poems_repository.dart';
 import '../../core/providers/connectivity_provider.dart';
 import '../../core/providers/auth_provider.dart';
 import '../../core/widgets/theme_extensions.dart';
@@ -37,8 +37,7 @@ class _EnhancedHomeScreenState extends State<EnhancedHomeScreen>
   late Animation<double> _fabAnimation;
   final List<bool> _filterSelection = [true, false, false, false, false];
 
-  late FirestoreService _firestoreService;
-  late FirestoreStreams _firestoreStreams;
+  late PoemsRepository _poemsRepo;
   List<PoemModel> _poems = [];
   bool _isLoading = true;
   String? _errorMessage;
@@ -71,9 +70,8 @@ class _EnhancedHomeScreenState extends State<EnhancedHomeScreen>
     // إعداد مستمع للتمرير
     _scrollController.addListener(_onScroll);
 
-    // تهيئة الخدمات
-    _firestoreService = FirestoreService();
-    _firestoreStreams = FirestoreStreams();
+    // تهيئة المستودع (SQLite أولًا)
+    _poemsRepo = ServiceLocator.instance.poemsRepository;
 
     if (!useStreams) {
       _loadPoems();
@@ -129,11 +127,12 @@ class _EnhancedHomeScreenState extends State<EnhancedHomeScreen>
         _isLoading = true;
       });
 
-      final poems = await _firestoreService.getAllPoems(limit: 20);
+      // سحب من السحابة عند التوفر + قراءة محلية (تعمل دون إنترنت)
+      final poems = await _poemsRepo.refresh(limit: 20);
 
       if (mounted) {
         setState(() {
-          _poems = poems.cast<PoemModel>();
+          _poems = poems;
           _isLoading = false;
           _errorMessage = null;
         });
@@ -276,7 +275,7 @@ class _EnhancedHomeScreenState extends State<EnhancedHomeScreen>
             ),
 
             StreamBuilder<List<PoemModel>>(
-              stream: _firestoreStreams.getAllPoemsStream(limit: 20),
+              stream: _poemsRepo.watchFeed(limit: 20),
               builder: (context, snapshot) {
                 if (snapshot.connectionState == ConnectionState.waiting) {
                   return SliverFillRemaining(

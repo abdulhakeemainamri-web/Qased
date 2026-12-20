@@ -2,12 +2,15 @@ import 'package:firebase_auth/firebase_auth.dart';
 import 'package:cloud_firestore/cloud_firestore.dart';
 import '../models/user_model.dart';
 import 'firebase_service.dart';
-import 'mock_auth_service.dart';
 import 'auth_error_handler.dart';
 import 'package:qased/core/services/app_logger.dart';
 
-/// خدمة المصادقة والتحقق من المستخدمين
-/// تحتوي على fallback إلى MockAuthService عند فشل الشبكة في وضع التطوير
+/// خدمة المصادقة والتحقق من المستخدمين.
+///
+/// سياسة أمنية صارمة (مواصفة Local-First):
+/// - لا يوجد أي fallback إلى مصادقة وهمية (Mock) — فشل الشبكة يُعيد
+///   خطأً صريحًا، والحالة تُدار في AuthProvider (offline/expired/localOnly)
+/// - الحقول كسولة (Lazy) حتى لا يُلامس Firebase قبل تهيئته في main()
 class AuthService {
   static final AuthService _instance = AuthService._internal();
 
@@ -17,12 +20,9 @@ class AuthService {
 
   AuthService._internal();
 
-  final FirebaseAuth _auth = FirebaseService().auth;
-  final FirebaseFirestore _firestore = FirebaseService().firestore;
-  final MockAuthService _mockAuth = MockAuthService();
-  
-  // يمكن تفعيل هذا في وضع التطوير فقط
-  static const bool _useMockAuthInDevelopment = true;
+  // كسولة: تُلامس Firebase عند أول استخدام فقط (بعد Firebase.initializeApp)
+  FirebaseAuth get _auth => FirebaseService().auth;
+  FirebaseFirestore get _firestore => FirebaseService().firestore;
 
   /// Stream للاستماع لتغييرات حالة المستخدم
   Stream<User?> get authStateChanges => _auth.authStateChanges();
@@ -55,20 +55,7 @@ class AuthService {
       
       return null;
     } on FirebaseAuthException catch (e) {
-      // عند فشل الشبكة في وضع التطوير، استخدم Mock Auth
-      if (AuthErrorHandler.isNetworkError(e) && _useMockAuthInDevelopment) {
-        AppLogger.info('⚠️ Network error detected. Falling back to Mock Auth for development...');
-        try {
-          return await _mockAuth.signInWithEmail(
-            email: email,
-            password: password,
-          );
-        } catch (mockError) {
-          AppLogger.info('❌ Mock sign in error: $mockError');
-          throw Exception(AuthErrorHandler.getErrorMessage(mockError));
-        }
-      }
-      
+      // لا محاكاة هنا: خطأ صريح — AuthProvider يعرض حالة offline/expired
       AppLogger.info('❌ Sign in error: ${e.message}');
       throw Exception(AuthErrorHandler.getErrorMessage(e));
     } catch (e) {
@@ -117,24 +104,7 @@ class AuthService {
       AppLogger.info('✅ Sign up successful: $email');
       return newUser;
     } on FirebaseAuthException catch (e) {
-      // عند فشل الشبكة في وضع التطوير، استخدم Mock Auth
-      if (AuthErrorHandler.isNetworkError(e) && _useMockAuthInDevelopment) {
-        AppLogger.info('⚠️ Network error detected. Falling back to Mock Auth for development...');
-        try {
-          return await _mockAuth.signUpWithEmail(
-            email: email,
-            password: password,
-            fullName: fullName,
-            userType: userType,
-            country: country,
-            bio: bio,
-          );
-        } catch (mockError) {
-          AppLogger.info('❌ Mock sign up error: $mockError');
-          throw Exception(AuthErrorHandler.getErrorMessage(mockError));
-        }
-      }
-      
+      // لا محاكاة هنا: خطأ صريح يُعرض للمستخدم
       AppLogger.info('❌ Sign up error: ${e.message}');
       throw Exception(AuthErrorHandler.getErrorMessage(e));
     } catch (e) {
@@ -147,7 +117,6 @@ class AuthService {
   Future<void> signOut() async {
     try {
       await _auth.signOut();
-      await _mockAuth.signOut();
       AppLogger.info('✅ User signed out');
     } catch (e) {
       AppLogger.info('❌ Sign out error: $e');
@@ -161,17 +130,7 @@ class AuthService {
       await _auth.sendPasswordResetEmail(email: email.trim());
       AppLogger.info('✅ Password reset email sent to: $email');
     } on FirebaseAuthException catch (e) {
-      // عند فشل الشبكة في وضع التطوير، استخدم Mock Auth
-      if (AuthErrorHandler.isNetworkError(e) && _useMockAuthInDevelopment) {
-        AppLogger.info('⚠️ Network error detected. Falling back to Mock Auth for development...');
-        try {
-          return await _mockAuth.resetPassword(email);
-        } catch (mockError) {
-          AppLogger.info('❌ Mock reset password error: $mockError');
-          throw Exception(AuthErrorHandler.getErrorMessage(mockError));
-        }
-      }
-      
+      // لا محاكاة هنا: خطأ صريح
       AppLogger.info('❌ Reset password error: ${e.message}');
       throw Exception(AuthErrorHandler.getErrorMessage(e));
     } catch (e) {

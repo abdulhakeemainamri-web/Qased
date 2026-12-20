@@ -4,7 +4,7 @@ import 'package:provider/provider.dart';
 import 'package:uuid/uuid.dart';
 import 'dart:io';
 import '../../core/theme/app_colors.dart';
-import '../../core/services/firestore_service.dart';
+import '../../core/data/di/service_locator.dart';
 import '../../core/services/video_service.dart';
 import '../../core/services/video_selection_service.dart';
 import '../../core/services/audio_upload_service.dart';
@@ -46,7 +46,6 @@ class _CreatePoemScreenState extends State<CreatePoemScreen> {
   double _audioUploadProgress = 0.0;
   String? _uploadedAudioUrl;
 
-  late FirestoreService _firestoreService;
   late VideoService _videoService;
   late AudioUploadService _audioUploadService;
   late AudioRecordingService _audioRecordingService;
@@ -70,7 +69,6 @@ class _CreatePoemScreenState extends State<CreatePoemScreen> {
   @override
   void initState() {
     super.initState();
-    _firestoreService = FirestoreService();
     _videoService = VideoService();
     _audioUploadService = AudioUploadService();
     _audioRecordingService = AudioRecordingService();
@@ -467,7 +465,8 @@ class _CreatePoemScreenState extends State<CreatePoemScreen> {
         videoUrl: videoUrl,
       );
 
-      await _firestoreService.addPoem(poem);
+      // Local-First: صف فوري في SQLite + طابور رفع تلقائي
+      await ServiceLocator.instance.poemsRepository.createPoem(poem);
 
       if (mounted) {
         Navigator.pop(context);

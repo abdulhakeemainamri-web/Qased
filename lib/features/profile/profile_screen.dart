@@ -6,7 +6,7 @@ import '../../core/theme/app_colors.dart';
 import '../../core/models/user_model.dart';
 import '../../core/models/poem_model.dart';
 import '../../core/models/poem_source.dart';
-import '../../core/services/firestore_service.dart';
+import '../../core/data/di/service_locator.dart';
 import '../../core/services/offline_data_service.dart';
 import '../../core/providers/auth_provider.dart';
 import '../../core/widgets/theme_extensions.dart';
@@ -30,8 +30,6 @@ class _ProfileScreenState extends State<ProfileScreen>
   late TabController _tabController;
   bool isFollowing = false;
   bool isCurrentUser = true;
-
-  late FirestoreService _firestoreService;
   late OfflineDataService _offlineData;
   UserModel? user;
   List<PoemModel> userPoems = [];
@@ -42,12 +40,22 @@ class _ProfileScreenState extends State<ProfileScreen>
   void initState() {
     super.initState();
     _tabController = TabController(length: 3, vsync: this);
-    _firestoreService = FirestoreService();
+    // (لا توجد خدمات Firestore مباشرة — القراءة عبر المستودع)
     _offlineData = OfflineDataService();
     isCurrentUser = widget.userId == null;
   }
 
 
+
+  /// تدفق بيانات المستخدم: سحب من السحابة عند التوفر ثم بث محلي مستمر
+  Stream<UserModel> _userStream(String userId) async* {
+    final repo = ServiceLocator.instance.usersRepository;
+    await repo.refreshUser(userId); // best-effort pull
+    yield* repo
+        .watchUser(userId)
+        .where((u) => u != null)
+        .cast<UserModel>();
+  }
 
   Future<void> _toggleFollow() async {
     if (user == null) return;
@@ -63,16 +71,12 @@ class _ProfileScreenState extends State<ProfileScreen>
     }
 
     try {
+      final social = ServiceLocator.instance.socialRepository
+        ..currentUserId = authProvider.currentUser!.id;
       if (isFollowing) {
-        await _firestoreService.unfollowUser(
-          authProvider.currentUser!.id,
-          user!.id,
-        );
+        await social.unfollow(user!.id);
       } else {
-        await _firestoreService.followUser(
-          authProvider.currentUser!.id,
-          user!.id,
-        );
+        await social.follow(user!.id);
       }
 
       if (mounted) {
@@ -133,7 +137,7 @@ class _ProfileScreenState extends State<ProfileScreen>
     }
 
     return StreamBuilder<UserModel>(
-      stream: _firestoreService.getUserDataStream(userId),
+      stream: _userStream(userId),
       builder: (context, snapshot) {
         if (snapshot.connectionState == ConnectionState.waiting) {
           return const Scaffold(

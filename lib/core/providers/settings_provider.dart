@@ -1,8 +1,7 @@
 import 'package:flutter/material.dart';
-import 'package:cloud_firestore/cloud_firestore.dart';
+import '../data/di/service_locator.dart';
+import '../data/repositories/users_repository.dart';
 import '../services/local_storage_service.dart';
-import '../services/firebase_service.dart';
-import '../services/offline_data_service.dart';
 import '../services/connectivity_service.dart';
 import 'package:qased/core/services/app_logger.dart';
 
@@ -65,16 +64,19 @@ class SettingsModel {
   }
 }
 
+/// مزود الإعدادات — Local-First:
+/// 1. قراءة فورية من التخزين المحلي (الثيم عند الإقلاع)
+/// 2. دورة حياة المزود: قراءة SQLite + سحب السحاب عند التوفر
+/// 3. الكتابة: تحديث فوري + SQLite (user_settings) + طابور مزامنة تلقائي
+/// — لا Firestore مباشر بعد الآن. الواجهة العامة مطابقة للنسخة السابقة.
 class SettingsProvider extends ChangeNotifier {
   late LocalStorageService _storageService;
-  late FirebaseFirestore _firestore;
-  late OfflineDataService _offlineData;
+  late UsersRepository _repo;
   late ConnectivityService _connectivity;
 
   SettingsModel _settings = SettingsModel();
   bool _isLoading = false;
   String? _userId;
-  bool _isOnline = true;
 
   /// getters
   SettingsModel get settings => _settings;
@@ -86,19 +88,18 @@ class SettingsProvider extends ChangeNotifier {
   bool get isProfilePublic => _settings.isProfilePublic;
   bool get showEmail => _settings.showEmail;
 
-  SettingsProvider() {
+  SettingsProvider({UsersRepository? repository}) {
     _storageService = LocalStorageService();
-    _firestore = FirebaseService().firestore;
-    _offlineData = OfflineDataService();
+    _repo = repository ?? ServiceLocator.instance.usersRepository;
     _connectivity = ConnectivityService();
     _initialize();
     _connectivity.startListening(_onConnectivityChanged);
   }
-  
+
   void _onConnectivityChanged(bool isOnline) {
-    _isOnline = isOnline;
-    if (isOnline && _userId != null) {
-      _syncPendingSettings();
+    if (isOnline) {
+      // عودة الاتصال → إفراغ طابور المزامنة (إن كان هناك ما ينتظر)
+      ServiceLocator.instance.syncManager.requestDrain();
     }
     notifyListeners();
   }
@@ -109,7 +110,7 @@ class SettingsProvider extends ChangeNotifier {
       _isLoading = true;
       notifyListeners();
 
-      // تحميل من التخزين المحلي أولاً (أسرع)
+      // تحميل من التخزين المحلي أولًا (أسرع — للثيم عند الإقلاع)
       await _loadLocalSettings();
 
       _isLoading = false;
@@ -121,15 +122,21 @@ class SettingsProvider extends ChangeNotifier {
     }
   }
 
-  /// تحميل الإعدادات من التخزين المحلي
+  /// تحميل الإعدادات من التخزين المحلي (Bootstrap فوري)
   Future<void> _loadLocalSettings() async {
     try {
-      final isDark = _storageService.getBool('dark_mode', defaultValue: false) ?? false;
-      final notifComments = _storageService.getBool('notif_comments', defaultValue: true) ?? true;
-      final notifLikes = _storageService.getBool('notif_likes', defaultValue: true) ?? true;
-      final notifFollows = _storageService.getBool('notif_follows', defaultValue: true) ?? true;
-      final isPublic = _storageService.getBool('profile_public', defaultValue: true) ?? true;
-      final showEmail = _storageService.getBool('show_email', defaultValue: false) ?? false;
+      final isDark =
+          _storageService.getBool('dark_mode', defaultValue: false) ?? false;
+      final notifComments =
+          _storageService.getBool('notif_comments', defaultValue: true) ?? true;
+      final notifLikes =
+          _storageService.getBool('notif_likes', defaultValue: true) ?? true;
+      final notifFollows =
+          _storageService.getBool('notif_follows', defaultValue: true) ?? true;
+      final isPublic =
+          _storageService.getBool('profile_public', defaultValue: true) ?? true;
+      final showEmail =
+          _storageService.getBool('show_email', defaultValue: false) ?? false;
 
       _settings = SettingsModel(
         isDarkMode: isDark,
@@ -147,183 +154,146 @@ class SettingsProvider extends ChangeNotifier {
     }
   }
 
-  /// تحميل الإعدادات من Firebase
+  /// تحميل الإعدادات: سحب من السحابة إلى SQLite ثم قراءة محلية
   Future<void> loadFirebaseSettings(String userId) async {
     try {
       _userId = userId;
       _isLoading = true;
       notifyListeners();
 
-      final doc = await _firestore.collection('users').doc(userId).collection('settings').doc('preferences').get();
+      await _repo.refreshSettings(userId);
+      final map = await _repo.getSettings(userId);
 
-      if (doc.exists) {
-        _settings = SettingsModel.fromJson(doc.data() as Map<String, dynamic>);
-        AppLogger.info('✅ Settings loaded from Firebase');
+      if (map.isNotEmpty) {
+        _settings = _settingsFromMap(map);
+        // مزامنة نسخة Bootstrap المحلية أيضًا
+        await _persistLocal();
+        AppLogger.info('✅ Settings loaded (SQLite ← cloud pull)');
       }
 
       _isLoading = false;
       notifyListeners();
     } catch (e) {
-      AppLogger.info('⚠️ Error loading Firebase settings: $e');
+      AppLogger.info('⚠️ Error loading settings: $e');
       _isLoading = false;
       notifyListeners();
     }
   }
+
+  SettingsModel _settingsFromMap(Map<String, String> map) {
+    bool pick(String key, bool fallback) {
+      final v = map[key];
+      if (v == null) return fallback;
+      return v == 'true' || v == '1';
+    }
+
+    return SettingsModel(
+      isDarkMode: pick('isDarkMode', _settings.isDarkMode),
+      notificationsComments:
+          pick('notificationsComments', _settings.notificationsComments),
+      notificationsLikes: pick('notificationsLikes', _settings.notificationsLikes),
+      notificationsFollows:
+          pick('notificationsFollows', _settings.notificationsFollows),
+      isProfilePublic: pick('isProfilePublic', _settings.isProfilePublic),
+      showEmail: pick('showEmail', _settings.showEmail),
+    );
+  }
+
+  // ==================== الكتابة (فوري + SQLite + طابور) ====================
 
   Future<void> setDarkMode(bool isDark) async {
-    try {
-      _settings = _settings.copyWith(isDarkMode: isDark);
-      await _storageService.saveBool('dark_mode', isDark);
-      
-      if (_userId != null) {
-        if (_isOnline) {
-          await _saveToFirebase();
-        } else {
-          await _offlineData.recordPendingSettingsSync({'isDarkMode': isDark});
-        }
-      }
-
-      notifyListeners();
-      AppLogger.info('🌙 Dark mode updated: $isDark');
-    } catch (e) {
-      AppLogger.info('⚠️ Error setting dark mode: $e, recording offline');
-      if (_userId != null) {
-        await _offlineData.recordPendingSettingsSync({'isDarkMode': isDark});
-      }
-    }
+    _settings = _settings.copyWith(isDarkMode: isDark);
+    await _persistLocal();
+    await _saveSetting('isDarkMode', isDark);
+    notifyListeners();
+    AppLogger.info('🌙 Dark mode updated: $isDark');
   }
 
-  /// تحديث إعدادات الإشعارات
   Future<void> setNotificationComments(bool value) async {
-    try {
-      _settings = _settings.copyWith(notificationsComments: value);
-      await _storageService.saveBool('notif_comments', value);
-      
-      if (_userId != null) {
-        await _saveToFirebase();
-      }
-
-      notifyListeners();
-      AppLogger.info('💬 Comments notifications: $value');
-    } catch (e) {
-      AppLogger.info('❌ Error updating notifications: $e');
-    }
+    _settings = _settings.copyWith(notificationsComments: value);
+    await _persistLocal();
+    await _saveSetting('notificationsComments', value);
+    notifyListeners();
+    AppLogger.info('💬 Comments notifications: $value');
   }
 
   Future<void> setNotificationLikes(bool value) async {
-    try {
-      _settings = _settings.copyWith(notificationsLikes: value);
-      await _storageService.saveBool('notif_likes', value);
-      
-      if (_userId != null) {
-        await _saveToFirebase();
-      }
-
-      notifyListeners();
-      AppLogger.info('❤️ Likes notifications: $value');
-    } catch (e) {
-      AppLogger.info('❌ Error updating notifications: $e');
-    }
+    _settings = _settings.copyWith(notificationsLikes: value);
+    await _persistLocal();
+    await _saveSetting('notificationsLikes', value);
+    notifyListeners();
+    AppLogger.info('❤️ Likes notifications: $value');
   }
 
   Future<void> setNotificationFollows(bool value) async {
-    try {
-      _settings = _settings.copyWith(notificationsFollows: value);
-      await _storageService.saveBool('notif_follows', value);
-      
-      if (_userId != null) {
-        await _saveToFirebase();
-      }
-
-      notifyListeners();
-      AppLogger.info('👥 Follows notifications: $value');
-    } catch (e) {
-      AppLogger.info('❌ Error updating notifications: $e');
-    }
+    _settings = _settings.copyWith(notificationsFollows: value);
+    await _persistLocal();
+    await _saveSetting('notificationsFollows', value);
+    notifyListeners();
+    AppLogger.info('👥 Follows notifications: $value');
   }
 
-  /// تحديث إعدادات الخصوصية
   Future<void> setProfilePublic(bool isPublic) async {
-    try {
-      _settings = _settings.copyWith(isProfilePublic: isPublic);
-      await _storageService.saveBool('profile_public', isPublic);
-      
-      if (_userId != null) {
-        await _saveToFirebase();
-      }
-
-      notifyListeners();
-      AppLogger.info('👁️ Profile public: $isPublic');
-    } catch (e) {
-      AppLogger.info('❌ Error updating privacy: $e');
-    }
+    _settings = _settings.copyWith(isProfilePublic: isPublic);
+    await _persistLocal();
+    await _saveSetting('isProfilePublic', isPublic);
+    notifyListeners();
+    AppLogger.info('👁️ Profile public: $isPublic');
   }
 
   Future<void> setShowEmail(bool show) async {
-    try {
-      _settings = _settings.copyWith(showEmail: show);
-      await _storageService.saveBool('show_email', show);
-      
-      if (_userId != null) {
-        await _saveToFirebase();
-      }
+    _settings = _settings.copyWith(showEmail: show);
+    await _persistLocal();
+    await _saveSetting('showEmail', show);
+    notifyListeners();
+    AppLogger.info('📧 Show email: $show');
+  }
 
-      notifyListeners();
-      AppLogger.info('📧 Show email: $show');
+  /// حفظ إعداد واحد: SQLite (مع طابور) — يعمل دون إنترنت
+  Future<void> _saveSetting(String key, bool value) async {
+    final uid = _userId;
+    if (uid == null) return;
+    try {
+      await _repo.putSetting(uid, key, value.toString());
     } catch (e) {
-      AppLogger.info('❌ Error updating email visibility: $e');
+      AppLogger.info('⚠️ Error saving setting $key: $e');
     }
   }
 
-  Future<void> _saveToFirebase() async {
+  /// حفظ نسخة Bootstrap المحلية (ثيم/إشعارات عند الإقلاع)
+  Future<void> _persistLocal() async {
     try {
-      if (_userId == null) return;
-
-      await _firestore
-          .collection('users')
-          .doc(_userId)
-          .collection('settings')
-          .doc('preferences')
-          .set(_settings.toJson(), SetOptions(merge: true));
-
-      AppLogger.info('✅ Settings saved to Firebase');
+      await _storageService.saveBool('dark_mode', _settings.isDarkMode);
+      await _storageService.saveBool(
+          'notif_comments', _settings.notificationsComments);
+      await _storageService.saveBool(
+          'notif_likes', _settings.notificationsLikes);
+      await _storageService.saveBool(
+          'notif_follows', _settings.notificationsFollows);
+      await _storageService.saveBool(
+          'profile_public', _settings.isProfilePublic);
+      await _storageService.saveBool('show_email', _settings.showEmail);
     } catch (e) {
-      AppLogger.info('❌ Error saving to Firebase: $e');
-    }
-  }
-  
-  Future<void> _syncPendingSettings() async {
-    try {
-      if (_userId == null) return;
-      
-      final pending = await _offlineData.getPendingSettings();
-      if (pending.isEmpty) return;
-      
-      await _firestore
-          .collection('users')
-          .doc(_userId)
-          .update(pending);
-      
-      await _offlineData.clearPendingSettings();
-      AppLogger.info('✅ Synced pending settings');
-    } catch (e) {
-      AppLogger.info('⚠️ Error syncing pending settings: $e');
+      AppLogger.info('⚠️ Error persisting local settings: $e');
     }
   }
 
-  /// إعادة تعيين الإعدادات إلى الافتراضية
+  /// إعادة تعيين الإعدادات إلى الافتراضية (محلي + طابور)
   Future<void> resetSettings() async {
     try {
       _settings = SettingsModel();
       await _storageService.clearAll();
-      
-      if (_userId != null) {
-        await _firestore
-            .collection('users')
-            .doc(_userId)
-            .collection('settings')
-            .doc('preferences')
-            .delete();
+
+      final uid = _userId;
+      if (uid != null) {
+        await _repo.putSettings(uid, {
+          'isDarkMode': 'false',
+          'notificationsComments': 'true',
+          'notificationsLikes': 'true',
+          'notificationsFollows': 'true',
+          'isProfilePublic': 'true',
+          'showEmail': 'false',
+        });
       }
 
       notifyListeners();

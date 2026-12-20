@@ -10,6 +10,7 @@ import 'core/services/local_storage_service.dart';
 import 'core/services/notification_service.dart';
 import 'core/services/firestore_initialization_service.dart';
 import 'core/services/app_logger.dart';
+import 'core/data/di/service_locator.dart';
 import 'core/providers/auth_provider.dart';
 import 'core/providers/theme_provider.dart';
 import 'core/providers/interactions_provider.dart';
@@ -44,6 +45,14 @@ void main() async {
     AppLogger.success('Firebase initialized in main');
   } catch (e) {
     AppLogger.error('Firebase initialization error: $e');
+  }
+
+  // تهيئة طبقة البيانات Local-First (SQLite + مستودعات + طابور مزامنة)
+  try {
+    await ServiceLocator.instance.init();
+    AppLogger.success('Local-first data layer initialized');
+  } catch (e) {
+    AppLogger.error('Local-first data layer initialization error: $e');
   }
 
   // تهيئة بيانات Firestore النموذجية

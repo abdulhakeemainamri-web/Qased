@@ -56,6 +56,24 @@ class PoemsRepository extends BaseRepository {
 
   Future<int> countByPoet(String poetId) => local.countByPoet(poetId);
 
+  /// بحث كتدفق: يُغذّي الفهرس المحلي من السحابة عند التوفر ثم يبث نتائج
+  /// SQLite — يعمل دون إنترنت بالكامل.
+  Stream<List<PoemModel>> watchSearch(String query, {int limit = 50}) {
+    final q = query.trim();
+    if (q.isEmpty) return const Stream.empty();
+
+    if (connectivity.isOnline) {
+      // سحب أفضل-جهد (لا يعطل البث المحلي عند الفشل)
+      remote.searchPoems(q, limit: limit).then((results) async {
+        for (final p in results) {
+          await local.upsertFromPull(p);
+        }
+      }).catchError((_) {});
+    }
+
+    return local.watchSearch(q, limit: limit, currentUserId: currentUserId);
+  }
+
   // ==================== السحب (Pull-Through) ====================
 
   /// تحديث الصفحة الرئيسية من السحابة ثم العودة بالبيانات المحلية

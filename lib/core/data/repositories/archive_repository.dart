@@ -31,6 +31,13 @@ class ArchiveRepository extends BaseRepository {
 
   Future<PoetryNote?> getNote(String noteId) => local.getNote(noteId);
 
+  /// لقطة محلية كاملة (تعتمد عليه واجهة الأرشيف)
+  Future<List<PoetryNote>> getLocalNotes() async {
+    final uid = currentUserId;
+    if (uid == null) return [];
+    return local.getNotes(uid);
+  }
+
   Future<List<PoetryNote>> searchNotes(String query) async {
     final uid = currentUserId;
     if (uid == null) return [];

@@ -19,6 +19,15 @@ class ArchiveLocalDataSource extends BaseLocalDataSource {
         .asyncMap((rows) async => rows.map((r) => r.toModel()).toList());
   }
 
+  /// جميع ملاحظات المستخدم (قراءة لقطة)
+  Future<List<PoetryNote>> getNotes(String userId) async {
+    final rows = await (db.select(db.poetryNotes)
+          ..where((n) => n.userId.equals(userId) & n.isDeleted.equals(false))
+          ..orderBy([(n) => OrderingTerm.desc(n.updatedAt)]))
+        .get();
+    return rows.map((r) => r.toModel()).toList();
+  }
+
   Future<PoetryNote?> getNote(String noteId) async {
     final row = await (db.select(db.poetryNotes)
           ..where((n) => n.id.equals(noteId) & n.isDeleted.equals(false)))

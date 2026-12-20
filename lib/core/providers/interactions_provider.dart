@@ -1,14 +1,31 @@
 import 'package:flutter/material.dart';
-import 'package:cloud_firestore/cloud_firestore.dart';
-import '../services/interactions_service.dart';
-import '../services/offline_data_service.dart';
-import '../services/connectivity_service.dart';
 import '../models/comment_model.dart';
+import '../data/di/service_locator.dart';
+import '../data/datasources/local/base_local_data_source.dart';
+import '../data/repositories/poems_repository.dart';
+import '../data/repositories/social_repository.dart';
+import '../services/connectivity_service.dart';
 import 'package:qased/core/services/app_logger.dart';
 
+/// مزود التفاعلات — طبقة حالة واجهة فوق المستودعات (Local-First).
+///
+/// القراءات من SQLite (فوري دون إنترنت)، والكتابة محلي أولًا مع طابور
+/// مزامنة — لا يتطلب اتصالًا أبدًا ولا يمسّ Firebase مباشرة.
+/// الواجهة العامة مطابقة للنسخة السابقة (الشاشات لا تتغير).
 class InteractionsProvider with ChangeNotifier {
-  final InteractionsService _service = InteractionsService();
-  final OfflineDataService _offlineData = OfflineDataService();
+  InteractionsProvider({
+    SocialRepository? social,
+    PoemsRepository? poems,
+  })  : _social = social ?? ServiceLocator.instance.socialRepository,
+        _poems = poems ?? ServiceLocator.instance.poemsRepository {
+    _connectivity.startListening((isOnline) {
+      _isOnline = isOnline;
+      notifyListeners();
+    });
+  }
+
+  final SocialRepository _social;
+  final PoemsRepository _poems;
   final ConnectivityService _connectivity = ConnectivityService();
 
   final Map<String, bool> _likedPoems = {};
@@ -24,29 +41,18 @@ class InteractionsProvider with ChangeNotifier {
   bool _isOnline = true;
 
   final Map<String, Map<String, dynamic>> _optimisticStates = {};
-
-  final Map<String, DocumentSnapshot?> _lastCommentSnapshots = {};
   final Map<String, bool> _hasMoreComments = {};
   final Map<String, bool> _loadingMoreComments = {};
 
   bool get isOnline => _isOnline;
 
-  InteractionsProvider() {
-    _connectivity.startListening((isOnline) {
-      _isOnline = isOnline;
-      notifyListeners();
-    });
-  }
-
-  // _syncPendingActions removed as it is handled by SyncService
-
-  bool isOptimisticState(String poemId) =>
-      _optimisticStates.containsKey(poemId);
+  bool isOptimisticState(String poemId) => _optimisticStates.containsKey(poemId);
 
   Map<String, dynamic>? getOptimisticState(String poemId) =>
       _optimisticStates[poemId];
 
-  // Getters
+  // ==================== الحالة (Getters) ====================
+
   bool isLiked(String poemId) => _likedPoems[poemId] ?? false;
   int getLikeCount(String poemId) => _likeCounts[poemId] ?? 0;
   int getCommentCount(String poemId) =>
@@ -57,6 +63,8 @@ class InteractionsProvider with ChangeNotifier {
   bool isLoadingComments(String poemId) => _loadingComments[poemId] ?? false;
   bool isSaved(String poemId) => _savedPoems[poemId] ?? false;
   bool get isSharing => _isSharing;
+
+  // ==================== الإعجاب ====================
 
   Future<void> toggleLike(String poemId, String userId) async {
     final wasLiked = isLiked(poemId);
@@ -73,78 +81,62 @@ class InteractionsProvider with ChangeNotifier {
       notifyListeners();
 
       if (wasLiked) {
-        await _service.unlikePoem(poemId, userId);
+        await _social.unlikePoem(poemId);
       } else {
-        await _service.likePoem(poemId, userId);
+        await _social.likePoem(poemId);
       }
 
       _optimisticStates.remove(poemId);
-
-      if (!_isOnline) {
-        await _offlineData.recordPendingLike(poemId, userId, !wasLiked);
-      }
+      notifyListeners();
     } catch (e) {
       AppLogger.info('⚠️ Toggle like error: $e');
       _likedPoems[poemId] = wasLiked;
       _likeCounts[poemId] = oldCount;
-
-      await _offlineData.recordPendingLike(poemId, userId, !wasLiked);
+      _optimisticStates.remove(poemId);
       notifyListeners();
     }
   }
 
-  /// تحميل حالة الإعجاب
+  /// تحميل حالة الإعجاب من SQLite (فوري)
   Future<void> loadLikeStatus(String poemId, String userId) async {
     try {
-      final isLiked = await _service.isLikedByUser(poemId, userId);
-      _likedPoems[poemId] = isLiked;
-      notifyListeners();
+      final poem = await _poems.getPoem(poemId);
+      if (poem != null) {
+        _likedPoems[poemId] = poem.isLiked;
+        _likeCounts[poemId] = poem.likesCount;
+        _commentCounts[poemId] = poem.commentsCount;
+        _shareCounts[poemId] = poem.sharesCount;
+        _viewCounts[poemId] = poem.viewsCount;
+        notifyListeners();
+      }
     } catch (e) {
       AppLogger.info('❌ Load like status error: $e');
     }
   }
 
-  /// تحميل عدد الإعجابات لقصيدة
-  Future<void> loadLikeCount(String poemId) async {
-    try {
-      final count = await _service.getLikesCount(poemId);
-      _likeCounts[poemId] = count;
-      notifyListeners();
-    } catch (e) {
-      AppLogger.info('❌ Load like count error: $e');
-    }
-  }
+  /// تحميل عدد الإعجابات لقصيدة (من الجدول المحلي)
+  Future<void> loadLikeCount(String poemId) async => _loadCounts(poemId);
 
   /// تحميل عدد التعليقات لقصيدة
-  Future<void> loadCommentCount(String poemId) async {
-    try {
-      final count = await _service.getCommentsCount(poemId);
-      _commentCounts[poemId] = count;
-      notifyListeners();
-    } catch (e) {
-      AppLogger.info('❌ Load comment count error: $e');
-    }
-  }
+  Future<void> loadCommentCount(String poemId) async => _loadCounts(poemId);
 
   /// تحميل عدد المشاركات لقصيدة
-  Future<void> loadShareCount(String poemId) async {
-    try {
-      final count = await _service.getSharesCount(poemId);
-      _shareCounts[poemId] = count;
-      notifyListeners();
-    } catch (e) {
-      AppLogger.info('❌ Load share count error: $e');
-    }
-  }
+  Future<void> loadShareCount(String poemId) async => _loadCounts(poemId);
 
   /// تحميل عدد المشاهدات لقصيدة
-  Future<void> loadViewCount(String poemId) async {
+  Future<void> loadViewCount(String poemId) async => _loadCounts(poemId);
+
+  Future<void> _loadCounts(String poemId) async {
     try {
-      final count = await _service.getViewsCount(poemId);
-      _viewCounts[poemId] = count;
+      final poem = await _poems.getPoem(poemId);
+      if (poem == null) return;
+      _likeCounts[poemId] = poem.likesCount;
+      _commentCounts[poemId] = poem.commentsCount;
+      _shareCounts[poemId] = poem.sharesCount;
+      _viewCounts[poemId] = poem.viewsCount;
       notifyListeners();
     } catch (e) {
-      AppLogger.info('❌ Load view count error: $e');
+      AppLogger.info('❌ Load counts error: $e');
     }
   }
 
@@ -157,86 +149,47 @@ class InteractionsProvider with ChangeNotifier {
     String? userImage,
     required String content,
   }) async {
-    final tempCommentId = 'temp_${DateTime.now().millisecondsSinceEpoch}';
+    // المعرّف يُولَّد محليًا (UUID) ويبقى هو نفسه في السحابة
     final newComment = CommentModel(
-      id: tempCommentId,
+      id: BaseLocalDataSource.newId(),
       poemId: poemId,
       userId: userId,
       userName: userName,
       userImage: userImage,
       content: content,
       createdAt: DateTime.now(),
+      likes: const [],
+      replies: const [],
     );
 
     try {
-      if (!_comments.containsKey(poemId)) {
-        _comments[poemId] = [];
-      }
-
-      _comments[poemId]!.insert(0, newComment);
+      _comments.putIfAbsent(poemId, () => []).insert(0, newComment);
       _commentCounts[poemId] = (_commentCounts[poemId] ?? 0) + 1;
       notifyListeners();
 
-      if (!_isOnline) {
-        await _offlineData.recordPendingComment(poemId, {
-          'id': tempCommentId,
-          'userId': userId,
-          'userName': userName,
-          'userImage': userImage,
-          'content': content,
-          'createdAt': newComment.createdAt.toIso8601String(),
-        });
-        return;
-      }
+      await _social.addComment(newComment);
 
-      final commentId = await _service.addComment(
-        poemId: poemId,
-        userId: userId,
-        userName: userName,
-        userImage: userImage,
-        content: content,
-      );
-
-      if (commentId != null) {
-        _comments[poemId]![0] = newComment.copyWith(id: commentId);
-        notifyListeners();
-      }
+      // تحديث العدّاد من المصدر الحقيقي بعد الكتابة
+      await _loadCounts(poemId);
     } catch (e) {
       AppLogger.info('⚠️ Add comment error: $e');
-      _comments[poemId]?.removeWhere((c) => c.id == tempCommentId);
-      if (_commentCounts[poemId] != null && _commentCounts[poemId]! > 0) {
+      _comments[poemId]?.removeWhere((c) => c.id == newComment.id);
+      if ((_commentCounts[poemId] ?? 0) > 0) {
         _commentCounts[poemId] = _commentCounts[poemId]! - 1;
       }
-
-      await _offlineData.recordPendingComment(poemId, {
-        'id': tempCommentId,
-        'userId': userId,
-        'userName': userName,
-        'userImage': userImage,
-        'content': content,
-        'createdAt': DateTime.now().toIso8601String(),
-      });
-
       notifyListeners();
     }
   }
 
-  /// تحميل التعليقات
+  /// تحميل التعليقات — من SQLite مع سحب من السحابة عند توفرها
   Future<void> loadComments(String poemId) async {
     try {
       _loadingComments[poemId] = true;
       notifyListeners();
 
-      final comments = await _service.getPoemComments(poemId);
+      final comments = await _social.refreshComments(poemId);
       _comments[poemId] = comments;
-
-      if (comments.isNotEmpty) {
-        _lastCommentSnapshots[poemId] =
-            await _service.getLastCommentSnapshot(poemId);
-        _hasMoreComments[poemId] = comments.length >= 10;
-      } else {
-        _hasMoreComments[poemId] = false;
-      }
+      _hasMoreComments[poemId] = false; // القائمة كاملة محليًا
 
       _loadingComments[poemId] = false;
       notifyListeners();
@@ -247,46 +200,22 @@ class InteractionsProvider with ChangeNotifier {
     }
   }
 
-  bool hasMoreComments(String poemId) => _hasMoreComments[poemId] ?? true;
+  bool hasMoreComments(String poemId) => _hasMoreComments[poemId] ?? false;
   bool isLoadingMoreComments(String poemId) =>
       _loadingMoreComments[poemId] ?? false;
 
+  /// التعليقات تُحمَّل كاملة من SQLite — لا صفحات إضافية
   Future<void> loadMoreComments(String poemId) async {
-    if (!hasMoreComments(poemId) || isLoadingMoreComments(poemId)) return;
-
-    try {
-      _loadingMoreComments[poemId] = true;
-      notifyListeners();
-
-      final newComments = await _service.getPoemComments(poemId, limit: 10);
-
-      if (newComments.isEmpty) {
-        _hasMoreComments[poemId] = false;
-      } else {
-        if (!_comments.containsKey(poemId)) {
-          _comments[poemId] = [];
-        }
-        _comments[poemId]!.addAll(newComments);
-        _lastCommentSnapshots[poemId] =
-            await _service.getLastCommentSnapshot(poemId);
-        _hasMoreComments[poemId] = newComments.length >= 10;
-      }
-
-      _loadingMoreComments[poemId] = false;
-      notifyListeners();
-    } catch (e) {
-      AppLogger.info('❌ Load more comments error: $e');
-      _loadingMoreComments[poemId] = false;
-      notifyListeners();
-    }
+    _hasMoreComments[poemId] = false;
+    notifyListeners();
   }
 
-  /// حذف تعليق
+  /// حذف تعليق — tombstone محلي + رفع تلقائي
   Future<void> deleteComment(String poemId, String commentId) async {
     try {
-      await _service.deleteComment(poemId, commentId);
+      await _social.deleteComment(poemId, commentId);
       _comments[poemId]?.removeWhere((c) => c.id == commentId);
-      if (_commentCounts[poemId] != null && _commentCounts[poemId]! > 0) {
+      if ((_commentCounts[poemId] ?? 0) > 0) {
         _commentCounts[poemId] = _commentCounts[poemId]! - 1;
       }
       notifyListeners();
@@ -311,31 +240,29 @@ class InteractionsProvider with ChangeNotifier {
       notifyListeners();
 
       if (wasSaved) {
-        await _service.unsavePoem(poemId, userId);
+        await _social.unsavePoem(poemId);
       } else {
-        await _service.savePoem(poemId, userId);
+        await _social.savePoem(poemId);
       }
 
       _optimisticStates.remove(poemId);
-
-      if (!_isOnline) {
-        await _offlineData.recordPendingSave(poemId, userId, !wasSaved);
-      }
+      notifyListeners();
     } catch (e) {
       AppLogger.info('⚠️ Toggle save error: $e');
       _savedPoems[poemId] = wasSaved;
-
-      await _offlineData.recordPendingSave(poemId, userId, !wasSaved);
+      _optimisticStates.remove(poemId);
       notifyListeners();
     }
   }
 
-  /// تحميل حالة الحفظ
+  /// تحميل حالة الحفظ من SQLite
   Future<void> loadSaveStatus(String poemId, String userId) async {
     try {
-      final isSaved = await _service.isSavedByUser(poemId, userId);
-      _savedPoems[poemId] = isSaved;
-      notifyListeners();
+      final poem = await _poems.getPoem(poemId);
+      if (poem != null) {
+        _savedPoems[poemId] = poem.isSaved;
+        notifyListeners();
+      }
     } catch (e) {
       AppLogger.info('❌ Load save status error: $e');
     }
@@ -343,21 +270,20 @@ class InteractionsProvider with ChangeNotifier {
 
   // ==================== المشاركات ====================
 
-  /// مشاركة القصيدة
+  /// مشاركة القصيدة — صف محلي + رفع تلقائي
   Future<void> sharePoem(String poemId, String userId) async {
     try {
       _isSharing = true;
       _shareCounts[poemId] = (_shareCounts[poemId] ?? 0) + 1;
       notifyListeners();
 
-      await _service.sharePoem(poemId, userId);
+      await _social.sharePoem(poemId);
 
       _isSharing = false;
       notifyListeners();
     } catch (e) {
       AppLogger.info('❌ Share poem error: $e');
       _isSharing = false;
-      // Revert count on error if needed, but usually share intent succeeds locally
       notifyListeners();
       rethrow;
     }
@@ -365,10 +291,10 @@ class InteractionsProvider with ChangeNotifier {
 
   // ==================== المشاهدات ====================
 
-  /// تسجيل المشاهدة
+  /// تسجيل المشاهدة — صف محلي idempotent + رفع
   Future<void> recordView(String poemId, String userId) async {
     try {
-      await _service.recordView(poemId, userId);
+      await _social.recordView(poemId);
     } catch (e) {
       AppLogger.info('❌ Record view error: $e');
       // لا نرفع الخطأ

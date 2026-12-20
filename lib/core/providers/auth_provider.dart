@@ -5,7 +5,23 @@ import '../services/auth_error_handler.dart';
 import '../services/offline_data_service.dart';
 import '../services/connectivity_service.dart';
 import '../models/user_model.dart';
+import '../data/di/service_locator.dart';
 import 'package:qased/core/services/app_logger.dart';
+
+/// حالات المصادقة الصريحة (بدون محاكاة أو جلسات وهمية):
+/// - authenticated: جلسة موثّقة على الخادم
+/// - offlineAuthenticated: جلسة محفوظة لكن لم تُتحقق (لا اتصال)
+/// - localOnly: بيانات محلية فقط WITHOUT جلسة — ليست إثبات مصادقة
+/// - expired: الجلسة انتهت ويجب إعادة تسجيل الدخول
+/// - unauthenticated / initializing
+enum AuthStatus {
+  initializing,
+  authenticated,
+  offlineAuthenticated,
+  localOnly,
+  expired,
+  unauthenticated,
+}
 
 class AuthProvider with ChangeNotifier {
   final AuthService _authService = AuthService();
@@ -19,6 +35,10 @@ class AuthProvider with ChangeNotifier {
   bool _isSignUp = false;
   bool _isInitialized = false;
   bool _isOnline = true;
+
+  AuthStatus _status = AuthStatus.initializing;
+
+  AuthStatus get status => _status;
 
   UserModel? get currentUser => _currentUser;
   bool get isLoading => _isLoading;
@@ -42,22 +62,34 @@ class AuthProvider with ChangeNotifier {
           final isValid = await _sessionService.isSessionValid();
           if (isValid) {
             _currentUser = savedUser;
+            _status = AuthStatus.authenticated;
             await _offlineData.cacheUser(savedUser);
+            await _activateUser(savedUser);
             AppLogger.info('✅ Session restored for: ${savedUser.email}');
           } else {
             await _sessionService.clearSession();
             _currentUser = null;
+            _status = AuthStatus.expired;
+            _deactivateUser();
             AppLogger.info('⚠️ Session expired, cleared');
           }
         } else {
           _currentUser = savedUser;
+          _status = AuthStatus.offlineAuthenticated;
+          await _activateUser(savedUser);
           AppLogger.info('⏳ Using offline session for: ${savedUser.email}');
         }
       } else {
         final cachedUser = await _offlineData.getCachedUser(savedUser?.id ?? '');
         if (cachedUser != null && !_isOnline) {
+          // بيانات محلية فقط — ليست إثبات مصادقة (localOnly صريح)
           _currentUser = cachedUser;
-          AppLogger.info('✅ Using cached user offline: ${cachedUser.email}');
+          _status = AuthStatus.localOnly;
+          await _activateUser(cachedUser);
+          AppLogger.info(
+              '✅ Local-only user (no server session): ${cachedUser.email}');
+        } else {
+          _status = AuthStatus.unauthenticated;
         }
       }
 
@@ -92,8 +124,10 @@ class AuthProvider with ChangeNotifier {
 
       if (user != null) {
         _currentUser = user;
+        _status = AuthStatus.authenticated;
         await _sessionService.saveUserSession(user);
         await _offlineData.cacheUser(user);
+        await _activateUser(user);
 
         _isLoading = false;
         notifyListeners();
@@ -138,8 +172,10 @@ class AuthProvider with ChangeNotifier {
 
       if (user != null) {
         _currentUser = user;
+        _status = AuthStatus.authenticated;
         await _sessionService.saveUserSession(user);
         await _offlineData.cacheUser(user);
+        await _activateUser(user);
 
         _isLoading = false;
         notifyListeners();
@@ -171,6 +207,8 @@ class AuthProvider with ChangeNotifier {
       await _sessionService.clearSession();
 
       _currentUser = null;
+      _status = AuthStatus.unauthenticated;
+      _deactivateUser();
       _errorMessage = null;
       _isLoading = false;
       notifyListeners();
@@ -216,29 +254,7 @@ class AuthProvider with ChangeNotifier {
     notifyListeners();
 
     try {
-      if (_isOnline) {
-        await _authService.updateUserProfile(
-          userId: _currentUser!.id,
-          fullName: fullName,
-          bio: bio,
-          country: country,
-          avatar: avatar,
-          poeticSchools: poeticSchools,
-        );
-      } else {
-        // Offline: Record pending sync
-        final updates = <String, dynamic>{};
-        if (fullName != null) updates['name'] = fullName;
-        if (bio != null) updates['bio'] = bio;
-        if (country != null) updates['country'] = country;
-        if (avatar != null) updates['avatar'] = avatar;
-        if (poeticSchools != null) updates['poeticSchools'] = poeticSchools;
-        
-        await _offlineData.recordPendingSettingsSync(updates);
-        AppLogger.info('✅ Profile update queued offline');
-      }
-
-      // تحديث البيانات المحلية
+      // 1) محلي أولًا: SQLite (صف + طابور مزامنة) — يعمل دون إنترنت
       _currentUser = _currentUser!.copyWith(
         name: fullName,
         country: country,
@@ -246,9 +262,26 @@ class AuthProvider with ChangeNotifier {
         avatar: avatar,
         poeticSchools: poeticSchools,
       );
-      
-      // تحديث الكاش المحلي
+      await ServiceLocator.instance.usersRepository
+          .saveProfile(_currentUser!);
       await _offlineData.cacheUser(_currentUser!);
+
+      // 2) تحديث فوري للخادم عند التوفر (السلوك القديم محفوظ)
+      if (_isOnline) {
+        try {
+          await _authService.updateUserProfile(
+            userId: _currentUser!.id,
+            fullName: fullName,
+            bio: bio,
+            country: country,
+            avatar: avatar,
+            poeticSchools: poeticSchools,
+          );
+        } catch (e) {
+          AppLogger.info(
+              '⚠️ Server profile update deferred to sync queue: $e');
+        }
+      }
 
       _isLoading = false;
       notifyListeners();
@@ -270,6 +303,8 @@ class AuthProvider with ChangeNotifier {
     try {
       await _authService.deleteAccount();
       _currentUser = null;
+      _status = AuthStatus.unauthenticated;
+      _deactivateUser();
       _errorMessage = null;
       _isLoading = false;
       notifyListeners();
@@ -280,6 +315,47 @@ class AuthProvider with ChangeNotifier {
       _isLoading = false;
       notifyListeners();
       return false;
+    }
+  }
+
+  // ==================== ربط المستودعات ====================
+
+  /// تفعيل مستخدم: ربط المستودعات بمعرّفه + ضمان صف محلي (SQLite).
+  /// البيانات المحلية وحدها لا تُثبت المصادقة — الحالة الصريحة `_status` هي
+  /// المرجع، و`localOnly` لا تُعامل كـ authenticated.
+  Future<void> _activateUser(UserModel user) async {
+    try {
+      final locator = ServiceLocator.instance;
+      if (!locator.isInitialized) return;
+      locator.poemsRepository.currentUserId = user.id;
+      locator.socialRepository.currentUserId = user.id;
+      locator.archiveRepository.currentUserId = user.id;
+      locator.usersRepository.currentUserId = user.id;
+      locator.notificationsRepository.currentUserId = user.id;
+      locator.miscRepository.currentUserId = user.id;
+
+      final existing = await locator.usersRepository.getUser(user.id);
+      if (existing == null) {
+        await locator.usersRepository.createUser(user);
+      }
+    } catch (e) {
+      AppLogger.info('⚠️ activateUser local binding error: $e');
+    }
+  }
+
+  /// إلغاء ربط المستودعات (خروج) — البيانات المحلية تبقى للقراءة دون إنترنت
+  void _deactivateUser() {
+    try {
+      final locator = ServiceLocator.instance;
+      if (!locator.isInitialized) return;
+      locator.poemsRepository.currentUserId = null;
+      locator.socialRepository.currentUserId = null;
+      locator.archiveRepository.currentUserId = null;
+      locator.usersRepository.currentUserId = null;
+      locator.notificationsRepository.currentUserId = null;
+      locator.miscRepository.currentUserId = null;
+    } catch (e) {
+      AppLogger.info('⚠️ deactivateUser error: $e');
     }
   }
 
