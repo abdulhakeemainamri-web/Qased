@@ -5,7 +5,9 @@ import 'package:provider/provider.dart';
 import '../../core/theme/app_semantic_colors.dart';
 import '../../core/providers/search_provider.dart';
 import '../../core/providers/connectivity_provider.dart';
-import '../home/widgets/poem_card.dart';
+import '../../core/models/poem_source.dart';
+import '../../core/widgets/post_card.dart';
+import '../poem_details/poem_details_screen.dart';
 
 class SearchScreen extends StatefulWidget {
   const SearchScreen({super.key});
@@ -686,17 +688,23 @@ class _SearchScreenState extends State<SearchScreen>
           );
         }
 
+        final poem = searchProvider.poems[index];
         return FadeInUp(
-          delay: Duration(milliseconds: 50 * index),
+          delay: Duration(milliseconds: (index * 60).clamp(0, 300)),
           duration: const Duration(milliseconds: 400),
-          child: PoemCard(
-            poem: searchProvider.poems[index],
+          child: PostCard(
+            key: ValueKey(poem.id),
+            poem: poem,
             onTap: () {
               HapticFeedback.lightImpact();
+              Navigator.push(
+                context,
+                MaterialPageRoute(
+                  builder: (context) =>
+                      PoemDetailsScreen(poem: PoemModelSource(poem)),
+                ),
+              );
             },
-            onLike: () {},
-            onComment: () {},
-            onShare: () {},
           ),
         );
       },

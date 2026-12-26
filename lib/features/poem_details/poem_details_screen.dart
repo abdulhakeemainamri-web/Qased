@@ -9,7 +9,8 @@ import '../../core/models/comment_model.dart';
 import '../../core/providers/auth_provider.dart';
 import '../../core/providers/interactions_provider.dart';
 import '../../core/widgets/offline_indicator.dart';
-import '../home/widgets/video_player_widget.dart';
+import '../../core/widgets/audio_player_widget.dart';
+import '../../core/widgets/video_player_widget.dart';
 import 'package:qased/core/services/app_logger.dart';
 
 class PoemDetailsScreen extends StatefulWidget {
@@ -26,7 +27,6 @@ class _PoemDetailsScreenState extends State<PoemDetailsScreen> {
   late ScrollController _scrollController;
   bool isLiked = false;
   bool isSaved = false;
-  bool isPlaying = false;
   bool _isLikeLoading = false;
   bool _isLoadingComments = true;
 
@@ -48,6 +48,7 @@ class _PoemDetailsScreenState extends State<PoemDetailsScreen> {
   bool get hasMusic => widget.poem.hasMusic;
   bool get hasVideo => widget.poem.hasVideo;
   String? get videoUrl => widget.poem.videoUrl;
+  String? get audioUrl => widget.poem.audioUrl;
 
   @override
   void initState() {
@@ -71,12 +72,8 @@ class _PoemDetailsScreenState extends State<PoemDetailsScreen> {
 
   Future<void> _loadCounts() async {
     final interactionsProvider = context.read<InteractionsProvider>();
-    await Future.wait([
-      interactionsProvider.loadLikeCount(poemId),
-      interactionsProvider.loadCommentCount(poemId),
-      interactionsProvider.loadShareCount(poemId),
-      interactionsProvider.loadViewCount(poemId),
-    ]);
+    // استدعاء واحد يكفي: الأربعة كانت تقرأ نفس الصف من القاعدة أربع مرات.
+    await interactionsProvider.loadLikeCount(poemId);
   }
 
   Future<void> _recordView() async {
@@ -190,12 +187,6 @@ class _PoemDetailsScreenState extends State<PoemDetailsScreen> {
         );
       }
     }
-  }
-
-  void _toggleAudioPlay() {
-    setState(() {
-      isPlaying = !isPlaying;
-    });
   }
 
   Future<void> _sharePoem() async {
@@ -421,57 +412,15 @@ class _PoemDetailsScreenState extends State<PoemDetailsScreen> {
                     ),
                   ),
 
-                  // مشغل الصوت (إذا كان متوفراً)
-                  if (hasAudio)
+                  // مشغل الصوت (إذا كان متوفراً) — مشغّل حقيقي؛ السابق كان وهمياً (أيقونة + شريط تقدّم ثابت)
+                  if (hasAudio && audioUrl != null)
                     FadeInUp(
                       delay: const Duration(milliseconds: 100),
                       child: Container(
                         margin: const EdgeInsets.all(16),
-                        padding: const EdgeInsets.all(16),
-                        decoration: BoxDecoration(
-                          color: Theme.of(context).colorScheme.tertiaryContainer,
-                          borderRadius: BorderRadius.circular(16),
-                          boxShadow: [context.cardShadow],
-                        ),
-                        child: Row(
-                          children: [
-                            IconButton(
-                              onPressed: _toggleAudioPlay,
-                              icon: Icon(
-                                isPlaying
-                                    ? Icons.pause_circle_filled
-                                    : Icons.play_circle_filled,
-                                size: 48,
-                                color: Theme.of(context).colorScheme.onTertiaryContainer,
-                              ),
-                            ),
-                            Expanded(
-                              child: Column(
-                                crossAxisAlignment: CrossAxisAlignment.start,
-                                children: [
-                                  Text(
-                                    'استمع للقصيدة بصوت الشاعر',
-                                    style: TextStyle(
-                                      color: Theme.of(context).colorScheme.onTertiaryContainer,
-                                      fontSize: 16,
-                                      fontWeight: FontWeight.bold,
-                                    ),
-                                  ),
-                                  const SizedBox(height: 4),
-                                  LinearProgressIndicator(
-                                    value: isPlaying ? 0.3 : 0,
-                                    backgroundColor: Theme.of(context)
-                                        .colorScheme
-                                        .onTertiaryContainer
-                                        .withValues(alpha: 0.25),
-                                    valueColor: AlwaysStoppedAnimation<Color>(
-                                      Theme.of(context).colorScheme.onTertiaryContainer,
-                                    ),
-                                  ),
-                                ],
-                              ),
-                            ),
-                          ],
+                        child: AudioPlayerWidget(
+                          audioUrl: audioUrl!,
+                          title: 'استمع للقصيدة بصوت الشاعر',
                         ),
                       ),
                     ),
