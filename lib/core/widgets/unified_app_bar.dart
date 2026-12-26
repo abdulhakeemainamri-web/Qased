@@ -1,6 +1,5 @@
 import 'package:flutter/material.dart';
-import 'package:google_fonts/google_fonts.dart';
-import '../theme/app_colors.dart';
+import '../theme/app_semantic_colors.dart';
 
 class UnifiedAppBar extends StatelessWidget implements PreferredSizeWidget {
   final String title;
@@ -27,56 +26,41 @@ class UnifiedAppBar extends StatelessWidget implements PreferredSizeWidget {
 
   @override
   Widget build(BuildContext context) {
-    final isDark = Theme.of(context).brightness == Brightness.dark;
+    final theme = Theme.of(context);
+    final semantic = context.semanticColors;
 
     return Container(
       decoration: BoxDecoration(
-        gradient: gradient ??
-            (isDark
-                ? LinearGradient(
-                    colors: [
-                      const Color(0xFF0F0F1E),
-                      const Color(0xFF1A1A2E),
-                    ],
-                    begin: Alignment.topCenter,
-                    end: Alignment.bottomCenter,
-                  )
-                : AppColors.lightGradient),
-        boxShadow: [
-          BoxShadow(
-            color: Colors.black.withValues(
-              alpha: isDark ? 0.3 : 0.08,
-            ),
-            blurRadius: 8,
-            offset: const Offset(0, 2),
-          ),
-        ],
+        gradient: gradient ?? semantic.headerGradient,
+        border: Border(
+          bottom: BorderSide(color: semantic.borderSubtle),
+        ),
+        boxShadow: elevation > 0 ? [context.subtleShadow] : null,
       ),
       child: AppBar(
         backgroundColor: Colors.transparent,
+        foregroundColor: semantic.textPrimary,
+        surfaceTintColor: Colors.transparent,
         elevation: 0,
+        scrolledUnderElevation: 0,
         centerTitle: centerTitle,
         leading: leading ??
             (Navigator.of(context).canPop()
                 ? IconButton(
+                    tooltip: 'رجوع',
                     icon: const Icon(Icons.arrow_back_ios_new),
-                    color: isDark ? AppColors.primaryGold : AppColors.textPrimary,
+                    color: semantic.iconPrimary,
                     onPressed: onBackPressed ?? () => Navigator.pop(context),
                   )
                 : null),
         title: Text(
           title,
           textDirection: TextDirection.rtl,
-          style: GoogleFonts.amiri(
-            fontSize: 22,
-            fontWeight: FontWeight.bold,
-            color: isDark ? AppColors.textLight : AppColors.textPrimary,
-          ),
+          style: theme.appBarTheme.titleTextStyle ??
+              theme.textTheme.titleLarge,
         ),
         actions: actions,
-        iconTheme: IconThemeData(
-          color: isDark ? AppColors.primaryGold : AppColors.textPrimary,
-        ),
+        iconTheme: IconThemeData(color: semantic.iconPrimary),
       ),
     );
   }

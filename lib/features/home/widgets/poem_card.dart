@@ -1,11 +1,10 @@
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 import 'package:timeago/timeago.dart' as timeago;
-import '../../../core/theme/app_colors.dart';
 import '../../../core/models/poem_model.dart';
 import '../../../core/providers/interactions_provider.dart';
 import '../../../core/providers/auth_provider.dart';
-import '../../../core/widgets/theme_extensions.dart';
+import '../../../core/theme/app_semantic_colors.dart';
 import '../../../core/utils/image_helper.dart';
 import '../../comments/comments_screen.dart';
 
@@ -106,11 +105,11 @@ class _PoemCardState extends State<PoemCard> {
           // صورة الشاعر (مع fallback)
           CircleAvatar(
             radius: 25,
-            backgroundColor: AppColors.primaryGold.withValues(alpha: 0.2),
+            backgroundColor: context.brandContainerColor,
             backgroundImage: ImageHelper.getImageProvider(widget.poem.poetImage),
             child: Icon(
               Icons.person,
-              color: AppColors.primaryGold,
+              color: context.onBrandContainerColor,
               size: 28,
             ),
           ),
@@ -166,10 +165,10 @@ class _PoemCardState extends State<PoemCard> {
           // عنوان القصيدة
           Text(
             widget.poem.title,
-            style: const TextStyle(
+            style: TextStyle(
               fontSize: 20,
               fontWeight: FontWeight.bold,
-              color: AppColors.primaryGold,
+              color: context.brandTextColor,
               fontFamily: 'Amiri',
               height: 1.6,
             ),
@@ -184,7 +183,7 @@ class _PoemCardState extends State<PoemCard> {
               color: context.secondaryBackground.withValues(alpha: 0.5),
               borderRadius: BorderRadius.circular(12),
               border: Border.all(
-                color: AppColors.primaryGold.withValues(alpha: 0.2),
+                color: context.brandTextColor.withValues(alpha: 0.25),
                 width: 1,
               ),
             ),
@@ -210,11 +209,10 @@ class _PoemCardState extends State<PoemCard> {
             Center(
               child: TextButton(
                 onPressed: widget.onTap,
-                child: const Text(
+                child: Text(
                   'قراءة المزيد',
                   style: TextStyle(
-                    color: AppColors.primaryGold,
-                    fontFamily: 'Cairo',
+                    color: context.brandTextColor,
                     fontWeight: FontWeight.w600,
                   ),
                 ),
@@ -236,14 +234,14 @@ class _PoemCardState extends State<PoemCard> {
           _buildChip(
             label: widget.poem.poemType.arabicName,
             icon: Icons.category_outlined,
-            color: AppColors.primaryGold,
+            color: context.brandTextColor,
           ),
 
           // الوسوم
           ...widget.poem.tags.take(3).map((tag) => _buildChip(
                 label: '#$tag',
                 icon: Icons.tag,
-                color: AppColors.commentBlue,
+                color: context.commentColor,
               )),
 
           // أيقونة الصوت إذا كان هناك تسجيل صوتي
@@ -251,7 +249,7 @@ class _PoemCardState extends State<PoemCard> {
             _buildChip(
               label: 'تسجيل صوتي',
               icon: Icons.mic_rounded,
-              color: AppColors.shareGreen,
+              color: context.shareColor,
             ),
         ],
       ),
@@ -313,7 +311,7 @@ class _PoemCardState extends State<PoemCard> {
                     : Icons.favorite_border,
                 label: _formatCount(
                     interactionsProvider.getLikeCount(widget.poem.id)),
-                color: AppColors.likeRed,
+                color: context.likeColor,
                 onPressed: () => _handleLike(interactionsProvider, userId),
                 isActive: interactionsProvider.isLiked(widget.poem.id),
               ),
@@ -324,7 +322,7 @@ class _PoemCardState extends State<PoemCard> {
               _buildActionButton(
                 icon: Icons.comment_outlined,
                 label: _formatCount(widget.poem.commentsCount),
-                color: AppColors.commentBlue,
+                color: context.commentColor,
                 onPressed: () => _handleComment(),
               ),
 
@@ -334,7 +332,7 @@ class _PoemCardState extends State<PoemCard> {
               _buildActionButton(
                 icon: Icons.share_outlined,
                 label: _formatCount(widget.poem.sharesCount),
-                color: AppColors.shareGreen,
+                color: context.shareColor,
                 onPressed: () => _handleShare(interactionsProvider, userId),
               ),
 
@@ -369,7 +367,7 @@ class _PoemCardState extends State<PoemCard> {
                       ? Icons.bookmark
                       : Icons.bookmark_border,
                   color: interactionsProvider.isSaved(widget.poem.id)
-                      ? AppColors.primaryGold
+                      ? context.brandTextColor
                       : context.iconColor,
                 ),
                 onPressed: () => _handleSave(interactionsProvider, userId),
@@ -393,8 +391,6 @@ class _PoemCardState extends State<PoemCard> {
               isLiked ? '❤️ أعجبت بالقصيدة' : '💔 أزلت الإعجاب',
               style: const TextStyle(fontFamily: 'Cairo'),
             ),
-            backgroundColor:
-                isLiked ? AppColors.likeRed : AppColors.textSecondary,
             duration: const Duration(milliseconds: 500),
           ),
         );
@@ -404,7 +400,6 @@ class _PoemCardState extends State<PoemCard> {
         ScaffoldMessenger.of(context).showSnackBar(
           SnackBar(
             content: const Text('خطأ في العملية'),
-            backgroundColor: AppColors.error,
           ),
         );
       }
@@ -422,7 +417,6 @@ class _PoemCardState extends State<PoemCard> {
               isSaved ? '📚 تم حفظ القصيدة' : '🗑️ تم حذف من المحفوظات',
               style: const TextStyle(fontFamily: 'Cairo'),
             ),
-            backgroundColor: isSaved ? AppColors.success : AppColors.warning,
             duration: const Duration(milliseconds: 500),
           ),
         );
@@ -432,7 +426,6 @@ class _PoemCardState extends State<PoemCard> {
         ScaffoldMessenger.of(context).showSnackBar(
           SnackBar(
             content: const Text('خطأ في العملية'),
-            backgroundColor: AppColors.error,
           ),
         );
       }
@@ -450,7 +443,6 @@ class _PoemCardState extends State<PoemCard> {
               '✅ تم مشاركة القصيدة',
               style: TextStyle(fontFamily: 'Cairo'),
             ),
-            backgroundColor: AppColors.shareGreen,
             duration: const Duration(milliseconds: 500),
           ),
         );
@@ -460,7 +452,6 @@ class _PoemCardState extends State<PoemCard> {
         ScaffoldMessenger.of(context).showSnackBar(
           SnackBar(
             content: const Text('خطأ في العملية'),
-            backgroundColor: AppColors.error,
           ),
         );
       }

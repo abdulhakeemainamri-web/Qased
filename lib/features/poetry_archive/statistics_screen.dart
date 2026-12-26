@@ -3,7 +3,7 @@ import 'package:provider/provider.dart';
 import 'package:animate_do/animate_do.dart';
 import 'package:qased/core/models/poetry_note_model.dart';
 import 'package:qased/core/providers/poetry_archive_provider.dart';
-import 'package:qased/core/theme/app_colors.dart';
+import 'package:qased/core/theme/app_semantic_colors.dart';
 
 class StatisticsScreen extends StatefulWidget {
   const StatisticsScreen({super.key});
@@ -63,7 +63,7 @@ class _StatisticsScreenState extends State<StatisticsScreen> {
             'إجمالي الملاحظات',
             totalNotes.toString(),
             Icons.note_outlined,
-            Colors.blue,
+            context.semanticColors.info,
           ),
         ),
         const SizedBox(height: 12),
@@ -74,7 +74,7 @@ class _StatisticsScreenState extends State<StatisticsScreen> {
             'المفضلة',
             favoriteNotes.toString(),
             Icons.favorite,
-            Colors.red,
+            context.likeColor,
           ),
         ),
         const SizedBox(height: 12),
@@ -85,7 +85,7 @@ class _StatisticsScreenState extends State<StatisticsScreen> {
             'عامة',
             publicNotes.toString(),
             Icons.public,
-            Colors.green,
+            context.successColor,
           ),
         ),
         const SizedBox(height: 12),
@@ -96,7 +96,7 @@ class _StatisticsScreenState extends State<StatisticsScreen> {
             'المشاهدات',
             totalViews.toString(),
             Icons.visibility,
-            Colors.orange,
+            context.warningColor,
           ),
         ),
         const SizedBox(height: 12),
@@ -107,7 +107,7 @@ class _StatisticsScreenState extends State<StatisticsScreen> {
             'المشاركات',
             totalShares.toString(),
             Icons.share,
-            Colors.purple,
+            Theme.of(context).colorScheme.tertiary,
           ),
         ),
       ],
@@ -221,9 +221,9 @@ class _StatisticsScreenState extends State<StatisticsScreen> {
                               value: entry.value / notes.length,
                               minHeight: 6,
                               backgroundColor:
-                                  Colors.grey.withValues(alpha: 0.2),
+                                  context.semanticColors.borderSubtle,
                               valueColor: AlwaysStoppedAnimation<Color>(
-                                _getNoteTypeColor(entry.key),
+                                _getNoteTypeColor(context, entry.key),
                               ),
                             ),
                           ),
@@ -275,10 +275,10 @@ class _StatisticsScreenState extends State<StatisticsScreen> {
                           vertical: 6,
                         ),
                         decoration: BoxDecoration(
-                          color: AppColors.accent.withValues(alpha: 0.1),
+                          color: context.brandContainerColor,
                           borderRadius: BorderRadius.circular(20),
                           border: Border.all(
-                            color: AppColors.accent.withValues(alpha: 0.3),
+                            color: context.borderStrongColor.withValues(alpha: 0.45),
                           ),
                         ),
                         child: Text(
@@ -327,7 +327,7 @@ class _StatisticsScreenState extends State<StatisticsScreen> {
                 topViewedNote.title,
                 topViewedNote.viewsCount,
                 Icons.visibility,
-                Colors.blue,
+                context.semanticColors.info,
               ),
               const SizedBox(height: 12),
             ],
@@ -338,7 +338,7 @@ class _StatisticsScreenState extends State<StatisticsScreen> {
                 topSharedNote.title,
                 topSharedNote.sharesCount,
                 Icons.share,
-                Colors.purple,
+                Theme.of(context).colorScheme.tertiary,
               ),
             ],
           ],
@@ -388,13 +388,13 @@ class _StatisticsScreenState extends State<StatisticsScreen> {
           Container(
             padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
             decoration: BoxDecoration(
-              color: color,
+              color: color.withValues(alpha: 0.16),
               borderRadius: BorderRadius.circular(12),
             ),
             child: Text(
               count.toString(),
-              style: const TextStyle(
-                color: Colors.white,
+              style: TextStyle(
+                color: color,
                 fontWeight: FontWeight.bold,
               ),
             ),
@@ -439,7 +439,7 @@ class _StatisticsScreenState extends State<StatisticsScreen> {
                 itemCount: recentNotes.length,
                 separatorBuilder: (_, __) => Divider(
                   height: 12,
-                  color: Colors.grey.withValues(alpha: 0.2),
+                  color: context.dividerColor,
                 ),
                 itemBuilder: (context, index) {
                   final note = recentNotes[index];
@@ -464,7 +464,7 @@ class _StatisticsScreenState extends State<StatisticsScreen> {
                               style: Theme.of(context)
                                   .textTheme
                                   .labelSmall
-                                  ?.copyWith(color: Colors.grey),
+                                  ?.copyWith(color: context.secondaryText),
                             ),
                           ],
                         ),
@@ -475,7 +475,7 @@ class _StatisticsScreenState extends State<StatisticsScreen> {
                           vertical: 4,
                         ),
                         decoration: BoxDecoration(
-                          color: AppColors.accent.withValues(alpha: 0.1),
+                          color: context.brandContainerColor,
                           borderRadius: BorderRadius.circular(6),
                         ),
                         child: Text(
@@ -484,7 +484,7 @@ class _StatisticsScreenState extends State<StatisticsScreen> {
                               .textTheme
                               .labelSmall
                               ?.copyWith(
-                                color: AppColors.accent,
+                                color: context.brandTextColor,
                               ),
                         ),
                       ),
@@ -516,18 +516,20 @@ class _StatisticsScreenState extends State<StatisticsScreen> {
     return '${date.day}/${date.month}';
   }
 
-  Color _getNoteTypeColor(NoteType type) {
+  Color _getNoteTypeColor(BuildContext context, NoteType type) {
+    final semantic = context.semanticColors;
+    final scheme = Theme.of(context).colorScheme;
     switch (type) {
       case NoteType.draft:
-        return Colors.blue;
+        return semantic.info;
       case NoteType.idea:
-        return Colors.purple;
+        return scheme.tertiary;
       case NoteType.quote:
-        return Colors.orange;
+        return semantic.warning;
       case NoteType.analysis:
-        return Colors.green;
+        return semantic.success;
       case NoteType.inspiration:
-        return Colors.pink;
+        return semantic.brandText;
     }
   }
 }

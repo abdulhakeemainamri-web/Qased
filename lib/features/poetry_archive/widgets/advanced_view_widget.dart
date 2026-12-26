@@ -1,7 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:animate_do/animate_do.dart';
 import 'package:qased/core/models/poetry_note_model.dart';
-import 'package:qased/core/theme/app_colors.dart';
+import 'package:qased/core/theme/app_semantic_colors.dart';
 
 class AdvancedNoteView extends StatelessWidget {
   final List<PoetryNote> notes;
@@ -29,7 +29,7 @@ class AdvancedNoteView extends StatelessWidget {
             Icon(
               Icons.note_outlined,
               size: 64,
-              color: AppColors.accent.withValues(alpha: 0.3),
+              color: context.brandTextColor.withValues(alpha: 0.45),
             ),
             const SizedBox(height: 16),
             Text(
@@ -91,8 +91,8 @@ class AdvancedNoteView extends StatelessWidget {
                   begin: Alignment.topLeft,
                   end: Alignment.bottomRight,
                   colors: [
-                    AppColors.accent.withValues(alpha: 0.1),
-                    AppColors.accent.withValues(alpha: 0.05),
+                    context.brandContainerColor.withValues(alpha: 0.4),
+                    context.brandContainerColor.withValues(alpha: 0.15),
                   ],
                 ),
               ),
@@ -110,15 +110,18 @@ class AdvancedNoteView extends StatelessWidget {
                           vertical: 4,
                         ),
                         decoration: BoxDecoration(
-                          color: _getNoteTypeColor(note.type),
+                          color: _getNoteTypeColor(context, note.type).withValues(alpha: 0.14),
+                          border: Border.all(
+                            color: _getNoteTypeColor(context, note.type).withValues(alpha: 0.35),
+                          ),
                           borderRadius: BorderRadius.circular(6),
                         ),
                         child: Text(
                           note.type.arabicName,
-                          style: const TextStyle(
+                          style: TextStyle(
                             fontSize: 10,
                             fontWeight: FontWeight.bold,
-                            color: Colors.white,
+                            color: _getNoteTypeColor(context, note.type),
                           ),
                         ),
                       ),
@@ -141,7 +144,7 @@ class AdvancedNoteView extends StatelessWidget {
                         note.category.arabicName,
                         style:
                             Theme.of(context).textTheme.labelSmall?.copyWith(
-                                  color: Colors.grey,
+                                  color: context.secondaryText,
                                 ),
                       ),
                       const SizedBox(height: 4),
@@ -155,7 +158,7 @@ class AdvancedNoteView extends StatelessWidget {
                                 vertical: 2,
                               ),
                               decoration: BoxDecoration(
-                                color: Colors.grey.withValues(alpha: 0.2),
+                                color: context.semanticColors.surfaceSubtle,
                                 borderRadius: BorderRadius.circular(4),
                               ),
                               child: Text(
@@ -181,18 +184,18 @@ class AdvancedNoteView extends StatelessWidget {
                 child: Container(
                   padding: const EdgeInsets.all(4),
                   decoration: BoxDecoration(
-                    color: Colors.white,
+                    color: context.elevatedSurfaceColor,
                     shape: BoxShape.circle,
                     boxShadow: [
                       BoxShadow(
-                        color: Colors.black.withValues(alpha: 0.1),
+                        color: context.semanticColors.shadowColor,
                         blurRadius: 8,
                       ),
                     ],
                   ),
                   child: Icon(
                     note.isFavorite ? Icons.favorite : Icons.favorite_border,
-                    color: note.isFavorite ? Colors.red : Colors.grey,
+                    color: note.isFavorite ? context.likeColor : context.iconSecondary,
                     size: 18,
                   ),
                 ),
@@ -240,15 +243,18 @@ class AdvancedNoteView extends StatelessWidget {
                     vertical: 4,
                   ),
                   decoration: BoxDecoration(
-                    color: _getNoteTypeColor(note.type),
+                    color: _getNoteTypeColor(context, note.type).withValues(alpha: 0.14),
+                    border: Border.all(
+                      color: _getNoteTypeColor(context, note.type).withValues(alpha: 0.35),
+                    ),
                     borderRadius: BorderRadius.circular(6),
                   ),
                   child: Text(
                     note.type.arabicName,
-                    style: const TextStyle(
+                    style: TextStyle(
                       fontSize: 10,
                       fontWeight: FontWeight.bold,
-                      color: Colors.white,
+                      color: _getNoteTypeColor(context, note.type),
                     ),
                   ),
                 ),
@@ -256,7 +262,7 @@ class AdvancedNoteView extends StatelessWidget {
                 Text(
                   note.category.arabicName,
                   style: Theme.of(context).textTheme.labelSmall?.copyWith(
-                        color: Colors.grey,
+                        color: context.secondaryText,
                       ),
                 ),
               ],
@@ -267,25 +273,27 @@ class AdvancedNoteView extends StatelessWidget {
           onTap: () => onFavoriteToggled(note),
           child: Icon(
             note.isFavorite ? Icons.favorite : Icons.favorite_border,
-            color: note.isFavorite ? Colors.red : Colors.grey,
+            color: note.isFavorite ? context.likeColor : context.iconSecondary,
           ),
         ),
       ),
     );
   }
 
-  Color _getNoteTypeColor(NoteType type) {
+  Color _getNoteTypeColor(BuildContext context, NoteType type) {
+    final semantic = context.semanticColors;
+    final scheme = Theme.of(context).colorScheme;
     switch (type) {
       case NoteType.draft:
-        return Colors.blue;
+        return semantic.info;
       case NoteType.idea:
-        return Colors.purple;
+        return scheme.tertiary;
       case NoteType.quote:
-        return Colors.orange;
+        return semantic.warning;
       case NoteType.analysis:
-        return Colors.green;
+        return semantic.success;
       case NoteType.inspiration:
-        return Colors.pink;
+        return semantic.brandText;
     }
   }
 }

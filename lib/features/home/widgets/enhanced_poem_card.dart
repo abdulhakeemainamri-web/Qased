@@ -1,7 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:provider/provider.dart';
-import '../../../core/theme/app_colors.dart';
+import '../../../core/theme/app_semantic_colors.dart';
 import '../../../core/models/poem_model.dart';
 import '../../../core/models/poem_source.dart';
 import '../../../core/providers/interactions_provider.dart';
@@ -77,10 +77,7 @@ class _EnhancedPoemCardState extends State<EnhancedPoemCard> {
       builder: (context, interactionsProvider, _) {
         final isLiked = interactionsProvider.isLiked(widget.poem.id);
         final isSaved = interactionsProvider.isSaved(widget.poem.id);
-        final isDark = Theme.of(context).brightness == Brightness.dark;
-
-        return _buildPoemCardContent(
-            widget.poem, widget.index, isLiked, isSaved, isDark);
+        return _buildPoemCardContent(widget.poem, widget.index, isLiked, isSaved);
       },
     );
   }
@@ -90,47 +87,29 @@ class _EnhancedPoemCardState extends State<EnhancedPoemCard> {
     int index,
     bool isLiked,
     bool isSaved,
-    bool isDark,
   ) {
+    final semantic = context.semanticColors;
     return AnimatedContainer(
       duration: const Duration(milliseconds: 200),
       decoration: BoxDecoration(
         borderRadius: BorderRadius.circular(24),
-        gradient: LinearGradient(
-          begin: Alignment.topLeft,
-          end: Alignment.bottomRight,
-          colors: isDark
-              ? [
-                  const Color(0xFF2A2A3E),
-                  const Color(0xFF1F1F2E),
-                ]
-              : [
-                  Colors.white,
-                  Colors.grey.shade50,
-                ],
-        ),
+        gradient: semantic.cardGradient,
         boxShadow: [
           BoxShadow(
-            color: Colors.black.withValues(alpha: isDark ? 0.3 : 0.1),
+            color: semantic.shadowColor.withValues(alpha: 0.6),
             blurRadius: 30,
             offset: const Offset(0, 12),
             spreadRadius: 0,
           ),
           BoxShadow(
-            color: AppColors.primaryGold.withValues(alpha: isDark ? 0.1 : 0.04),
+            color: semantic.brandText.withValues(alpha: 0.08),
             blurRadius: 15,
             offset: const Offset(0, 6),
             spreadRadius: 1,
           ),
-          BoxShadow(
-            color: AppColors.primaryGold.withValues(alpha: 0.02),
-            blurRadius: 3,
-            offset: const Offset(0, 0),
-            spreadRadius: 3,
-          ),
         ],
         border: Border.all(
-          color: AppColors.primaryGold.withValues(alpha: isDark ? 0.2 : 0.08),
+          color: semantic.brandText.withValues(alpha: 0.18),
           width: 0.5,
         ),
       ),
@@ -140,8 +119,8 @@ class _EnhancedPoemCardState extends State<EnhancedPoemCard> {
         child: InkWell(
           onTap: widget.onTap ?? () => _handleEnhancedPoemTap(poem),
           borderRadius: BorderRadius.circular(24),
-          splashColor: AppColors.primaryGold.withValues(alpha: 0.15),
-          highlightColor: AppColors.primaryGold.withValues(alpha: 0.08),
+          splashColor: semantic.brandText.withValues(alpha: 0.15),
+          highlightColor: semantic.brandText.withValues(alpha: 0.08),
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
@@ -150,11 +129,11 @@ class _EnhancedPoemCardState extends State<EnhancedPoemCard> {
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    _buildCardHeader(poem, isLiked, isSaved, isDark),
+                    _buildCardHeader(poem, isLiked, isSaved),
                     const SizedBox(height: 16),
-                    _buildTitleSection(poem, isDark),
+                    _buildTitleSection(poem),
                     const SizedBox(height: 20),
-                    _buildContentSection(poem, isDark),
+                    _buildContentSection(poem),
                   ],
                 ),
               ),
@@ -167,12 +146,9 @@ class _EnhancedPoemCardState extends State<EnhancedPoemCard> {
                       Divider(
                         height: 24,
                         thickness: 1,
-                        color: AppColors.primaryGold.withValues(alpha: 0.1),
+                        color: context.borderSubtleColor,
                       ),
-                      AudioPlayerWidget(
-                        audioUrl: poem.audioUrl!,
-                        isDark: isDark,
-                      ),
+                      AudioPlayerWidget(audioUrl: poem.audioUrl!),
                     ],
                   ),
                 ),
@@ -186,12 +162,9 @@ class _EnhancedPoemCardState extends State<EnhancedPoemCard> {
                       Divider(
                         height: 24,
                         thickness: 1,
-                        color: AppColors.primaryGold.withValues(alpha: 0.1),
+                        color: context.borderSubtleColor,
                       ),
-                      VideoPlayerWidget(
-                        videoUrl: poem.videoUrl!,
-                        isDark: isDark,
-                      ),
+                      VideoPlayerWidget(videoUrl: poem.videoUrl!),
                     ],
                   ),
                 ),
@@ -204,14 +177,13 @@ class _EnhancedPoemCardState extends State<EnhancedPoemCard> {
                     Divider(
                       height: 24,
                       thickness: 1,
-                      color: AppColors.primaryGold.withValues(alpha: 0.1),
+                      color: context.borderSubtleColor,
                     ),
                     _buildInteractionBar(poem, isLiked),
                     const SizedBox(height: 16),
                     AdvancedInteractionsWidget(
                       poemText: poem.content,
                       poemTitle: poem.title,
-                      isDark: isDark,
                       onCopy: () {
                         HapticFeedback.mediumImpact();
                       },
@@ -226,12 +198,7 @@ class _EnhancedPoemCardState extends State<EnhancedPoemCard> {
     );
   }
 
-  Widget _buildCardHeader(
-    PoemModel poem,
-    bool isLiked,
-    bool isSaved,
-    bool isDark,
-  ) {
+  Widget _buildCardHeader(PoemModel poem, bool isLiked, bool isSaved) {
     return Row(
       children: [
         Container(
@@ -240,16 +207,16 @@ class _EnhancedPoemCardState extends State<EnhancedPoemCard> {
           padding: const EdgeInsets.all(2),
           decoration: BoxDecoration(
             shape: BoxShape.circle,
-            gradient: AppColors.goldGradient,
+            gradient: context.brandGradient,
           ),
           child: ClipOval(
             child: CircleAvatar(
               backgroundImage:
                   ImageHelper.getImageProvider(poem.poetImage),
-              backgroundColor: Colors.grey[400],
-              child: const Icon(
+              backgroundColor: context.avatarBackgroundColor,
+              child: Icon(
                 Icons.person_rounded,
-                color: Colors.white,
+                color: context.iconColor,
                 size: 24,
               ),
             ),
@@ -262,11 +229,11 @@ class _EnhancedPoemCardState extends State<EnhancedPoemCard> {
             children: [
               Text(
                 poem.poetName,
-                style: const TextStyle(
+                style: TextStyle(
                   fontFamily: 'Cairo',
                   fontWeight: FontWeight.w800,
                   fontSize: 16,
-                  color: AppColors.textPrimary,
+                  color: context.primaryText,
                 ),
               ),
               const SizedBox(height: 4),
@@ -275,8 +242,7 @@ class _EnhancedPoemCardState extends State<EnhancedPoemCard> {
                   Icon(
                     Icons.schedule_rounded,
                     size: 12,
-                    color: AppColors.textSecondary
-                        .withValues(alpha: 0.7),
+                    color: context.secondaryText,
                   ),
                   const SizedBox(width: 4),
                   Text(
@@ -285,8 +251,7 @@ class _EnhancedPoemCardState extends State<EnhancedPoemCard> {
                       fontFamily: 'Cairo',
                       fontWeight: FontWeight.w500,
                       fontSize: 11,
-                      color: AppColors.textSecondary
-                          .withValues(alpha: 0.7),
+                      color: context.secondaryText,
                     ),
                   ),
                   const SizedBox(width: 12),
@@ -294,17 +259,16 @@ class _EnhancedPoemCardState extends State<EnhancedPoemCard> {
                     padding: const EdgeInsets.symmetric(
                         horizontal: 8, vertical: 2),
                     decoration: BoxDecoration(
-                      color: AppColors.primaryGold
-                          .withValues(alpha: 0.1),
+                      color: context.brandContainerColor,
                       borderRadius: BorderRadius.circular(12),
                     ),
                     child: Text(
                       _getPoemTypeString(poem.poemType),
-                      style: const TextStyle(
+                      style: TextStyle(
                         fontFamily: 'Cairo',
                         fontWeight: FontWeight.w600,
                         fontSize: 10,
-                        color: AppColors.primaryGold,
+                        color: context.onBrandContainerColor,
                       ),
                     ),
                   ),
@@ -317,13 +281,13 @@ class _EnhancedPoemCardState extends State<EnhancedPoemCard> {
           icon: Container(
             padding: const EdgeInsets.all(8),
             decoration: BoxDecoration(
-              color: Colors.grey.shade100,
+              color: context.semanticColors.surfaceSubtle,
               shape: BoxShape.circle,
             ),
-            child: const Icon(
+            child: Icon(
               Icons.more_vert_rounded,
               size: 18,
-              color: AppColors.textSecondary,
+              color: context.iconColor,
             ),
           ),
           itemBuilder: (context) => [
@@ -335,7 +299,7 @@ class _EnhancedPoemCardState extends State<EnhancedPoemCard> {
                     isSaved
                         ? Icons.bookmark_rounded
                         : Icons.bookmark_border_rounded,
-                    color: AppColors.primaryGold,
+                    color: context.brandTextColor,
                   ),
                   const SizedBox(width: 8),
                   Text(isSaved ? 'إزالة الحفظ' : 'حفظ القصيدة',
@@ -347,8 +311,7 @@ class _EnhancedPoemCardState extends State<EnhancedPoemCard> {
               value: 'report',
               child: Row(
                 children: [
-                  const Icon(Icons.flag_outlined,
-                      color: Colors.red),
+                  Icon(Icons.flag_outlined, color: context.errorColor),
                   const SizedBox(width: 8),
                   const Text('الإبلاغ',
                       style: TextStyle(fontFamily: 'Cairo')),
@@ -367,32 +330,33 @@ class _EnhancedPoemCardState extends State<EnhancedPoemCard> {
     );
   }
 
-  Widget _buildTitleSection(PoemModel poem, bool isDark) {
+  Widget _buildTitleSection(PoemModel poem) {
+    final semantic = context.semanticColors;
     return ShaderMask(
       shaderCallback: (bounds) => LinearGradient(
         begin: Alignment.topLeft,
         end: Alignment.bottomRight,
-        colors: isDark
-            ? [Colors.white, Colors.white.withValues(alpha: 0.9)]
-            : [
-                AppColors.textPrimary,
-                AppColors.textPrimary.withValues(alpha: 0.95)
-              ],
+        colors: [
+          semantic.poetryText,
+          semantic.poetryText.withValues(alpha: 0.92),
+        ],
       ).createShader(bounds),
       child: Text(
         poem.title,
-        style: const TextStyle(
+        style: TextStyle(
           fontFamily: 'Amiri',
           fontWeight: FontWeight.w900,
           fontSize: 24,
-          color: Colors.white,
+          // Opaque placeholder color: ShaderMask (srcIn) paints the
+          // gradient wherever the glyphs are.
+          color: semantic.textPrimary,
           height: 1.4,
         ),
       ),
     );
   }
 
-  Widget _buildContentSection(PoemModel poem, bool isDark) {
+  Widget _buildContentSection(PoemModel poem) {
     final displayText = _isExpanded || poem.content.length <= 150
         ? poem.content
         : '${poem.content.substring(0, 150)}...';
@@ -409,12 +373,8 @@ class _EnhancedPoemCardState extends State<EnhancedPoemCard> {
               fontWeight: FontWeight.w400,
               fontSize: 14,
               height: 1.7,
-              color: isDark
-                  ? Colors.white.withValues(alpha: 0.8)
-                  : AppColors.textSecondary,
+              color: context.poetrySecondaryTextColor,
             ),
-            highlightColor: AppColors.primaryGold,
-            isDark: isDark,
           )
         else
           Text(
@@ -424,9 +384,7 @@ class _EnhancedPoemCardState extends State<EnhancedPoemCard> {
               fontWeight: FontWeight.w400,
               fontSize: 14,
               height: 1.7,
-              color: isDark
-                  ? Colors.white.withValues(alpha: 0.8)
-                  : AppColors.textSecondary,
+              color: context.poetrySecondaryTextColor,
             ),
             maxLines: _isExpanded ? null : 3,
             overflow: _isExpanded
@@ -450,7 +408,7 @@ class _EnhancedPoemCardState extends State<EnhancedPoemCard> {
                     fontFamily: 'Cairo',
                     fontWeight: FontWeight.w600,
                     fontSize: 12,
-                    color: AppColors.primaryGold,
+                    color: context.brandTextColor,
                   ),
                 ),
               ),
@@ -466,13 +424,13 @@ class _EnhancedPoemCardState extends State<EnhancedPoemCard> {
                 padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
                 decoration: BoxDecoration(
                   color: _showHighlight
-                      ? AppColors.primaryGold.withValues(alpha: 0.2)
+                      ? context.brandContainerColor
                       : Colors.transparent,
                   borderRadius: BorderRadius.circular(12),
                   border: Border.all(
                     color: _showHighlight
-                        ? AppColors.primaryGold
-                        : AppColors.primaryGold.withValues(alpha: 0.3),
+                        ? context.brandTextColor
+                        : context.borderStrongColor.withValues(alpha: 0.5),
                     width: 1,
                   ),
                 ),
@@ -483,8 +441,8 @@ class _EnhancedPoemCardState extends State<EnhancedPoemCard> {
                       _showHighlight ? Icons.highlight_outlined : Icons.highlight,
                       size: 14,
                       color: _showHighlight
-                          ? AppColors.primaryGold
-                          : AppColors.textSecondary,
+                          ? context.brandTextColor
+                          : context.secondaryText,
                     ),
                     const SizedBox(width: 4),
                     Text(
@@ -494,8 +452,8 @@ class _EnhancedPoemCardState extends State<EnhancedPoemCard> {
                         fontWeight: FontWeight.w600,
                         fontSize: 11,
                         color: _showHighlight
-                            ? AppColors.primaryGold
-                            : AppColors.textSecondary,
+                            ? context.brandTextColor
+                            : context.secondaryText,
                       ),
                     ),
                   ],
@@ -524,9 +482,7 @@ class _EnhancedPoemCardState extends State<EnhancedPoemCard> {
                     ? Icons.favorite_rounded
                     : Icons.favorite_outline_rounded,
                 likesCount,
-                isLiked
-                    ? Colors.red.shade500
-                    : AppColors.textSecondary,
+                isLiked ? context.likeColor : context.secondaryText,
                 () => _handleEnhancedLike(poem),
                 isActive: isLiked,
               );
@@ -540,7 +496,7 @@ class _EnhancedPoemCardState extends State<EnhancedPoemCard> {
               return _buildEnhancedInteractionButton(
                 Icons.chat_bubble_outline_rounded,
                 commentsCount,
-                AppColors.commentBlue,
+                context.commentColor,
                 () => _handleEnhancedComment(poem),
               );
             },
@@ -555,7 +511,7 @@ class _EnhancedPoemCardState extends State<EnhancedPoemCard> {
                 sharesCount > 0
                     ? sharesCount
                     : poem.sharesCount,
-                Colors.green.shade500,
+                context.shareColor,
                 () => _handleEnhancedShare(poem),
               );
             },
@@ -568,7 +524,7 @@ class _EnhancedPoemCardState extends State<EnhancedPoemCard> {
               return _buildEnhancedInteractionButton(
                 Icons.visibility_outlined,
                 viewsCount > 0 ? viewsCount : poem.viewsCount,
-                Colors.purple.shade500,
+                Theme.of(context).colorScheme.tertiary,
                 () {},
               );
             },
@@ -585,8 +541,7 @@ class _EnhancedPoemCardState extends State<EnhancedPoemCard> {
     VoidCallback onTap, {
     bool isActive = false,
   }) {
-    final isDark = Theme.of(context).brightness == Brightness.dark;
-
+    final semantic = context.semanticColors;
     return Material(
       color: Colors.transparent,
       borderRadius: BorderRadius.circular(20),
@@ -604,16 +559,12 @@ class _EnhancedPoemCardState extends State<EnhancedPoemCard> {
           decoration: BoxDecoration(
             borderRadius: BorderRadius.circular(20),
             color: isActive
-                ? color.withValues(alpha: isDark ? 0.25 : 0.12)
-                : (isDark
-                    ? Colors.white.withValues(alpha: 0.05)
-                    : Colors.transparent),
+                ? color.withValues(alpha: 0.16)
+                : semantic.surfaceSubtle.withValues(alpha: 0.6),
             border: Border.all(
               color: isActive
                   ? color.withValues(alpha: 0.4)
-                  : (isDark
-                      ? Colors.white.withValues(alpha: 0.1)
-                      : Colors.transparent),
+                  : semantic.borderSubtle.withValues(alpha: 0.7),
               width: 1,
             ),
           ),
@@ -626,11 +577,7 @@ class _EnhancedPoemCardState extends State<EnhancedPoemCard> {
                 child: Icon(
                   icon,
                   size: 22,
-                  color: isActive
-                      ? color
-                      : (isDark
-                          ? Colors.white.withValues(alpha: 0.7)
-                          : color.withValues(alpha: 0.7)),
+                  color: isActive ? color : color.withValues(alpha: 0.8),
                 ),
               ),
               const SizedBox(height: 4),
@@ -640,11 +587,7 @@ class _EnhancedPoemCardState extends State<EnhancedPoemCard> {
                   fontFamily: 'Cairo',
                   fontWeight: FontWeight.w600,
                   fontSize: 11,
-                  color: isActive
-                      ? color
-                      : (isDark
-                          ? Colors.white.withValues(alpha: 0.6)
-                          : AppColors.textSecondary),
+                  color: isActive ? color : context.secondaryText,
                 ),
               ),
             ],
@@ -726,7 +669,6 @@ class _EnhancedPoemCardState extends State<EnhancedPoemCard> {
               'فشل في الإعجاب، سيتم إعادة المحاولة',
               style: TextStyle(fontFamily: 'Cairo'),
             ),
-            backgroundColor: Colors.orange,
             behavior: SnackBarBehavior.floating,
             shape: RoundedRectangleBorder(
               borderRadius: BorderRadius.circular(15),
@@ -767,7 +709,6 @@ class _EnhancedPoemCardState extends State<EnhancedPoemCard> {
                   : 'تم إزالة القصيدة من المفضلة',
               style: const TextStyle(fontFamily: 'Cairo'),
             ),
-            backgroundColor: AppColors.primaryGold,
             behavior: SnackBarBehavior.floating,
             shape: RoundedRectangleBorder(
               borderRadius: BorderRadius.circular(15),
@@ -783,7 +724,6 @@ class _EnhancedPoemCardState extends State<EnhancedPoemCard> {
               'فشل في حفظ القصيدة، سيتم إعادة المحاولة',
               style: TextStyle(fontFamily: 'Cairo'),
             ),
-            backgroundColor: Colors.orange,
             behavior: SnackBarBehavior.floating,
             shape: RoundedRectangleBorder(
               borderRadius: BorderRadius.circular(15),
@@ -817,7 +757,7 @@ class _EnhancedPoemCardState extends State<EnhancedPoemCard> {
       backgroundColor: Colors.transparent,
       builder: (context) => Container(
         decoration: BoxDecoration(
-          color: Theme.of(context).scaffoldBackgroundColor,
+          color: Theme.of(context).colorScheme.surface,
           borderRadius: const BorderRadius.vertical(top: Radius.circular(20)),
         ),
         padding: const EdgeInsets.all(24),
@@ -837,10 +777,10 @@ class _EnhancedPoemCardState extends State<EnhancedPoemCard> {
               leading: Container(
                 padding: const EdgeInsets.all(8),
                 decoration: BoxDecoration(
-                  color: Colors.blue.withValues(alpha: 0.1),
+                  color: context.infoContainerColor,
                   shape: BoxShape.circle,
                 ),
-                child: const Icon(Icons.copy, color: Colors.blue),
+                child: Icon(Icons.copy, color: context.onInfoContainerColor),
               ),
               title: const Text(
                 'نسخ النص',

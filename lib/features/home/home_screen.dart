@@ -4,7 +4,7 @@ import 'package:animate_do/animate_do.dart';
 import 'package:shimmer/shimmer.dart';
 import 'package:provider/provider.dart';
 import 'package:google_fonts/google_fonts.dart';
-import '../../core/theme/app_colors.dart';
+import '../../core/theme/app_semantic_colors.dart';
 import '../../core/models/poem_model.dart';
 import '../../core/models/poem_source.dart';
 import '../../core/data/di/service_locator.dart';
@@ -12,7 +12,6 @@ import '../../core/data/repositories/poems_repository.dart';
 import '../../core/providers/connectivity_provider.dart';
 import '../../core/providers/auth_provider.dart';
 import '../../core/widgets/app_logo.dart';
-import '../../core/widgets/theme_extensions.dart';
 import '../search/search_screen.dart';
 import '../notifications/notifications_screen.dart';
 import '../profile/profile_screen.dart';
@@ -158,7 +157,7 @@ class _EnhancedHomeScreenState extends State<EnhancedHomeScreen>
 
   @override
   Widget build(BuildContext context) {
-    final isDark = Theme.of(context).brightness == Brightness.dark;
+    final isDark = context.isDarkContent;
 
     return AnnotatedRegion<SystemUiOverlayStyle>(
       value: (isDark ? SystemUiOverlayStyle.light : SystemUiOverlayStyle.dark)
@@ -200,26 +199,19 @@ class _EnhancedHomeScreenState extends State<EnhancedHomeScreen>
       child: Builder(
         builder: (ctx) => Container(
           padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
-          color: ctx.warningColor,
+          color: ctx.warningContainerColor,
           child: Row(
             children: [
-              const Icon(Icons.wifi_off, color: Colors.white, size: 20),
+              Icon(Icons.wifi_off, color: ctx.onWarningContainerColor, size: 20),
               const SizedBox(width: 12),
               Expanded(
                 child: Text(
                   'بدون اتصال بالإنترنت - البيانات المعروضة قد تكون قديمة',
-                  style: Theme.of(context).textTheme.bodySmall?.copyWith(
-                            color: Colors.white,
-                            fontSize: 13,
-                            fontFamily: 'Cairo',
-                            fontWeight: FontWeight.w500,
-                          ) ??
-                      const TextStyle(
-                        color: Colors.white,
-                        fontSize: 13,
-                        fontFamily: 'Cairo',
-                        fontWeight: FontWeight.w500,
-                      ),
+                  style: TextStyle(
+                    color: ctx.onWarningContainerColor,
+                    fontSize: 13,
+                    fontWeight: FontWeight.w500,
+                  ),
                   textDirection: TextDirection.rtl,
                 ),
               ),
@@ -367,8 +359,8 @@ class _EnhancedHomeScreenState extends State<EnhancedHomeScreen>
                   );
                   HapticFeedback.lightImpact();
                 },
-                backgroundColor: AppColors.primaryGold,
-                foregroundColor: Colors.white,
+                backgroundColor: context.brandTextColor,
+                foregroundColor: context.brandOnFilledColor,
                 elevation: 8,
                 child: const Icon(Icons.arrow_upward_rounded),
               ),
@@ -478,15 +470,13 @@ class _EnhancedHomeScreenState extends State<EnhancedHomeScreen>
 
   /// بناء شريط التطبيق كـ SliverAppBar
   Widget _buildSliverAppBar() {
-    final isDark = Theme.of(context).brightness == Brightness.dark;
     return SliverAppBar(
       floating: true,
       snap: true,
       expandedHeight: 120,
       collapsedHeight: 70,
-      backgroundColor: isDark 
-          ? Theme.of(context).scaffoldBackgroundColor.withValues(alpha: 0.95)
-          : Colors.white.withValues(alpha: 0.95),
+      backgroundColor:
+          Theme.of(context).colorScheme.surface.withValues(alpha: 0.95),
       elevation: 0,
       surfaceTintColor: Colors.transparent,
       shape: ContinuousRectangleBorder(
@@ -495,7 +485,7 @@ class _EnhancedHomeScreenState extends State<EnhancedHomeScreen>
           bottomRight: Radius.circular(30),
         ),
         side: BorderSide(
-          color: isDark ? Colors.white.withValues(alpha: 0.05) : Colors.transparent,
+          color: context.borderSubtleColor,
           width: 1,
         ),
       ),
@@ -506,15 +496,10 @@ class _EnhancedHomeScreenState extends State<EnhancedHomeScreen>
             gradient: LinearGradient(
               begin: Alignment.topCenter,
               end: Alignment.bottomCenter,
-              colors: isDark
-                  ? [
-                      AppColors.primaryGold.withValues(alpha: 0.05),
-                      Colors.transparent,
-                    ]
-                  : [
-                      AppColors.primaryGold.withValues(alpha: 0.1),
-                      Colors.transparent,
-                    ],
+              colors: [
+                context.brandTextColor.withValues(alpha: 0.08),
+                Colors.transparent,
+              ],
             ),
           ),
           child: Padding(
@@ -529,25 +514,25 @@ class _EnhancedHomeScreenState extends State<EnhancedHomeScreen>
                     children: [
                       AppLogo(
                         size: 46,
-                        onDarkBackground: isDark,
+                        onDarkBackground: context.isDarkContent,
                       ),
                       const SizedBox(width: 12),
                       Expanded(
                         child: Column(
                           crossAxisAlignment: CrossAxisAlignment.start,
                           children: [
-                            const Text(
+                            Text(
                               'اتحاد الشعراء',
                               style: TextStyle(
                                 fontSize: 18,
                                 fontWeight: FontWeight.bold,
-                                color: AppColors.primaryGold,
+                                color: context.brandTextColor,
                                 fontFamily: 'Amiri',
                                 shadows: [
                                   Shadow(
                                     blurRadius: 10,
-                                    color: Colors.black12,
-                                    offset: Offset(0, 2),
+                                    color: context.semanticColors.shadowColor,
+                                    offset: const Offset(0, 2),
                                   ),
                                 ],
                               ),
@@ -557,9 +542,7 @@ class _EnhancedHomeScreenState extends State<EnhancedHomeScreen>
                               'منصة شعراء المسيرة',
                               style: TextStyle(
                                 fontSize: 11,
-                                color: isDark
-                                    ? Colors.grey[400]
-                                    : Colors.grey[600],
+                                color: context.secondaryText,
                                 fontFamily: 'Cairo',
                               ),
                             ),
@@ -585,18 +568,16 @@ class _EnhancedHomeScreenState extends State<EnhancedHomeScreen>
                 height: 44,
                 decoration: BoxDecoration(
                   shape: BoxShape.circle,
-                  color: isDark 
-                      ? Colors.white.withValues(alpha: 0.05)
-                      : Theme.of(context).colorScheme.secondary.withValues(alpha: 0.15),
+                  color: context.semanticColors.surfaceSubtle,
                   boxShadow: [
                     BoxShadow(
-                      color: Colors.black.withValues(alpha: isDark ? 0.3 : 0.1),
+                      color: context.semanticColors.shadowColor,
                       blurRadius: 8,
                       offset: const Offset(0, 2),
                     ),
                   ],
                   border: Border.all(
-                    color: isDark ? Colors.white.withValues(alpha: 0.1) : Colors.transparent,
+                    color: context.borderSubtleColor,
                     width: 1,
                   ),
                 ),
@@ -605,7 +586,7 @@ class _EnhancedHomeScreenState extends State<EnhancedHomeScreen>
                     Center(
                       child: Icon(
                         Icons.notifications_outlined,
-                        color: isDark ? Colors.white : AppColors.textPrimary,
+                        color: context.primaryIconColor,
                         size: 22,
                       ),
                     ),
@@ -616,7 +597,7 @@ class _EnhancedHomeScreenState extends State<EnhancedHomeScreen>
                         width: 8,
                         height: 8,
                         decoration: BoxDecoration(
-                          color: Colors.red,
+                          color: context.errorColor,
                           shape: BoxShape.circle,
                           border: Border.all(
                             color: Theme.of(context).colorScheme.surface,
@@ -653,19 +634,19 @@ class _EnhancedHomeScreenState extends State<EnhancedHomeScreen>
                 margin: const EdgeInsets.only(bottom: 30),
                 decoration: BoxDecoration(
                   shape: BoxShape.circle,
-                  gradient: AppColors.goldGradient,
+                  gradient: context.brandGradient,
                   boxShadow: [
                     BoxShadow(
-                      color: AppColors.primaryGold.withValues(alpha: 0.3),
+                      color: context.brandTextColor.withValues(alpha: 0.3),
                       blurRadius: 20,
                       offset: const Offset(0, 8),
                     ),
                   ],
                 ),
-                child: const Icon(
+                child: Icon(
                   Icons.auto_stories_rounded,
                   size: 50,
-                  color: Colors.white,
+                  color: context.brandOnGradientColor,
                 ),
               ),
 
@@ -678,13 +659,13 @@ class _EnhancedHomeScreenState extends State<EnhancedHomeScreen>
                   children: [
                     CircularProgressIndicator(
                       valueColor: AlwaysStoppedAnimation<Color>(
-                        AppColors.primaryGold.withValues(alpha: 0.3),
+                        context.brandTextColor.withValues(alpha: 0.3),
                       ),
                       strokeWidth: 3,
                     ),
                     CircularProgressIndicator.adaptive(
-                      valueColor: const AlwaysStoppedAnimation<Color>(
-                        AppColors.primaryGold,
+                      valueColor: AlwaysStoppedAnimation<Color>(
+                        context.brandTextColor,
                       ),
                       strokeWidth: 3,
                     ),
@@ -741,10 +722,10 @@ class _EnhancedHomeScreenState extends State<EnhancedHomeScreen>
                 margin: const EdgeInsets.only(bottom: 24),
                 decoration: BoxDecoration(
                   shape: BoxShape.circle,
-                  color: Colors.red.withValues(alpha: 0.15),
+                  color: context.errorContainerColor,
                   boxShadow: [
                     BoxShadow(
-                      color: Colors.red.withValues(alpha: 0.2),
+                      color: context.errorColor.withValues(alpha: 0.25),
                       blurRadius: 20,
                       offset: const Offset(0, 8),
                     ),
@@ -753,7 +734,7 @@ class _EnhancedHomeScreenState extends State<EnhancedHomeScreen>
                 child: Icon(
                   Icons.error_outline_rounded,
                   size: 48,
-                  color: Colors.red.shade500,
+                  color: context.errorColor,
                 ),
               ),
 
@@ -762,7 +743,7 @@ class _EnhancedHomeScreenState extends State<EnhancedHomeScreen>
                 style: TextStyle(
                   fontSize: 26,
                   fontWeight: FontWeight.w700,
-                  color: Colors.red.shade500,
+                  color: context.errorColor,
                   fontFamily: 'Cairo',
                 ),
               ),
@@ -786,11 +767,11 @@ class _EnhancedHomeScreenState extends State<EnhancedHomeScreen>
               // زر إعادة المحاولة
               Container(
                 decoration: BoxDecoration(
-                  gradient: AppColors.goldGradient,
+                  gradient: context.brandGradient,
                   borderRadius: BorderRadius.circular(28),
                   boxShadow: [
                     BoxShadow(
-                      color: AppColors.primaryGold.withValues(alpha: 0.3),
+                      color: context.brandTextColor.withValues(alpha: 0.3),
                       blurRadius: 12,
                       offset: const Offset(0, 6),
                     ),
@@ -807,16 +788,16 @@ class _EnhancedHomeScreenState extends State<EnhancedHomeScreen>
                       child: Row(
                         mainAxisSize: MainAxisSize.min,
                         children: [
-                          const Icon(
+                          Icon(
                             Icons.refresh_rounded,
-                            color: Colors.white,
+                            color: context.brandOnGradientColor,
                             size: 20,
                           ),
                           const SizedBox(width: 10),
                           Text(
                             'حاول مرة أخرى',
                             style: GoogleFonts.cairo(
-                              color: Colors.white,
+                              color: context.brandOnGradientColor,
                               fontWeight: FontWeight.w600,
                               fontSize: 16,
                             ),
@@ -836,7 +817,6 @@ class _EnhancedHomeScreenState extends State<EnhancedHomeScreen>
 
   /// بناء حالة عدم وجود بيانات
   Widget _buildEmptyState() {
-    final isDark = Theme.of(context).brightness == Brightness.dark;
 
     return Center(
       child: Padding(
@@ -856,16 +836,15 @@ class _EnhancedHomeScreenState extends State<EnhancedHomeScreen>
                     begin: Alignment.topLeft,
                     end: Alignment.bottomRight,
                     colors: [
-                      AppColors.primaryGold.withValues(alpha: 0.15),
-                      AppColors.primaryGold.withValues(alpha: 0.08),
+                      context.brandContainerColor.withValues(alpha: 0.6),
+                      context.brandContainerColor.withValues(alpha: 0.3),
                     ],
                   ),
                 ),
                 child: Icon(
                   Icons.library_books_outlined,
                   size: 60,
-                  color: AppColors.primaryGold
-                      .withValues(alpha: isDark ? 0.8 : 0.7),
+                  color: context.brandTextColor,
                 ),
               ),
 
@@ -901,11 +880,11 @@ class _EnhancedHomeScreenState extends State<EnhancedHomeScreen>
               // زر البدء
               Container(
                 decoration: BoxDecoration(
-                  gradient: AppColors.goldGradient,
+                  gradient: context.brandGradient,
                   borderRadius: BorderRadius.circular(28),
                   boxShadow: [
                     BoxShadow(
-                      color: AppColors.primaryGold.withValues(alpha: 0.3),
+                      color: context.brandTextColor.withValues(alpha: 0.3),
                       blurRadius: 15,
                       offset: const Offset(0, 8),
                     ),
@@ -944,16 +923,16 @@ class _EnhancedHomeScreenState extends State<EnhancedHomeScreen>
                       child: Row(
                         mainAxisSize: MainAxisSize.min,
                         children: [
-                          const Icon(
+                          Icon(
                             Icons.edit_rounded,
-                            color: Colors.white,
+                            color: context.brandOnGradientColor,
                             size: 22,
                           ),
                           const SizedBox(width: 12),
                           Text(
                             'ابدأ الكتابة',
                             style: GoogleFonts.cairo(
-                              color: Colors.white,
+                              color: context.brandOnGradientColor,
                               fontWeight: FontWeight.w600,
                               fontSize: 16,
                             ),
@@ -972,8 +951,7 @@ class _EnhancedHomeScreenState extends State<EnhancedHomeScreen>
   }
 
   Widget _buildEnhancedBottomNav() {
-    final isDark = Theme.of(context).brightness == Brightness.dark;
-    final navBgColor = isDark ? const Color(0xFF1E1E2E) : Colors.white;
+    final navBgColor = context.cardSurfaceColor;
 
     return Container(
       margin: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
@@ -982,13 +960,13 @@ class _EnhancedHomeScreenState extends State<EnhancedHomeScreen>
         borderRadius: BorderRadius.circular(25),
         boxShadow: [
           BoxShadow(
-            color: Colors.black.withValues(alpha: 0.1),
+            color: context.semanticColors.shadowColor,
             blurRadius: 30,
             offset: const Offset(0, 5),
             spreadRadius: 2,
           ),
           BoxShadow(
-            color: AppColors.primaryGold.withValues(alpha: 0.05),
+            color: context.brandTextColor.withValues(alpha: 0.05),
             blurRadius: 5,
             offset: const Offset(0, 0),
             spreadRadius: 2,
@@ -1012,10 +990,8 @@ class _EnhancedHomeScreenState extends State<EnhancedHomeScreen>
             type: BottomNavigationBarType.fixed,
             backgroundColor: navBgColor.withValues(alpha: 0.8),
             elevation: 0,
-            selectedItemColor: AppColors.primaryGold,
-            unselectedItemColor: isDark
-                ? const Color(0xFF808080)
-                : AppColors.textSecondary.withValues(alpha: 0.5),
+            selectedItemColor: context.brandTextColor,
+            unselectedItemColor: context.secondaryText,
             selectedLabelStyle: const TextStyle(
               fontFamily: 'Cairo',
               fontWeight: FontWeight.w800,
@@ -1086,25 +1062,15 @@ class _EnhancedHomeScreenState extends State<EnhancedHomeScreen>
             decoration: BoxDecoration(
               shape: BoxShape.circle,
               color: isSelected
-                  ? AppColors.primaryGold.withValues(alpha: 0.15)
+                  ? context.brandContainerColor
                   : Colors.transparent,
-              gradient: isSelected
-                  ? LinearGradient(
-                      begin: Alignment.topLeft,
-                      end: Alignment.bottomRight,
-                      colors: [
-                        AppColors.primaryGold.withValues(alpha: 0.2),
-                        AppColors.primaryGold.withValues(alpha: 0.05),
-                      ],
-                    )
-                  : null,
             ),
             child: Icon(
               icon,
               size: 22,
               color: isSelected
-                  ? AppColors.primaryGold
-                  : AppColors.textSecondary.withValues(alpha: 0.6),
+                  ? context.brandTextColor
+                  : context.secondaryText,
             ),
           ),
           if (showBadge && index == 3)
@@ -1115,10 +1081,10 @@ class _EnhancedHomeScreenState extends State<EnhancedHomeScreen>
                 width: 8,
                 height: 8,
                 decoration: BoxDecoration(
-                  color: Colors.red,
+                  color: context.errorColor,
                   shape: BoxShape.circle,
                   border: Border.all(
-                    color: Colors.white,
+                    color: context.cardSurfaceColor,
                     width: 1.5,
                   ),
                 ),
@@ -1131,10 +1097,10 @@ class _EnhancedHomeScreenState extends State<EnhancedHomeScreen>
         height: 40,
         decoration: BoxDecoration(
           shape: BoxShape.circle,
-          gradient: AppColors.goldGradient,
+          gradient: context.brandGradient,
           boxShadow: [
             BoxShadow(
-              color: AppColors.primaryGold.withValues(alpha: 0.3),
+              color: context.brandTextColor.withValues(alpha: 0.3),
               blurRadius: 10,
               offset: const Offset(0, 3),
             ),
@@ -1143,7 +1109,7 @@ class _EnhancedHomeScreenState extends State<EnhancedHomeScreen>
         child: Icon(
           activeIcon,
           size: 22,
-          color: Colors.white,
+          color: context.brandOnGradientColor,
         ),
       ),
       label: label,
@@ -1158,16 +1124,16 @@ class _EnhancedHomeScreenState extends State<EnhancedHomeScreen>
         height: 70,
         decoration: BoxDecoration(
           shape: BoxShape.circle,
-          gradient: AppColors.goldGradient,
+          gradient: context.brandGradient,
           boxShadow: [
             BoxShadow(
-              color: AppColors.primaryGold.withValues(alpha: 0.4),
+              color: context.brandTextColor.withValues(alpha: 0.4),
               blurRadius: 20,
               offset: const Offset(0, 8),
               spreadRadius: 2,
             ),
             BoxShadow(
-              color: Colors.black.withValues(alpha: 0.15),
+              color: context.semanticColors.shadowColor,
               blurRadius: 15,
               offset: const Offset(0, 4),
             ),
@@ -1193,18 +1159,18 @@ class _EnhancedHomeScreenState extends State<EnhancedHomeScreen>
           },
           backgroundColor: Colors.transparent,
           elevation: 0,
-          child: const Stack(
+          child: Stack(
             alignment: Alignment.center,
             children: [
               Icon(
                 Icons.circle,
                 size: 62,
-                color: Colors.white,
+                color: context.semanticColors.cardElevatedSurface,
               ),
               Icon(
                 Icons.edit_rounded,
                 size: 28,
-                color: AppColors.primaryGold,
+                color: context.brandTextColor,
               ),
               Positioned(
                 top: 8,
@@ -1212,7 +1178,7 @@ class _EnhancedHomeScreenState extends State<EnhancedHomeScreen>
                 child: Icon(
                   Icons.add_circle,
                   size: 16,
-                  color: Colors.white,
+                  color: context.brandTextColor,
                 ),
               ),
             ],
@@ -1244,20 +1210,16 @@ class _EnhancedHomeScreenState extends State<EnhancedHomeScreen>
 
   /// بناء الحائط الجانبي
   Widget _buildAppDrawer() {
-    final isDark = Theme.of(context).brightness == Brightness.dark;
-
     return Drawer(
       child: Container(
-        color: isDark ? const Color(0xFF1E1E2E) : Colors.white,
+        color: Theme.of(context).colorScheme.surface,
         child: ListView(
           padding: EdgeInsets.zero,
           children: [
             // رأس الحائط
             DrawerHeader(
               decoration: BoxDecoration(
-                gradient: isDark
-                    ? AppColors.darkPoeticGradient
-                    : AppColors.goldGradient,
+                gradient: context.brandGradient,
               ),
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
@@ -1265,15 +1227,15 @@ class _EnhancedHomeScreenState extends State<EnhancedHomeScreen>
                 children: [
                   AppLogo(
                     size: 62,
-                    onDarkBackground: isDark,
+                    onDarkBackground: context.isDarkContent,
                   ),
                   const SizedBox(height: 12),
                   Consumer<AuthProvider>(
                     builder: (context, authProvider, _) {
                       return Text(
                         authProvider.currentUser?.name ?? 'مستخدم',
-                        style: const TextStyle(
-                          color: Colors.white,
+                        style: TextStyle(
+                          color: context.brandOnGradientColor,
                           fontSize: 18,
                           fontWeight: FontWeight.bold,
                           fontFamily: 'Cairo',
@@ -1292,8 +1254,8 @@ class _EnhancedHomeScreenState extends State<EnhancedHomeScreen>
                           '';
                       return Text(
                         userType == 'poet' ? 'شاعر' : 'قارئ',
-                        style: const TextStyle(
-                          color: Colors.white70,
+                        style: TextStyle(
+                          color: context.brandOnGradientColor.withValues(alpha: 0.85),
                           fontSize: 12,
                           fontFamily: 'Cairo',
                         ),
@@ -1307,7 +1269,7 @@ class _EnhancedHomeScreenState extends State<EnhancedHomeScreen>
             // بنود القائمة
             ListTile(
               leading:
-                  const Icon(Icons.home_rounded, color: AppColors.primaryGold),
+                  Icon(Icons.home_rounded, color: context.brandTextColor),
               title: const Text('الصفحة الرئيسية',
                   style: TextStyle(fontFamily: 'Cairo')),
               onTap: () {
@@ -1319,8 +1281,7 @@ class _EnhancedHomeScreenState extends State<EnhancedHomeScreen>
             ),
 
             ListTile(
-              leading: const Icon(Icons.search_rounded,
-                  color: AppColors.primaryGold),
+              leading: Icon(Icons.search_rounded, color: context.brandTextColor),
               title: const Text('بحث', style: TextStyle(fontFamily: 'Cairo')),
               onTap: () {
                 Navigator.pop(context);
@@ -1337,8 +1298,7 @@ class _EnhancedHomeScreenState extends State<EnhancedHomeScreen>
                         .contains('poet') ??
                     false) {
                   return ListTile(
-                    leading: const Icon(Icons.edit_rounded,
-                        color: AppColors.primaryGold),
+                    leading: Icon(Icons.edit_rounded, color: context.brandTextColor),
                     title: const Text('كتابة قصيدة',
                         style: TextStyle(fontFamily: 'Cairo')),
                     onTap: () {
@@ -1356,8 +1316,7 @@ class _EnhancedHomeScreenState extends State<EnhancedHomeScreen>
             ),
 
             ListTile(
-              leading: const Icon(Icons.person_rounded,
-                  color: AppColors.primaryGold),
+              leading: Icon(Icons.person_rounded, color: context.brandTextColor),
               title: const Text('ملفي الشخصي',
                   style: TextStyle(fontFamily: 'Cairo')),
               onTap: () {
@@ -1369,8 +1328,7 @@ class _EnhancedHomeScreenState extends State<EnhancedHomeScreen>
             ),
 
             ListTile(
-              leading: const Icon(Icons.settings_rounded,
-                  color: AppColors.primaryGold),
+              leading: Icon(Icons.settings_rounded, color: context.brandTextColor),
               title: const Text('الإعدادات',
                   style: TextStyle(fontFamily: 'Cairo')),
               onTap: () {
@@ -1383,8 +1341,7 @@ class _EnhancedHomeScreenState extends State<EnhancedHomeScreen>
             ),
 
             ListTile(
-              leading: const Icon(Icons.note_outlined,
-                  color: AppColors.primaryGold),
+              leading: Icon(Icons.note_outlined, color: context.brandTextColor),
               title: const Text('أرشيف الملاحظات',
                   style: TextStyle(fontFamily: 'Cairo')),
               onTap: () {
@@ -1400,9 +1357,9 @@ class _EnhancedHomeScreenState extends State<EnhancedHomeScreen>
 
             // تسجيل الخروج
             ListTile(
-              leading: const Icon(Icons.logout_rounded, color: Colors.red),
-              title: const Text('تسجيل الخروج',
-                  style: TextStyle(fontFamily: 'Cairo', color: Colors.red)),
+              leading: Icon(Icons.logout_rounded, color: context.errorColor),
+              title: Text('تسجيل الخروج',
+                  style: TextStyle(fontFamily: 'Cairo', color: context.errorColor)),
               onTap: () async {
                 Navigator.pop(context);
 
@@ -1421,9 +1378,9 @@ class _EnhancedHomeScreenState extends State<EnhancedHomeScreen>
                       ),
                       TextButton(
                         onPressed: () => Navigator.pop(context, true),
-                        child: const Text('تسجيل الخروج',
+                        child: Text('تسجيل الخروج',
                             style: TextStyle(
-                                fontFamily: 'Cairo', color: Colors.red)),
+                                fontFamily: 'Cairo', color: context.errorColor)),
                       ),
                     ],
                   ),
@@ -1456,9 +1413,8 @@ class _StickyHeaderDelegate extends SliverPersistentHeaderDelegate {
   @override
   Widget build(
       BuildContext context, double shrinkOffset, bool overlapsContent) {
-    final isDark = Theme.of(context).brightness == Brightness.dark;
     return Container(
-      color: isDark ? Theme.of(context).scaffoldBackgroundColor : Colors.white,
+      color: context.scaffoldBackgroundColor,
       alignment: Alignment.center,
       child: child,
     );
@@ -1492,8 +1448,8 @@ class ShimmerLoadingWrapper extends StatelessWidget {
     if (!isLoading) return child;
 
     return Shimmer.fromColors(
-      baseColor: Colors.grey.shade300,
-      highlightColor: Colors.grey.shade100,
+      baseColor: context.semanticColors.shimmerBase,
+      highlightColor: context.semanticColors.shimmerHighlight,
       period: const Duration(seconds: 1),
       child: child,
     );

@@ -1,6 +1,5 @@
 import 'package:flutter/material.dart';
-import 'package:google_fonts/google_fonts.dart';
-import '../theme/app_colors.dart';
+import '../theme/app_semantic_colors.dart';
 import 'app_button.dart';
 
 class EmptyState extends StatelessWidget {
@@ -21,7 +20,8 @@ class EmptyState extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final isDark = Theme.of(context).brightness == Brightness.dark;
+    final theme = Theme.of(context);
+    final semantic = context.semanticColors;
 
     return Center(
       child: SingleChildScrollView(
@@ -33,35 +33,29 @@ class EmptyState extends StatelessWidget {
               Container(
                 padding: const EdgeInsets.all(24),
                 decoration: BoxDecoration(
-                  gradient: AppColors.goldGradient,
+                  gradient: semantic.brandGradient,
                   shape: BoxShape.circle,
+                  boxShadow: [context.cardShadow],
                 ),
                 child: Icon(
                   icon,
                   size: 64,
-                  color: Colors.white,
+                  color: semantic.brandOnGradient,
                 ),
               ),
               const SizedBox(height: 24),
               Text(
                 title,
                 textAlign: TextAlign.center,
-                style: GoogleFonts.amiri(
-                  fontSize: 22,
-                  fontWeight: FontWeight.bold,
-                  color: isDark ? AppColors.textLight : AppColors.textPrimary,
-                ),
+                style: theme.textTheme.headlineSmall,
               ),
               const SizedBox(height: 12),
               Text(
                 description,
                 textAlign: TextAlign.center,
-                style: GoogleFonts.cairo(
-                  fontSize: 14,
-                  color: isDark
-                      ? Colors.grey[400]
-                      : AppColors.textSecondary,
-                  height: 1.6,
+                style: theme.textTheme.bodyMedium?.copyWith(
+                  color: semantic.textSecondary,
+                  height: 1.7,
                 ),
               ),
               if (actionLabel != null && onAction != null) ...[

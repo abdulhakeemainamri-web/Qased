@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import '../../../core/theme/app_semantic_colors.dart';
 
 typedef QuickActionCallback = Future<void> Function();
 
@@ -18,12 +19,10 @@ class QuickActionItem {
 
 class QuickActionBar extends StatefulWidget {
   final List<QuickActionItem> actions;
-  final bool isDark;
 
   const QuickActionBar({
     super.key,
     required this.actions,
-    this.isDark = false,
   });
 
   @override
@@ -85,8 +84,8 @@ class _QuickActionBarState extends State<QuickActionBar>
           decoration: BoxDecoration(
             shape: BoxShape.circle,
             color: isHovered
-                ? action.color.withValues(alpha: 0.2)
-                : Colors.transparent,
+                ? action.color.withValues(alpha: 0.18)
+                : context.semanticColors.surfaceSubtle,
             border: Border.all(
               color: isHovered
                   ? action.color

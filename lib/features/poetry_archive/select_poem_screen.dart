@@ -2,7 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:animate_do/animate_do.dart';
 import 'package:qased/core/models/poem_model.dart';
 import 'package:qased/core/data/di/service_locator.dart';
-import 'package:qased/core/theme/app_colors.dart';
+import 'package:qased/core/theme/app_semantic_colors.dart';
 
 class SelectPoemScreen extends StatefulWidget {
   final List<String> selectedPoemIds;
@@ -88,7 +88,7 @@ class _SelectPoemScreenState extends State<SelectPoemScreen> {
               child: Text(
                 '${_selectedPoemIds.length} محدد',
                 style: Theme.of(context).textTheme.bodyMedium?.copyWith(
-                      color: AppColors.accent,
+                      color: context.brandTextColor,
                       fontWeight: FontWeight.bold,
                     ),
               ),
@@ -104,13 +104,7 @@ class _SelectPoemScreenState extends State<SelectPoemScreen> {
               decoration: InputDecoration(
                 hintText: 'ابحث عن قصيدة...',
                 prefixIcon: const Icon(Icons.search),
-                border: OutlineInputBorder(
-                  borderRadius: BorderRadius.circular(12),
-                ),
-                contentPadding: const EdgeInsets.symmetric(
-                  horizontal: 16,
-                  vertical: 12,
-                ),
+
               ),
               onChanged: (value) {
                 setState(() => _searchQuery = value);
@@ -128,7 +122,7 @@ class _SelectPoemScreenState extends State<SelectPoemScreen> {
                             Icon(
                               Icons.book_outlined,
                               size: 64,
-                              color: Colors.grey[300],
+                              color: context.semanticColors.textTertiary.withValues(alpha: 0.6),
                             ),
                             const SizedBox(height: 16),
                             Text(
@@ -156,14 +150,14 @@ class _SelectPoemScreenState extends State<SelectPoemScreen> {
                               secondary: Container(
                                 padding: const EdgeInsets.all(8),
                                 decoration: BoxDecoration(
-                                  color: AppColors.accent.withValues(alpha: 0.1),
+                                  color: context.brandContainerColor,
                                   borderRadius: BorderRadius.circular(8),
                                 ),
                                 child: Text(
                                   poem.type,
-                                  style: const TextStyle(
+                                  style: TextStyle(
                                     fontSize: 10,
-                                    color: AppColors.accent,
+                                    color: context.brandTextColor,
                                   ),
                                 ),
                               ),

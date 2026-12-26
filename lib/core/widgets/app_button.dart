@@ -1,6 +1,5 @@
 import 'package:flutter/material.dart';
-import 'package:google_fonts/google_fonts.dart';
-import '../theme/app_colors.dart';
+import '../theme/app_semantic_colors.dart';
 
 class AppButton extends StatelessWidget {
   final String label;
@@ -26,149 +25,114 @@ class AppButton extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final isDark = Theme.of(context).brightness == Brightness.dark;
-
-    return SizedBox(
-      width: width ?? double.infinity,
-      height: height,
-      child: switch (variant) {
-        ButtonVariant.primary => _buildPrimaryButton(context, isDark),
-        ButtonVariant.secondary => _buildSecondaryButton(context, isDark),
-        ButtonVariant.outline => _buildOutlineButton(context, isDark),
-      },
+    final scheme = Theme.of(context).colorScheme;
+    final semantic = context.semanticColors;
+    final enabled = isEnabled && !isLoading;
+    final shape = RoundedRectangleBorder(
+      borderRadius: BorderRadius.circular(14),
     );
-  }
 
-  Widget _buildPrimaryButton(BuildContext context, bool isDark) {
-    return ElevatedButton(
-      onPressed: (isLoading || !isEnabled) ? null : onPressed,
-      style: ElevatedButton.styleFrom(
-        backgroundColor: isEnabled ? AppColors.primaryGold : Colors.grey[400],
-        foregroundColor: Colors.black87,
-        elevation: 0,
-        shape: RoundedRectangleBorder(
-          borderRadius: BorderRadius.circular(12),
+    ButtonStyle styleFor(ButtonVariant variant) {
+      return ButtonStyle(
+        minimumSize: WidgetStatePropertyAll(Size(width ?? 48, height)),
+        padding: const WidgetStatePropertyAll(
+          EdgeInsets.symmetric(horizontal: 20, vertical: 12),
         ),
-      ),
-      child: isLoading
-          ? SizedBox(
-              height: 24,
-              width: 24,
-              child: CircularProgressIndicator(
-                strokeWidth: 2,
-                valueColor: AlwaysStoppedAnimation<Color>(
-                  isDark ? Colors.black87 : Colors.white,
+        shape: WidgetStatePropertyAll(shape),
+        textStyle: WidgetStatePropertyAll(
+          Theme.of(context).textTheme.labelLarge,
+        ),
+        backgroundColor: WidgetStateProperty.resolveWith<Color>((states) {
+          if (states.contains(WidgetState.disabled)) {
+            return scheme.surfaceContainerHighest;
+          }
+          return switch (variant) {
+            ButtonVariant.primary => scheme.primary,
+            ButtonVariant.secondary => scheme.secondaryContainer,
+            ButtonVariant.outline => Colors.transparent,
+          };
+        }),
+        foregroundColor: WidgetStateProperty.resolveWith<Color>((states) {
+          if (states.contains(WidgetState.disabled)) {
+            return semantic.textDisabled;
+          }
+          return switch (variant) {
+            ButtonVariant.primary => scheme.onPrimary,
+            ButtonVariant.secondary => scheme.onSecondaryContainer,
+            ButtonVariant.outline => semantic.brandText,
+          };
+        }),
+        side: WidgetStateProperty.resolveWith<BorderSide?>((states) {
+          if (variant != ButtonVariant.outline) return null;
+          return BorderSide(
+            color: states.contains(WidgetState.disabled)
+                ? semantic.borderSubtle
+                : scheme.primary,
+            width: 1.5,
+          );
+        }),
+        overlayColor: WidgetStateProperty.resolveWith<Color?>((states) {
+          if (states.contains(WidgetState.pressed)) {
+            return (variant == ButtonVariant.primary
+                    ? scheme.onPrimary
+                    : semantic.brandText)
+                .withValues(alpha: 0.12);
+          }
+          return null;
+        }),
+      );
+    }
+
+    final buttonChild = isLoading
+        ? SizedBox(
+            width: 24,
+            height: 24,
+            child: CircularProgressIndicator(
+              strokeWidth: 2,
+              valueColor: AlwaysStoppedAnimation<Color>(
+                variant == ButtonVariant.primary
+                    ? scheme.onPrimary
+                    : semantic.brandText,
+              ),
+            ),
+          )
+        : Row(
+            mainAxisAlignment: MainAxisAlignment.center,
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              if (icon != null) ...[
+                Icon(icon, size: 20),
+                const SizedBox(width: 8),
+              ],
+              Flexible(
+                child: Text(
+                  label,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
                 ),
               ),
-            )
-          : Row(
-              mainAxisAlignment: MainAxisAlignment.center,
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                if (icon != null) ...[
-                  Icon(icon, size: 20),
-                  const SizedBox(width: 8),
-                ],
-                Text(
-                  label,
-                  style: GoogleFonts.cairo(
-                    fontSize: 16,
-                    fontWeight: FontWeight.w600,
-                  ),
-                ),
-              ],
-            ),
-    );
-  }
+            ],
+          );
 
-  Widget _buildSecondaryButton(BuildContext context, bool isDark) {
-    return ElevatedButton(
-      onPressed: (isLoading || !isEnabled) ? null : onPressed,
-      style: ElevatedButton.styleFrom(
-        backgroundColor: isDark
-            ? Colors.grey[800]
-            : Colors.grey[100],
-        foregroundColor: isDark ? AppColors.textLight : AppColors.textPrimary,
-        elevation: 0,
-        shape: RoundedRectangleBorder(
-          borderRadius: BorderRadius.circular(12),
+    final button = switch (variant) {
+      ButtonVariant.primary => ElevatedButton(
+          onPressed: enabled ? onPressed : null,
+          style: styleFor(variant),
+          child: buttonChild,
         ),
-      ),
-      child: isLoading
-          ? SizedBox(
-              height: 24,
-              width: 24,
-              child: CircularProgressIndicator(
-                strokeWidth: 2,
-                valueColor: AlwaysStoppedAnimation<Color>(
-                  AppColors.primaryGold,
-                ),
-              ),
-            )
-          : Row(
-              mainAxisAlignment: MainAxisAlignment.center,
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                if (icon != null) ...[
-                  Icon(icon, size: 20),
-                  const SizedBox(width: 8),
-                ],
-                Text(
-                  label,
-                  style: GoogleFonts.cairo(
-                    fontSize: 16,
-                    fontWeight: FontWeight.w600,
-                  ),
-                ),
-              ],
-            ),
-    );
-  }
+      ButtonVariant.secondary => FilledButton(
+          onPressed: enabled ? onPressed : null,
+          style: styleFor(variant),
+          child: buttonChild,
+        ),
+      ButtonVariant.outline => OutlinedButton(
+          onPressed: enabled ? onPressed : null,
+          style: styleFor(variant),
+          child: buttonChild,
+        ),
+    };
 
-  Widget _buildOutlineButton(BuildContext context, bool isDark) {
-    return OutlinedButton(
-      onPressed: (isLoading || !isEnabled) ? null : onPressed,
-      style: OutlinedButton.styleFrom(
-        foregroundColor: AppColors.primaryGold,
-        side: BorderSide(
-          color: isEnabled
-              ? AppColors.primaryGold
-              : Colors.grey[400]!,
-          width: 2,
-        ),
-        shape: RoundedRectangleBorder(
-          borderRadius: BorderRadius.circular(12),
-        ),
-      ),
-      child: isLoading
-          ? SizedBox(
-              height: 24,
-              width: 24,
-              child: CircularProgressIndicator(
-                strokeWidth: 2,
-                valueColor: const AlwaysStoppedAnimation<Color>(
-                  AppColors.primaryGold,
-                ),
-              ),
-            )
-          : Row(
-              mainAxisAlignment: MainAxisAlignment.center,
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                if (icon != null) ...[
-                  Icon(icon, size: 20),
-                  const SizedBox(width: 8),
-                ],
-                Text(
-                  label,
-                  style: GoogleFonts.cairo(
-                    fontSize: 16,
-                    fontWeight: FontWeight.w600,
-                  ),
-                ),
-              ],
-            ),
-    );
+    return SizedBox(width: width ?? double.infinity, height: height, child: button);
   }
 }
 

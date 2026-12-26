@@ -2,14 +2,13 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:animate_do/animate_do.dart';
 import 'package:provider/provider.dart';
-import '../../core/theme/app_colors.dart';
+import '../../core/theme/app_semantic_colors.dart';
 import '../../core/models/user_model.dart';
 import '../../core/models/poem_model.dart';
 import '../../core/models/poem_source.dart';
 import '../../core/data/di/service_locator.dart';
 import '../../core/services/offline_data_service.dart';
 import '../../core/providers/auth_provider.dart';
-import '../../core/widgets/theme_extensions.dart';
 import '../../core/widgets/offline_indicator.dart';
 import '../../core/utils/image_helper.dart';
 import '../home/widgets/poem_card.dart';
@@ -117,7 +116,7 @@ class _ProfileScreenState extends State<ProfileScreen>
               Icon(
                 Icons.error_outline,
                 size: 80,
-                color: Colors.red[400],
+                color: context.errorColor,
               ),
               const SizedBox(height: 20),
               const Text(
@@ -163,17 +162,17 @@ class _ProfileScreenState extends State<ProfileScreen>
                         right: 0,
                         child: Builder(
                           builder: (ctx) => Container(
-                            color: ctx.warningColor,
+                            color: ctx.warningContainerColor,
                             padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
                             child: Row(
                               children: [
-                                const Icon(Icons.wifi_off, color: Colors.white, size: 20),
+                                Icon(Icons.wifi_off, color: ctx.onWarningContainerColor, size: 20),
                                 const SizedBox(width: 12),
-                                const Expanded(
+                                Expanded(
                                   child: Text(
                                     'عرض من الذاكرة المؤقتة - بدون اتصال بالإنترنت',
                                     style: TextStyle(
-                                      color: Colors.white,
+                                      color: ctx.onWarningContainerColor,
                                       fontSize: 13,
                                       fontWeight: FontWeight.w500,
                                     ),
@@ -198,7 +197,7 @@ class _ProfileScreenState extends State<ProfileScreen>
                       Icon(
                         Icons.error_outline,
                         size: 80,
-                        color: Colors.red[400],
+                        color: context.errorColor,
                       ),
                       const SizedBox(height: 20),
                       Text(
@@ -228,7 +227,7 @@ class _ProfileScreenState extends State<ProfileScreen>
                   Icon(
                     Icons.person_outline,
                     size: 80,
-                    color: Colors.grey[400],
+                    color: context.semanticColors.textTertiary,
                   ),
                   const SizedBox(height: 20),
                   const Text(
@@ -249,7 +248,6 @@ class _ProfileScreenState extends State<ProfileScreen>
   }
 
   Widget _buildProfileContent(BuildContext context) {
-    final isDark = Theme.of(context).brightness == Brightness.dark;
     
     return Directionality(
       textDirection: TextDirection.rtl,
@@ -259,7 +257,7 @@ class _ProfileScreenState extends State<ProfileScreen>
             SliverAppBar(
               expandedHeight: 280,
               pinned: true,
-              backgroundColor: isDark ? const Color(0xFF0F0F1E) : AppColors.primary,
+              backgroundColor: context.brandTextColor,
               actions: [
                 if (isCurrentUser)
                   Padding(
@@ -269,11 +267,11 @@ class _ProfileScreenState extends State<ProfileScreen>
                         padding: const EdgeInsets.all(8),
                         decoration: BoxDecoration(
                           shape: BoxShape.circle,
-                          color: Colors.white.withValues(alpha: 0.2),
+                          color: context.semanticColors.cardElevatedSurface.withValues(alpha: 0.92),
                         ),
-                        child: const Icon(
+                        child: Icon(
                           Icons.settings_outlined,
-                          color: Colors.white,
+                          color: context.brandTextColor,
                           size: 20,
                         ),
                       ),
@@ -297,7 +295,7 @@ class _ProfileScreenState extends State<ProfileScreen>
                   children: [
                     Container(
                       decoration: BoxDecoration(
-                        gradient: isDark ? AppColors.darkPoeticGradient : AppColors.goldGradient,
+                        gradient: context.brandGradient,
                       ),
                     ),
 
@@ -312,10 +310,10 @@ class _ProfileScreenState extends State<ProfileScreen>
                               decoration: BoxDecoration(
                                 shape: BoxShape.circle,
                                 border:
-                                    Border.all(color: Colors.white, width: 4),
+                                    Border.all(color: context.brandOnGradientColor, width: 4),
                                 boxShadow: [
                                   BoxShadow(
-                                    color: Colors.black.withValues(alpha: 0.3),
+                                    color: context.semanticColors.shadowColor,
                                     blurRadius: 20,
                                     offset: const Offset(0, 5),
                                   ),
@@ -323,7 +321,7 @@ class _ProfileScreenState extends State<ProfileScreen>
                               ),
                               child: CircleAvatar(
                                 radius: 60,
-                                backgroundColor: Colors.grey[300],
+                                backgroundColor: context.avatarBackgroundColor,
                                 backgroundImage: ImageHelper.getImageProvider(user!.getValidAvatarUrl()),
                               ),
                             ),
@@ -332,13 +330,13 @@ class _ProfileScreenState extends State<ProfileScreen>
                           FadeInUp(
                             child: Text(
                               user!.name,
-                              style: const TextStyle(
-                                color: Colors.white,
+                              style: TextStyle(
+                                color: context.brandOnGradientColor,
                                 fontSize: 24,
                                 fontWeight: FontWeight.bold,
                                 shadows: [
                                   Shadow(
-                                    color: Colors.black45,
+                                    color: context.semanticColors.shadowColor,
                                     blurRadius: 10,
                                   ),
                                 ],
@@ -353,14 +351,14 @@ class _ProfileScreenState extends State<ProfileScreen>
                               children: [
                                 Icon(
                                   Icons.location_on,
-                                  color: Colors.white.withValues(alpha: 0.9),
+                                  color: context.brandOnGradientColor.withValues(alpha: 0.9),
                                   size: 16,
                                 ),
                                 const SizedBox(width: 4),
                                 Text(
                                   user!.country,
                                   style: TextStyle(
-                                    color: Colors.white.withValues(alpha: 0.9),
+                                    color: context.brandOnGradientColor.withValues(alpha: 0.9),
                                     fontSize: 16,
                                   ),
                                 ),
@@ -392,7 +390,7 @@ class _ProfileScreenState extends State<ProfileScreen>
                       decoration: BoxDecoration(
                         color: context.cardBackground,
                         borderRadius: BorderRadius.circular(16),
-                        boxShadow: [AppColors.cardShadow],
+                        boxShadow: [context.cardShadow],
                       ),
                       child: Row(
                         mainAxisAlignment: MainAxisAlignment.spaceAround,
@@ -424,7 +422,7 @@ class _ProfileScreenState extends State<ProfileScreen>
                         onPressed: _toggleFollow,
                         style: ElevatedButton.styleFrom(
                           backgroundColor: isFollowing
-                              ? Colors.grey[300]
+                              ? context.semanticColors.surfaceSubtle
                               : Colors.transparent,
                           shadowColor: Colors.transparent,
                           padding: EdgeInsets.zero,
@@ -433,31 +431,31 @@ class _ProfileScreenState extends State<ProfileScreen>
                           ),
                         ),
                         child: isFollowing
-                            ? const Text(
+                            ? Text(
                                 'إلغاء المتابعة',
                                 style: TextStyle(
-                                  color: Colors.black87,
+                                  color: context.primaryText,
                                   fontSize: 16,
                                   fontWeight: FontWeight.bold,
                                 ),
                               )
                             : Ink(
                                 decoration: BoxDecoration(
-                                  gradient: AppColors.goldGradient,
+                                  gradient: context.brandGradient,
                                   borderRadius: BorderRadius.circular(12),
                                 ),
                                 child: Container(
                                   alignment: Alignment.center,
-                                  child: const Row(
+                                  child: Row(
                                     mainAxisAlignment: MainAxisAlignment.center,
                                     children: [
                                       Icon(Icons.person_add,
-                                          color: Colors.white),
-                                      SizedBox(width: 8),
+                                          color: context.brandOnGradientColor),
+                                      const SizedBox(width: 8),
                                       Text(
                                         'متابعة',
                                         style: TextStyle(
-                                          color: Colors.white,
+                                          color: context.brandOnGradientColor,
                                           fontSize: 16,
                                           fontWeight: FontWeight.bold,
                                         ),
@@ -484,14 +482,14 @@ class _ProfileScreenState extends State<ProfileScreen>
                         decoration: BoxDecoration(
                           color: context.cardBackground,
                           borderRadius: BorderRadius.circular(16),
-                          boxShadow: [AppColors.cardShadow],
+                          boxShadow: [context.cardShadow],
                         ),
                         child: Column(
                           crossAxisAlignment: CrossAxisAlignment.start,
                           children: [
                             Row(
                               children: [
-                                Icon(Icons.info_outline, color: AppColors.primary),
+                                Icon(Icons.info_outline, color: context.brandTextColor),
                                 const SizedBox(width: 8),
                                 Text(
                                   'نبذة تعريفية',
@@ -532,7 +530,7 @@ class _ProfileScreenState extends State<ProfileScreen>
                         decoration: BoxDecoration(
                           color: context.cardBackground,
                           borderRadius: BorderRadius.circular(16),
-                          boxShadow: [AppColors.cardShadow],
+                          boxShadow: [context.cardShadow],
                         ),
                         child: Column(
                           crossAxisAlignment: CrossAxisAlignment.start,
@@ -540,7 +538,7 @@ class _ProfileScreenState extends State<ProfileScreen>
                             Row(
                               children: [
                                 Icon(Icons.school_outlined,
-                                    color: AppColors.primary),
+                                    color: context.brandTextColor),
                                 const SizedBox(width: 8),
                                 Text(
                                   'المدارس الشعرية',
@@ -559,10 +557,9 @@ class _ProfileScreenState extends State<ProfileScreen>
                               children: user!.poeticSchools
                                   .map((school) => Chip(
                                         label: Text(school),
-                                        backgroundColor: AppColors.primary
-                                            .withValues(alpha: 0.1),
+                                        backgroundColor: context.brandContainerColor,
                                         labelStyle: TextStyle(
-                                          color: AppColors.primary,
+                                          color: context.onBrandContainerColor,
                                           fontWeight: FontWeight.bold,
                                         ),
                                       ))
@@ -590,14 +587,14 @@ class _ProfileScreenState extends State<ProfileScreen>
                         decoration: BoxDecoration(
                           color: context.cardBackground,
                           borderRadius: BorderRadius.circular(16),
-                          boxShadow: [AppColors.cardShadow],
+                          boxShadow: [context.cardShadow],
                         ),
                         child: Column(
                           crossAxisAlignment: CrossAxisAlignment.start,
                           children: [
                             Row(
                               children: [
-                                Icon(Icons.emoji_events, color: AppColors.accent),
+                                Icon(Icons.emoji_events, color: context.brandTextColor),
                                 const SizedBox(width: 8),
                                 Text(
                                   'الجوائز والتكريمات',
@@ -615,7 +612,7 @@ class _ProfileScreenState extends State<ProfileScreen>
                                   child: Row(
                                     children: [
                                       Icon(Icons.star,
-                                          color: AppColors.accent, size: 20),
+                                          color: context.brandTextColor, size: 20),
                                       const SizedBox(width: 8),
                                       Expanded(
                                         child: Text(
@@ -645,9 +642,10 @@ class _ProfileScreenState extends State<ProfileScreen>
               delegate: _SliverAppBarDelegate(
                 TabBar(
                   controller: _tabController,
-                  labelColor: AppColors.primary,
-                  unselectedLabelColor: Colors.grey,
-                  indicatorColor: AppColors.primary,
+                  labelColor: context.brandTextColor,
+                  unselectedLabelColor: context.secondaryText,
+                  dividerColor: context.borderSubtleColor,
+                  indicatorColor: context.brandTextColor,
                   indicatorWeight: 3,
                   tabs: const [
                     Tab(text: 'القصائد'),
@@ -693,7 +691,7 @@ class _ProfileScreenState extends State<ProfileScreen>
           style: TextStyle(
             fontSize: 24,
             fontWeight: FontWeight.bold,
-            color: AppColors.primary,
+            color: context.brandTextColor,
           ),
         ),
         const SizedBox(height: 4),
@@ -722,7 +720,7 @@ class _ProfileScreenState extends State<ProfileScreen>
         child: Column(
           mainAxisAlignment: MainAxisAlignment.center,
           children: [
-            Icon(Icons.library_books_outlined, size: 80, color: Colors.grey[400]),
+            Icon(Icons.library_books_outlined, size: 80, color: context.semanticColors.textTertiary),
             const SizedBox(height: 16),
             Builder(
               builder: (context) => Text(
@@ -776,7 +774,7 @@ class _ProfileScreenState extends State<ProfileScreen>
       child: Column(
         mainAxisAlignment: MainAxisAlignment.center,
         children: [
-          Icon(icon, size: 80, color: Colors.grey[400]),
+          Icon(icon, size: 80, color: context.semanticColors.textTertiary),
           const SizedBox(height: 16),
           Builder(
             builder: (context) => Text(
@@ -815,9 +813,8 @@ class _SliverAppBarDelegate extends SliverPersistentHeaderDelegate {
   @override
   Widget build(
       BuildContext context, double shrinkOffset, bool overlapsContent) {
-    final isDark = Theme.of(context).brightness == Brightness.dark;
     return Container(
-      color: isDark ? Color(0xFF0F0F1E) : Colors.white,
+      color: context.scaffoldBackgroundColor,
       child: _tabBar,
     );
   }

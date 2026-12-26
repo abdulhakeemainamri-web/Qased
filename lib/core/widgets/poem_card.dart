@@ -1,7 +1,6 @@
 import 'package:flutter/material.dart';
-import 'package:google_fonts/google_fonts.dart';
 import '../models/poem_model.dart';
-import '../theme/app_colors.dart';
+import '../theme/app_semantic_colors.dart';
 import 'app_card.dart';
 
 class PoemCardWidget extends StatelessWidget {
@@ -18,7 +17,8 @@ class PoemCardWidget extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final isDark = Theme.of(context).brightness == Brightness.dark;
+    final theme = Theme.of(context);
+    final semantic = context.semanticColors;
 
     return AppCard(
       onTap: onTap,
@@ -35,12 +35,9 @@ class PoemCardWidget extends StatelessWidget {
                   children: [
                     Text(
                       poem.title,
-                      style: GoogleFonts.amiri(
-                        fontSize: 16,
-                        fontWeight: FontWeight.bold,
-                        color: isDark
-                            ? AppColors.textLight
-                            : AppColors.textPrimary,
+                      style: theme.textTheme.titleLarge?.copyWith(
+                        color: semantic.poetryText,
+                        fontFamily: 'Amiri',
                       ),
                       maxLines: 2,
                       overflow: TextOverflow.ellipsis,
@@ -49,9 +46,9 @@ class PoemCardWidget extends StatelessWidget {
                     const SizedBox(height: 4),
                     Text(
                       poem.poetName,
-                      style: GoogleFonts.cairo(
-                        fontSize: 12,
-                        color: AppColors.primaryGold,
+                      style: theme.textTheme.bodySmall?.copyWith(
+                        color: semantic.brandText,
+                        fontWeight: FontWeight.w700,
                       ),
                       textDirection: TextDirection.rtl,
                     ),
@@ -67,12 +64,9 @@ class PoemCardWidget extends StatelessWidget {
           const SizedBox(height: 12),
           Text(
             poem.content,
-            style: GoogleFonts.cairo(
-              fontSize: 13,
-              color: isDark
-                  ? Colors.grey[300]
-                  : AppColors.textSecondary,
-              height: 1.8,
+            style: theme.textTheme.bodyMedium?.copyWith(
+              color: semantic.poetrySecondaryText,
+              height: 1.85,
             ),
             maxLines: 4,
             overflow: TextOverflow.ellipsis,
@@ -86,19 +80,19 @@ class PoemCardWidget extends StatelessWidget {
                 context,
                 Icons.favorite,
                 poem.likesCount.toString(),
-                isDark,
+                semantic.like,
               ),
               _buildStatChip(
                 context,
                 Icons.chat_bubble,
                 poem.commentsCount.toString(),
-                isDark,
+                semantic.commentAction,
               ),
               _buildStatChip(
                 context,
                 Icons.share,
                 poem.sharesCount.toString(),
-                isDark,
+                semantic.share,
               ),
             ],
           ),
@@ -111,23 +105,20 @@ class PoemCardWidget extends StatelessWidget {
     BuildContext context,
     IconData icon,
     String count,
-    bool isDark,
+    Color iconColor,
   ) {
+    final theme = Theme.of(context);
+    final semantic = context.semanticColors;
+
     return Row(
       children: [
-        Icon(
-          icon,
-          size: 16,
-          color: AppColors.primaryGold,
-        ),
+        Icon(icon, size: 16, color: iconColor),
         const SizedBox(width: 4),
         Text(
           count,
-          style: GoogleFonts.cairo(
-            fontSize: 12,
-            color: isDark
-                ? Colors.grey[400]
-                : AppColors.textSecondary,
+          style: theme.textTheme.bodySmall?.copyWith(
+            color: semantic.textSecondary,
+            fontWeight: FontWeight.w600,
           ),
         ),
       ],

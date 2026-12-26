@@ -1,17 +1,15 @@
 import 'package:flutter/material.dart';
 import 'package:audioplayers/audioplayers.dart';
-import '../../../core/theme/app_colors.dart';
+import '../../../core/theme/app_semantic_colors.dart';
 import 'package:qased/core/services/app_logger.dart';
 
 class AudioPlayerWidget extends StatefulWidget {
   final String audioUrl;
-  final bool isDark;
   final bool lazy;
 
   const AudioPlayerWidget({
     super.key,
     required this.audioUrl,
-    required this.isDark,
     this.lazy = true,
   });
 
@@ -133,9 +131,9 @@ class _AudioPlayerWidgetState extends State<AudioPlayerWidget>
         height: 140,
         decoration: BoxDecoration(
           borderRadius: BorderRadius.circular(16),
-          color: widget.isDark ? Colors.black26 : Colors.grey.shade200,
+          color: context.semanticColors.surfaceSubtle,
           border: Border.all(
-            color: AppColors.primaryGold.withValues(alpha: 0.15),
+            color: context.brandTextColor.withValues(alpha: 0.2),
             width: 1,
           ),
         ),
@@ -145,7 +143,7 @@ class _AudioPlayerWidgetState extends State<AudioPlayerWidget>
             alignment: Alignment.center,
             children: [
               Container(
-                color: widget.isDark ? Colors.black45 : Colors.grey.shade300,
+                color: context.semanticColors.borderSubtle.withValues(alpha: 0.45),
                 child: Center(
                   child: _isLoading
                       ? _buildLoadingState()
@@ -165,11 +163,11 @@ class _AudioPlayerWidgetState extends State<AudioPlayerWidget>
     return Column(
       mainAxisAlignment: MainAxisAlignment.center,
       children: [
-        const SizedBox(
+        SizedBox(
           width: 50,
           height: 50,
           child: CircularProgressIndicator(
-            color: AppColors.primaryGold,
+            color: context.brandTextColor,
             strokeWidth: 2,
           ),
         ),
@@ -177,10 +175,9 @@ class _AudioPlayerWidgetState extends State<AudioPlayerWidget>
         Text(
           'جاري تحميل الملف الصوتي',
           style: TextStyle(
-            fontFamily: 'Cairo',
             fontWeight: FontWeight.w500,
             fontSize: 12,
-            color: Colors.white.withValues(alpha: 0.7),
+            color: context.secondaryText,
           ),
         ),
       ],
@@ -194,7 +191,7 @@ class _AudioPlayerWidgetState extends State<AudioPlayerWidget>
         Icon(
           Icons.error_outline,
           size: 48,
-          color: Colors.red.withValues(alpha: 0.6),
+          color: context.errorColor,
         ),
         const SizedBox(height: 12),
         Text(
@@ -203,7 +200,7 @@ class _AudioPlayerWidgetState extends State<AudioPlayerWidget>
             fontFamily: 'Cairo',
             fontWeight: FontWeight.w500,
             fontSize: 12,
-            color: Colors.red.withValues(alpha: 0.6),
+            color: context.errorColor,
           ),
         ),
       ],
@@ -228,7 +225,7 @@ class _AudioPlayerWidgetState extends State<AudioPlayerWidget>
                   height: 60,
                   decoration: BoxDecoration(
                     shape: BoxShape.circle,
-                    color: AppColors.primaryGold.withValues(alpha: 0.15),
+                    color: context.brandTextColor.withValues(alpha: 0.2),
                   ),
                 ),
               ),
@@ -243,10 +240,10 @@ class _AudioPlayerWidgetState extends State<AudioPlayerWidget>
                     height: 60,
                     decoration: BoxDecoration(
                       shape: BoxShape.circle,
-                      color: AppColors.primaryGold.withValues(alpha: 0.9),
+                      color: context.brandTextColor.withValues(alpha: 0.92),
                       boxShadow: [
                         BoxShadow(
-                          color: AppColors.primaryGold.withValues(alpha: 0.4),
+                          color: context.brandTextColor.withValues(alpha: 0.35),
                           blurRadius: 20,
                           spreadRadius: 5,
                         ),
@@ -254,7 +251,7 @@ class _AudioPlayerWidgetState extends State<AudioPlayerWidget>
                     ),
                     child: Icon(
                       _isPlaying ? Icons.pause_rounded : Icons.play_arrow_rounded,
-                      color: Colors.white,
+                      color: context.brandOnFilledColor,
                       size: 32,
                     ),
                   ),
@@ -267,10 +264,9 @@ class _AudioPlayerWidgetState extends State<AudioPlayerWidget>
             children: [
               Text(
                 _formatDuration(_position),
-                style: const TextStyle(
-                  fontFamily: 'Cairo',
+                style: TextStyle(
                   fontSize: 12,
-                  color: Colors.white70,
+                  color: context.secondaryText,
                 ),
               ),
               Expanded(
@@ -284,16 +280,15 @@ class _AudioPlayerWidgetState extends State<AudioPlayerWidget>
                       Duration(milliseconds: value.toInt()),
                     );
                   },
-                  activeColor: AppColors.primaryGold,
-                  inactiveColor: AppColors.primaryGold.withValues(alpha: 0.2),
+                  activeColor: context.brandTextColor,
+                  inactiveColor: context.brandTextColor.withValues(alpha: 0.2),
                 ),
               ),
               Text(
                 _formatDuration(_duration),
-                style: const TextStyle(
-                  fontFamily: 'Cairo',
+                style: TextStyle(
                   fontSize: 12,
-                  color: Colors.white70,
+                  color: context.secondaryText,
                 ),
               ),
             ],

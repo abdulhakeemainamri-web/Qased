@@ -5,7 +5,7 @@ import 'package:animate_do/animate_do.dart';
 import 'package:share_plus/share_plus.dart';
 import 'package:qased/core/models/poetry_note_model.dart';
 import 'package:qased/core/providers/poetry_archive_provider.dart';
-import 'package:qased/core/theme/app_colors.dart';
+import 'package:qased/core/theme/app_semantic_colors.dart';
 import 'package:qased/core/widgets/offline_indicator.dart';
 import 'widgets/poetry_note_card.dart';
 import 'add_poetry_note_screen.dart';
@@ -40,7 +40,6 @@ class _PoetryArchiveScreenState extends State<PoetryArchiveScreen> {
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      backgroundColor: Theme.of(context).scaffoldBackgroundColor,
       body: Consumer<PoetryArchiveProvider>(
         builder: (context, provider, _) {
           return CustomScrollView(
@@ -63,8 +62,6 @@ class _PoetryArchiveScreenState extends State<PoetryArchiveScreen> {
   Widget _buildAppBar(BuildContext context) {
     return SliverAppBar(
       elevation: 0,
-      backgroundColor: Theme.of(context).scaffoldBackgroundColor,
-      foregroundColor: Theme.of(context).textTheme.bodyLarge?.color,
       pinned: true,
       title: FadeInDown(
         duration: const Duration(milliseconds: 500),
@@ -198,7 +195,7 @@ class _PoetryArchiveScreenState extends State<PoetryArchiveScreen> {
               Icon(
                 Icons.error_outline,
                 size: 64,
-                color: Colors.red[300],
+                color: context.errorColor,
               ),
               const SizedBox(height: 16),
               Text(
@@ -230,7 +227,7 @@ class _PoetryArchiveScreenState extends State<PoetryArchiveScreen> {
                 child: Icon(
                   Icons.note_outlined,
                   size: 64,
-                  color: AppColors.accent.withValues(alpha: 0.3),
+                  color: context.brandTextColor.withValues(alpha: 0.45),
                 ),
               ),
               const SizedBox(height: 16),
@@ -242,7 +239,7 @@ class _PoetryArchiveScreenState extends State<PoetryArchiveScreen> {
               Text(
                 'ابدأ بإنشاء ملاحظتك الأولى',
                 style: Theme.of(context).textTheme.bodyMedium?.copyWith(
-                      color: Colors.grey,
+                      color: context.secondaryText,
                     ),
               ),
               const SizedBox(height: 24),
@@ -319,8 +316,8 @@ class _PoetryArchiveScreenState extends State<PoetryArchiveScreen> {
                   begin: Alignment.topLeft,
                   end: Alignment.bottomRight,
                   colors: [
-                    AppColors.accent.withValues(alpha: 0.1),
-                    AppColors.accent.withValues(alpha: 0.05),
+                    context.brandContainerColor.withValues(alpha: 0.4),
+                    context.brandContainerColor.withValues(alpha: 0.15),
                   ],
                 ),
               ),
@@ -338,15 +335,18 @@ class _PoetryArchiveScreenState extends State<PoetryArchiveScreen> {
                           vertical: 4,
                         ),
                         decoration: BoxDecoration(
-                          color: _getNoteTypeColor(note.type),
+                          color: _getNoteTypeColor(context, note.type).withValues(alpha: 0.14),
+                          border: Border.all(
+                            color: _getNoteTypeColor(context, note.type).withValues(alpha: 0.35),
+                          ),
                           borderRadius: BorderRadius.circular(6),
                         ),
                         child: Text(
                           note.type.arabicName,
-                          style: const TextStyle(
+                          style: TextStyle(
                             fontSize: 10,
                             fontWeight: FontWeight.bold,
-                            color: Colors.white,
+                            color: _getNoteTypeColor(context, note.type),
                           ),
                         ),
                       ),
@@ -367,7 +367,7 @@ class _PoetryArchiveScreenState extends State<PoetryArchiveScreen> {
                       Text(
                         note.category.arabicName,
                         style: Theme.of(context).textTheme.labelSmall?.copyWith(
-                              color: Colors.grey,
+                              color: context.secondaryText,
                             ),
                       ),
                       if (note.tags.isNotEmpty) ...[
@@ -381,7 +381,7 @@ class _PoetryArchiveScreenState extends State<PoetryArchiveScreen> {
                                 vertical: 2,
                               ),
                               decoration: BoxDecoration(
-                                color: Colors.grey.withValues(alpha: 0.2),
+                                color: context.semanticColors.surfaceSubtle,
                                 borderRadius: BorderRadius.circular(4),
                               ),
                               child: Text(
@@ -408,18 +408,18 @@ class _PoetryArchiveScreenState extends State<PoetryArchiveScreen> {
                 child: Container(
                   padding: const EdgeInsets.all(4),
                   decoration: BoxDecoration(
-                    color: Colors.white,
+                    color: context.elevatedSurfaceColor,
                     shape: BoxShape.circle,
                     boxShadow: [
                       BoxShadow(
-                        color: Colors.black.withValues(alpha: 0.1),
+                        color: context.semanticColors.shadowColor,
                         blurRadius: 8,
                       ),
                     ],
                   ),
                   child: Icon(
                     note.isFavorite ? Icons.favorite : Icons.favorite_border,
-                    color: note.isFavorite ? Colors.red : Colors.grey,
+                    color: note.isFavorite ? context.likeColor : context.iconSecondary,
                     size: 18,
                   ),
                 ),
@@ -520,25 +520,27 @@ class _PoetryArchiveScreenState extends State<PoetryArchiveScreen> {
                 const SnackBar(content: Text('تم حذف الملاحظة')),
               );
             },
-            child: const Text('حذف', style: TextStyle(color: Colors.red)),
+            child: Text('حذف', style: TextStyle(color: context.errorColor)),
           ),
         ],
       ),
     );
   }
 
-  Color _getNoteTypeColor(NoteType type) {
+  Color _getNoteTypeColor(BuildContext context, NoteType type) {
+    final semantic = context.semanticColors;
+    final scheme = Theme.of(context).colorScheme;
     switch (type) {
       case NoteType.draft:
-        return Colors.blue;
+        return semantic.info;
       case NoteType.idea:
-        return Colors.purple;
+        return scheme.tertiary;
       case NoteType.quote:
-        return Colors.orange;
+        return semantic.warning;
       case NoteType.analysis:
-        return Colors.green;
+        return semantic.success;
       case NoteType.inspiration:
-        return Colors.pink;
+        return semantic.brandText;
     }
   }
 }
@@ -574,7 +576,7 @@ class _PoetryNoteDetailScreenState extends State<PoetryNoteDetailScreen> {
           IconButton(
             icon: Icon(
               _currentNote.isPublic ? Icons.public : Icons.lock,
-              color: _currentNote.isPublic ? Colors.green : Colors.grey,
+              color: _currentNote.isPublic ? context.successColor : context.iconSecondary,
             ),
             onPressed: () => _togglePublic(context),
             tooltip: _currentNote.isPublic ? 'عام' : 'خاص',
@@ -642,15 +644,15 @@ class _PoetryNoteDetailScreenState extends State<PoetryNoteDetailScreen> {
                 vertical: 6,
               ),
               decoration: BoxDecoration(
-                color: AppColors.accent.withValues(alpha: 0.1),
+                color: context.brandContainerColor.withValues(alpha: 0.4),
                 borderRadius: BorderRadius.circular(8),
               ),
               child: Text(
                 _currentNote.type.arabicName,
-                style: const TextStyle(
+                style: TextStyle(
                   fontSize: 12,
                   fontWeight: FontWeight.bold,
-                  color: AppColors.accent,
+                  color: context.brandTextColor,
                 ),
               ),
             ),
@@ -664,7 +666,7 @@ class _PoetryNoteDetailScreenState extends State<PoetryNoteDetailScreen> {
         Text(
           _formatDate(_currentNote.createdAt),
           style: Theme.of(context).textTheme.bodySmall?.copyWith(
-                color: Colors.grey,
+                color: context.secondaryText,
               ),
         ),
       ],
@@ -706,7 +708,7 @@ class _PoetryNoteDetailScreenState extends State<PoetryNoteDetailScreen> {
         Container(
           padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
           decoration: BoxDecoration(
-            color: AppColors.accent.withValues(alpha: 0.1),
+            color: context.brandContainerColor.withValues(alpha: 0.4),
             borderRadius: BorderRadius.circular(8),
           ),
           child: Text(
@@ -732,7 +734,7 @@ class _PoetryNoteDetailScreenState extends State<PoetryNoteDetailScreen> {
         Container(
           padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
           decoration: BoxDecoration(
-            color: AppColors.accent.withValues(alpha: 0.1),
+            color: context.brandContainerColor.withValues(alpha: 0.4),
             borderRadius: BorderRadius.circular(8),
           ),
           child: Text(
@@ -748,7 +750,7 @@ class _PoetryNoteDetailScreenState extends State<PoetryNoteDetailScreen> {
     return Container(
       padding: const EdgeInsets.all(16),
       decoration: BoxDecoration(
-        color: Colors.grey.withValues(alpha: 0.1),
+        color: context.semanticColors.surfaceSubtle,
         borderRadius: BorderRadius.circular(12),
       ),
       child: Row(
@@ -785,7 +787,7 @@ class _PoetryNoteDetailScreenState extends State<PoetryNoteDetailScreen> {
   ) {
     return Column(
       children: [
-        Icon(icon, color: AppColors.accent),
+        Icon(icon, color: context.brandTextColor),
         const SizedBox(height: 4),
         Text(
           value,

@@ -1,6 +1,6 @@
 import 'package:flutter/material.dart';
 import 'dart:io';
-import '../../../core/theme/app_colors.dart';
+import '../../../core/theme/app_semantic_colors.dart';
 
 class VideoPreviewDialog extends StatefulWidget {
   final File videoFile;
@@ -25,8 +25,6 @@ class VideoPreviewDialog extends StatefulWidget {
 class _VideoPreviewDialogState extends State<VideoPreviewDialog> {
   @override
   Widget build(BuildContext context) {
-    final isDark = Theme.of(context).brightness == Brightness.dark;
-
     return Dialog(
       shape: RoundedRectangleBorder(
         borderRadius: BorderRadius.circular(20),
@@ -34,7 +32,7 @@ class _VideoPreviewDialogState extends State<VideoPreviewDialog> {
       insetPadding: const EdgeInsets.all(16),
       child: Container(
         decoration: BoxDecoration(
-          color: Theme.of(context).scaffoldBackgroundColor,
+          color: context.cardSurfaceColor,
           borderRadius: BorderRadius.circular(20),
         ),
         child: Column(
@@ -43,7 +41,7 @@ class _VideoPreviewDialogState extends State<VideoPreviewDialog> {
             // Header
             Container(
               decoration: BoxDecoration(
-                gradient: AppColors.goldGradient,
+                gradient: context.brandGradient,
                 borderRadius: const BorderRadius.only(
                   topLeft: Radius.circular(20),
                   topRight: Radius.circular(20),
@@ -54,18 +52,17 @@ class _VideoPreviewDialogState extends State<VideoPreviewDialog> {
                 children: [
                   Icon(
                     Icons.videocam_rounded,
-                    color: Colors.white,
+                    color: context.brandOnGradientColor,
                     size: 28,
                   ),
                   const SizedBox(width: 12),
                   Expanded(
                     child: Text(
                       'معاينة الفيديو',
-                      style: const TextStyle(
-                        fontFamily: 'Cairo',
+                      style: TextStyle(
                         fontSize: 20,
                         fontWeight: FontWeight.bold,
-                        color: Colors.white,
+                        color: context.brandOnGradientColor,
                       ),
                     ),
                   ),
@@ -84,10 +81,10 @@ class _VideoPreviewDialogState extends State<VideoPreviewDialog> {
                     width: double.infinity,
                     height: 200,
                     decoration: BoxDecoration(
-                      color: Colors.black87,
+                      color: context.semanticColors.mediaScrim,
                       borderRadius: BorderRadius.circular(16),
                       border: Border.all(
-                        color: AppColors.primaryGold.withValues(alpha: 0.3),
+                        color: context.brandTextColor.withValues(alpha: 0.45),
                         width: 2,
                       ),
                     ),
@@ -98,15 +95,14 @@ class _VideoPreviewDialogState extends State<VideoPreviewDialog> {
                           Icon(
                             Icons.movie_rounded,
                             size: 64,
-                            color: AppColors.primaryGold.withValues(alpha: 0.6),
+                            color: context.mediaForegroundColor,
                           ),
                           const SizedBox(height: 12),
                           Text(
                             'معاينة الفيديو',
                             style: TextStyle(
-                              fontFamily: 'Cairo',
                               fontSize: 14,
-                              color: AppColors.primaryGold.withValues(alpha: 0.6),
+                              color: context.mediaForegroundColor,
                             ),
                           ),
                         ],
@@ -120,9 +116,7 @@ class _VideoPreviewDialogState extends State<VideoPreviewDialog> {
                   Container(
                     padding: const EdgeInsets.all(16),
                     decoration: BoxDecoration(
-                      color: isDark 
-                        ? Colors.white.withValues(alpha: 0.05)
-                        : Colors.grey.shade100,
+                      color: context.semanticColors.surfaceSubtle,
                       borderRadius: BorderRadius.circular(12),
                     ),
                     child: Column(
@@ -131,22 +125,19 @@ class _VideoPreviewDialogState extends State<VideoPreviewDialog> {
                           icon: Icons.description_rounded,
                           label: 'اسم الملف',
                           value: widget.videoName,
-                          isDark: isDark,
                         ),
                         const SizedBox(height: 12),
                         _buildInfoRow(
                           icon: Icons.storage_rounded,
                           label: 'حجم الملف',
                           value: _formatSize(widget.videoSizeBytes),
-                          isDark: isDark,
                         ),
                         const SizedBox(height: 12),
                         _buildInfoRow(
                           icon: Icons.info_rounded,
                           label: 'الحالة',
                           value: 'جاهز للرفع',
-                          valueColor: Colors.green,
-                          isDark: isDark,
+                          valueColor: context.successColor,
                         ),
                       ],
                     ),
@@ -158,10 +149,10 @@ class _VideoPreviewDialogState extends State<VideoPreviewDialog> {
                   Container(
                     padding: const EdgeInsets.all(12),
                     decoration: BoxDecoration(
-                      color: Colors.orange.withValues(alpha: 0.1),
+                      color: context.warningContainerColor,
                       borderRadius: BorderRadius.circular(12),
                       border: Border.all(
-                        color: Colors.orange.withValues(alpha: 0.3),
+                        color: context.warningColor.withValues(alpha: 0.4),
                         width: 1,
                       ),
                     ),
@@ -169,7 +160,7 @@ class _VideoPreviewDialogState extends State<VideoPreviewDialog> {
                       children: [
                         Icon(
                           Icons.warning_rounded,
-                          color: Colors.orange.shade700,
+                          color: context.onWarningContainerColor,
                           size: 20,
                         ),
                         const SizedBox(width: 12),
@@ -177,9 +168,8 @@ class _VideoPreviewDialogState extends State<VideoPreviewDialog> {
                           child: Text(
                             'تأكد من أن الفيديو واضح وعالي الجودة',
                             style: TextStyle(
-                              fontFamily: 'Cairo',
                               fontSize: 12,
-                              color: Colors.orange.shade700,
+                              color: context.onWarningContainerColor,
                             ),
                           ),
                         ),
@@ -199,8 +189,8 @@ class _VideoPreviewDialogState extends State<VideoPreviewDialog> {
                     child: ElevatedButton(
                       onPressed: widget.onCancel,
                       style: ElevatedButton.styleFrom(
-                        backgroundColor: Colors.grey.shade300,
-                        foregroundColor: Colors.grey.shade700,
+                        backgroundColor: context.semanticColors.surfaceSubtle,
+                        foregroundColor: context.secondaryText,
                         padding: const EdgeInsets.symmetric(vertical: 12),
                         shape: RoundedRectangleBorder(
                           borderRadius: BorderRadius.circular(12),
@@ -208,8 +198,7 @@ class _VideoPreviewDialogState extends State<VideoPreviewDialog> {
                       ),
                       child: const Text(
                         'إلغاء',
-                        style: TextStyle(
-                          fontFamily: 'Cairo',
+                        style: const TextStyle(
                           fontSize: 16,
                           fontWeight: FontWeight.bold,
                         ),
@@ -221,8 +210,8 @@ class _VideoPreviewDialogState extends State<VideoPreviewDialog> {
                     child: ElevatedButton(
                       onPressed: widget.onConfirm,
                       style: ElevatedButton.styleFrom(
-                        backgroundColor: AppColors.primaryGold,
-                        foregroundColor: Colors.white,
+                        backgroundColor: context.brandTextColor,
+                        foregroundColor: context.brandOnFilledColor,
                         padding: const EdgeInsets.symmetric(vertical: 12),
                         shape: RoundedRectangleBorder(
                           borderRadius: BorderRadius.circular(12),
@@ -230,8 +219,7 @@ class _VideoPreviewDialogState extends State<VideoPreviewDialog> {
                       ),
                       child: const Text(
                         'تأكيد الرفع',
-                        style: TextStyle(
-                          fontFamily: 'Cairo',
+                        style: const TextStyle(
                           fontSize: 16,
                           fontWeight: FontWeight.bold,
                         ),
@@ -252,14 +240,13 @@ class _VideoPreviewDialogState extends State<VideoPreviewDialog> {
     required String label,
     required String value,
     Color? valueColor,
-    required bool isDark,
   }) {
     return Row(
       children: [
         Icon(
           icon,
           size: 20,
-          color: AppColors.primaryGold,
+          color: context.brandTextColor,
         ),
         const SizedBox(width: 12),
         Expanded(
@@ -269,19 +256,17 @@ class _VideoPreviewDialogState extends State<VideoPreviewDialog> {
               Text(
                 label,
                 style: TextStyle(
-                  fontFamily: 'Cairo',
                   fontSize: 12,
-                  color: isDark ? Colors.white60 : Colors.grey.shade600,
+                  color: context.secondaryText,
                 ),
               ),
               const SizedBox(height: 4),
               Text(
                 value,
                 style: TextStyle(
-                  fontFamily: 'Cairo',
                   fontSize: 14,
                   fontWeight: FontWeight.w600,
-                  color: valueColor ?? (isDark ? Colors.white : Colors.black),
+                  color: valueColor ?? context.primaryText,
                 ),
               ),
             ],

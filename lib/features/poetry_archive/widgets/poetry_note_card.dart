@@ -1,6 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:qased/core/models/poetry_note_model.dart';
-import 'package:qased/core/theme/app_colors.dart';
+import 'package:qased/core/theme/app_semantic_colors.dart';
 
 class PoetryNoteCard extends StatelessWidget {
   final PoetryNote note;
@@ -74,15 +74,20 @@ class PoetryNoteCard extends StatelessWidget {
                       vertical: 4,
                     ),
                     decoration: BoxDecoration(
-                      color: _getNoteTypeColor(note.type),
+                      color: _getNoteTypeColor(context, note.type)
+                          .withValues(alpha: 0.14),
+                      border: Border.all(
+                        color: _getNoteTypeColor(context, note.type)
+                            .withValues(alpha: 0.35),
+                      ),
                       borderRadius: BorderRadius.circular(6),
                     ),
                     child: Text(
                       note.type.arabicName,
-                      style: const TextStyle(
+                      style: TextStyle(
                         fontSize: 11,
                         fontWeight: FontWeight.w600,
-                        color: Colors.white,
+                        color: _getNoteTypeColor(context, note.type),
                       ),
                     ),
                   ),
@@ -90,7 +95,7 @@ class PoetryNoteCard extends StatelessWidget {
                   Text(
                     note.category.arabicName,
                     style: Theme.of(context).textTheme.labelSmall?.copyWith(
-                          color: Colors.grey,
+                          color: context.secondaryText,
                         ),
                   ),
                 ],
@@ -101,7 +106,7 @@ class PoetryNoteCard extends StatelessWidget {
         IconButton(
           icon: Icon(
             note.isFavorite ? Icons.favorite : Icons.favorite_border,
-            color: note.isFavorite ? Colors.red : null,
+            color: note.isFavorite ? context.likeColor : null,
           ),
           onPressed: onToggleFavorite,
           constraints: const BoxConstraints.tightFor(
@@ -121,7 +126,7 @@ class PoetryNoteCard extends StatelessWidget {
       overflow: TextOverflow.ellipsis,
       style: Theme.of(context).textTheme.bodyMedium?.copyWith(
             height: 1.5,
-            color: Colors.grey[700],
+            color: context.secondaryText,
           ),
     );
   }
@@ -144,7 +149,7 @@ class PoetryNoteCard extends StatelessWidget {
                         style: const TextStyle(fontSize: 10),
                       ),
                       padding: const EdgeInsets.symmetric(horizontal: 6),
-                      backgroundColor: AppColors.accent.withValues(alpha: 0.1),
+                      backgroundColor: context.brandContainerColor,
                     );
                   }).toList(),
                 ),
@@ -155,28 +160,28 @@ class PoetryNoteCard extends StatelessWidget {
                   Text(
                     _formatDate(note.updatedAt),
                     style: Theme.of(context).textTheme.labelSmall?.copyWith(
-                          color: Colors.grey,
+                          color: context.secondaryText,
                         ),
                   ),
                   if (note.viewsCount > 0) ...[
                     const SizedBox(width: 8),
-                    Icon(Icons.visibility, size: 12, color: Colors.grey),
+                    Icon(Icons.visibility, size: 12, color: context.secondaryText),
                     const SizedBox(width: 4),
                     Text(
                       note.viewsCount.toString(),
                       style: Theme.of(context).textTheme.labelSmall?.copyWith(
-                            color: Colors.grey,
+                            color: context.secondaryText,
                           ),
                     ),
                   ],
                   if (note.sharesCount > 0) ...[
                     const SizedBox(width: 8),
-                    Icon(Icons.share, size: 12, color: Colors.grey),
+                    Icon(Icons.share, size: 12, color: context.secondaryText),
                     const SizedBox(width: 4),
                     Text(
                       note.sharesCount.toString(),
                       style: Theme.of(context).textTheme.labelSmall?.copyWith(
-                            color: Colors.grey,
+                            color: context.secondaryText,
                           ),
                     ),
                   ],
@@ -225,18 +230,20 @@ class PoetryNoteCard extends StatelessWidget {
     return '${date.day}/${date.month}';
   }
 
-  Color _getNoteTypeColor(NoteType type) {
+  Color _getNoteTypeColor(BuildContext context, NoteType type) {
+    final semantic = context.semanticColors;
+    final scheme = Theme.of(context).colorScheme;
     switch (type) {
       case NoteType.draft:
-        return Colors.blue;
+        return semantic.info;
       case NoteType.idea:
-        return Colors.purple;
+        return scheme.tertiary;
       case NoteType.quote:
-        return Colors.orange;
+        return semantic.warning;
       case NoteType.analysis:
-        return Colors.green;
+        return semantic.success;
       case NoteType.inspiration:
-        return Colors.pink;
+        return semantic.brandText;
     }
   }
 }

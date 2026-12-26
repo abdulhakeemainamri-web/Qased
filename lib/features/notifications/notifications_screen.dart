@@ -2,7 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:animate_do/animate_do.dart';
 import 'package:timeago/timeago.dart' as timeago;
 import 'package:provider/provider.dart';
-import '../../core/theme/app_colors.dart';
+import '../../core/theme/app_semantic_colors.dart';
 import '../../core/services/notification_service.dart';
 import '../../core/providers/auth_provider.dart';
 import 'package:qased/core/services/app_logger.dart';
@@ -97,29 +97,28 @@ class _NotificationsScreenState extends State<NotificationsScreen> {
   }
 
   Color _getNotificationColor(NotificationType type) {
+    final semantic = context.semanticColors;
     switch (type) {
       case NotificationType.like:
-        return Colors.red;
+        return semantic.like;
       case NotificationType.comment:
-        return Colors.blue;
+        return semantic.commentAction;
       case NotificationType.follow:
-        return AppColors.primary;
+        return semantic.brandText;
       case NotificationType.mention:
-        return Colors.purple;
+        return Theme.of(context).colorScheme.tertiary;
       case NotificationType.share:
-        return Colors.green;
+        return semantic.share;
       default:
-        return Colors.grey;
+        return semantic.textSecondary;
     }
   }
 
   @override
   Widget build(BuildContext context) {
-    final isDark = Theme.of(context).brightness == Brightness.dark;
 
     if (_isLoading) {
       return Scaffold(
-        backgroundColor: isDark ? Color(0xFF0F0F1E) : AppColors.background,
         body: const Center(
           child: CircularProgressIndicator.adaptive(),
         ),
@@ -128,17 +127,16 @@ class _NotificationsScreenState extends State<NotificationsScreen> {
 
     if (_errorMessage != null) {
       return Scaffold(
-        backgroundColor: isDark ? Color(0xFF0F0F1E) : AppColors.background,
         body: Center(
           child: Column(
             mainAxisAlignment: MainAxisAlignment.center,
             children: [
-              Icon(Icons.error_outline, size: 80, color: Colors.red[400]),
+              Icon(Icons.error_outline, size: 80, color: context.errorColor),
               const SizedBox(height: 20),
               Text(
                 _errorMessage ?? 'خطأ غير معروف',
                 style: TextStyle(
-                  color: isDark ? Colors.white : Colors.black,
+                  color: context.primaryText,
                 ),
               ),
               const SizedBox(height: 20),
@@ -155,17 +153,16 @@ class _NotificationsScreenState extends State<NotificationsScreen> {
     return Directionality(
       textDirection: TextDirection.rtl,
       child: Scaffold(
-        backgroundColor: isDark ? Color(0xFF0F0F1E) : AppColors.background,
         body: CustomScrollView(
           slivers: [
             SliverAppBar(
               expandedHeight: 120,
               pinned: true,
-              backgroundColor: AppColors.primary,
+              backgroundColor: context.brandTextColor,
               flexibleSpace: FlexibleSpaceBar(
                 background: Container(
                   decoration: BoxDecoration(
-                    gradient: AppColors.goldGradient,
+                    gradient: context.brandGradient,
                   ),
                   child: Center(
                     child: FadeInDown(
@@ -176,16 +173,16 @@ class _NotificationsScreenState extends State<NotificationsScreen> {
                           Row(
                             mainAxisAlignment: MainAxisAlignment.center,
                             children: [
-                              const Icon(
+                              Icon(
                                 Icons.notifications,
                                 size: 32,
-                                color: Colors.white,
+                                color: context.brandOnGradientColor,
                               ),
                               const SizedBox(width: 12),
-                              const Text(
+                              Text(
                                 'الإشعارات',
                                 style: TextStyle(
-                                  color: Colors.white,
+                                  color: context.brandOnGradientColor,
                                   fontSize: 24,
                                   fontWeight: FontWeight.bold,
                                 ),
@@ -198,13 +195,13 @@ class _NotificationsScreenState extends State<NotificationsScreen> {
                                     vertical: 4,
                                   ),
                                   decoration: BoxDecoration(
-                                    color: Colors.red,
+                                    color: Theme.of(context).colorScheme.errorContainer,
                                     borderRadius: BorderRadius.circular(12),
                                   ),
                                   child: Text(
                                     '$unreadCount',
-                                    style: const TextStyle(
-                                      color: Colors.white,
+                                    style: TextStyle(
+                                      color: Theme.of(context).colorScheme.onErrorContainer,
                                       fontSize: 14,
                                       fontWeight: FontWeight.bold,
                                     ),
@@ -232,15 +229,15 @@ class _NotificationsScreenState extends State<NotificationsScreen> {
                       icon: const Icon(Icons.done_all),
                       label: const Text('تحديد الكل كمقروء'),
                       style: ElevatedButton.styleFrom(
-                        backgroundColor: Colors.white,
-                        foregroundColor: AppColors.primary,
+                        backgroundColor: context.cardSurfaceColor,
+                        foregroundColor: context.brandTextColor,
                         padding: const EdgeInsets.symmetric(
                           horizontal: 24,
                           vertical: 12,
                         ),
                         shape: RoundedRectangleBorder(
                           borderRadius: BorderRadius.circular(12),
-                          side: BorderSide(color: AppColors.primary),
+                          side: BorderSide(color: context.brandTextColor),
                         ),
                       ),
                     ),
@@ -274,7 +271,6 @@ class _NotificationsScreenState extends State<NotificationsScreen> {
   Widget _buildNotificationItem(AppNotification notification) {
     return Builder(
       builder: (context) {
-        final isDark = Theme.of(context).brightness == Brightness.dark;
         return InkWell(
           onTap: () => _markAsRead(notification),
           child: Container(
@@ -282,17 +278,17 @@ class _NotificationsScreenState extends State<NotificationsScreen> {
             padding: const EdgeInsets.all(12),
             decoration: BoxDecoration(
               color: notification.isRead
-                  ? (isDark ? Color(0xFF1E1E2E) : Colors.white)
-                  : AppColors.primary.withValues(alpha: isDark ? 0.1 : 0.05),
+                  ? context.cardSurfaceColor
+                  : context.brandContainerColor.withValues(alpha: 0.5),
               borderRadius: BorderRadius.circular(16),
               border: Border.all(
                 color: notification.isRead
-                    ? (isDark ? Colors.grey[700]! : Colors.grey.withValues(alpha: 0.2))
-                    : AppColors.primary.withValues(alpha: 0.3),
+                    ? context.borderSubtleColor
+                    : context.brandTextColor.withValues(alpha: 0.35),
                 width: notification.isRead ? 1 : 2,
               ),
               boxShadow: [
-                if (!notification.isRead) AppColors.cardShadow,
+                if (!notification.isRead) context.cardShadow,
               ],
             ),
             child: Row(
@@ -308,10 +304,10 @@ class _NotificationsScreenState extends State<NotificationsScreen> {
                     else
                       CircleAvatar(
                         radius: 28,
-                        backgroundColor: AppColors.primary.withValues(alpha: 0.2),
+                        backgroundColor: context.brandContainerColor,
                         child: Icon(
                           Icons.person,
-                          color: AppColors.primary,
+                          color: context.onBrandContainerColor,
                         ),
                       ),
                     Positioned(
@@ -320,14 +316,15 @@ class _NotificationsScreenState extends State<NotificationsScreen> {
                       child: Container(
                         padding: const EdgeInsets.all(4),
                         decoration: BoxDecoration(
-                          color: _getNotificationColor(notification.type),
+                          color: _getNotificationColor(notification.type)
+                              .withValues(alpha: 0.16),
                           shape: BoxShape.circle,
-                          border: Border.all(color: Colors.white, width: 2),
+                          border: Border.all(color: context.cardSurfaceColor, width: 2),
                         ),
                         child: Icon(
                           _getNotificationIcon(notification.type),
                           size: 12,
-                          color: Colors.white,
+                          color: _getNotificationColor(notification.type),
                         ),
                       ),
                     ),
@@ -345,7 +342,7 @@ class _NotificationsScreenState extends State<NotificationsScreen> {
                               text: TextSpan(
                                 style: TextStyle(
                                   fontSize: 15,
-                                  color: isDark ? Colors.white : AppColors.textDark,
+                                  color: context.primaryText,
                                   height: 1.5,
                                 ),
                                 children: [
@@ -365,7 +362,7 @@ class _NotificationsScreenState extends State<NotificationsScreen> {
                               width: 10,
                               height: 10,
                               decoration: BoxDecoration(
-                                color: AppColors.primary,
+                                color: context.brandTextColor,
                                 shape: BoxShape.circle,
                               ),
                             ),
@@ -376,7 +373,7 @@ class _NotificationsScreenState extends State<NotificationsScreen> {
                         timeago.format(notification.createdAt, locale: 'ar'),
                         style: TextStyle(
                           fontSize: 13,
-                          color: isDark ? Colors.grey[500] : Colors.grey[600],
+                          color: context.secondaryText,
                         ),
                       ),
                     ],
@@ -393,7 +390,6 @@ class _NotificationsScreenState extends State<NotificationsScreen> {
   Widget _buildEmptyState() {
     return Builder(
       builder: (context) {
-        final isDark = Theme.of(context).brightness == Brightness.dark;
         return Center(
           child: Column(
             mainAxisAlignment: MainAxisAlignment.center,
@@ -402,13 +398,13 @@ class _NotificationsScreenState extends State<NotificationsScreen> {
                 child: Container(
                   padding: const EdgeInsets.all(32),
                   decoration: BoxDecoration(
-                    gradient: isDark ? AppColors.darkPoeticGradient : AppColors.poeticGradient,
+                    gradient: context.poetryGradient,
                     shape: BoxShape.circle,
                   ),
-                  child: const Icon(
+                  child: Icon(
                     Icons.notifications_off,
                     size: 80,
-                    color: Colors.white,
+                    color: context.brandTextColor,
                   ),
                 ),
               ),
@@ -420,7 +416,7 @@ class _NotificationsScreenState extends State<NotificationsScreen> {
                   style: TextStyle(
                     fontSize: 22,
                     fontWeight: FontWeight.bold,
-                    color: isDark ? Colors.white : Colors.black,
+                    color: context.primaryText,
                   ),
                 ),
               ),
@@ -431,7 +427,7 @@ class _NotificationsScreenState extends State<NotificationsScreen> {
                   'سنخبرك عندما يحدث شيء جديد',
                   style: TextStyle(
                     fontSize: 16,
-                    color: isDark ? Colors.grey[400] : Colors.grey[600],
+                    color: context.secondaryText,
                   ),
                 ),
               ),
