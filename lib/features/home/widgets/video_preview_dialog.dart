@@ -198,7 +198,7 @@ class _VideoPreviewDialogState extends State<VideoPreviewDialog> {
                       ),
                       child: const Text(
                         'إلغاء',
-                        style: const TextStyle(
+                        style: TextStyle(
                           fontSize: 16,
                           fontWeight: FontWeight.bold,
                         ),
@@ -219,7 +219,7 @@ class _VideoPreviewDialogState extends State<VideoPreviewDialog> {
                       ),
                       child: const Text(
                         'تأكيد الرفع',
-                        style: const TextStyle(
+                        style: TextStyle(
                           fontSize: 16,
                           fontWeight: FontWeight.bold,
                         ),

@@ -486,7 +486,7 @@ class _SearchScreenState extends State<SearchScreen>
             child: TabBar(
               controller: _tabController,
               labelColor: context.brandTextColor,
-              unselectedLabelColor: context.secondaryText
+              unselectedLabelColor: context.secondaryText,
               indicatorColor: context.brandTextColor,
               indicatorWeight: 3,
               dividerColor: context.borderSubtleColor,
