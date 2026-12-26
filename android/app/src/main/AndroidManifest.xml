@@ -2,6 +2,28 @@
     xmlns:tools="http://schemas.android.com/tools"
     package="com.qased.app">
 
+    <!-- منظومة النشر والوسائط (المهمة 19): بلا هذه الصلاحيات يفشل كلٌّ من
+         الرفع/السحب الشبكي (INTERNET لا يوجد افتراضياً في manifest الرئيسي
+         بل في debug فقط)، والتقاط الصور/الفيديو، وتسجيل الصوت. -->
+    <uses-permission android:name="android.permission.INTERNET" />
+    <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
+    <uses-permission android:name="android.permission.CAMERA" />
+    <uses-permission android:name="android.permission.RECORD_AUDIO" />
+    <!-- منتقي الوسائط الجديد (Android 13+): قراءة صور/فيديو عند الحاجة -->
+    <uses-permission android:name="android.permission.READ_MEDIA_IMAGES" />
+    <uses-permission android:name="android.permission.READ_MEDIA_VIDEO" />
+    <!-- ما دون Android 13 -->
+    <uses-permission
+        android:name="android.permission.READ_EXTERNAL_STORAGE"
+        android:maxSdkVersion="32" />
+
+    <uses-feature
+        android:name="android.hardware.camera"
+        android:required="false" />
+    <uses-feature
+        android:name="android.hardware.microphone"
+        android:required="false" />
+
     <application
         android:label="اتحاد الشعراء"
         android:icon="@mipmap/ic_launcher"

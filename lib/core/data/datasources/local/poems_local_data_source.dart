@@ -125,6 +125,12 @@ class PoemsLocalDataSource extends BaseLocalDataSource {
       final existing = await (db.select(db.poems)
             ..where((p) => p.id.equals(poem.id)))
           .getSingleOrNull();
+      // حارس ملكية: لا يمكن لكاتب آخر إعادة كتابة صف قصيدة قائمة —
+      // الواجهة ليست حد الأمان؛ هذا الحارس + RLS الخادم معًا يغلقانه.
+      if (existing != null && existing.poetId != poem.poetId) {
+        throw StateError(
+            'لا يمكن تعديل قصيدة مملوكة لشاعر آخر (${existing.poetId})');
+      }
       final now = DateTime.now().millisecondsSinceEpoch;
       final version = (existing?.version ?? 0) + 1;
 
@@ -157,6 +163,9 @@ class PoemsLocalDataSource extends BaseLocalDataSource {
             ..where((p) => p.id.equals(poemId)))
           .getSingleOrNull();
       if (existing == null) return;
+      if (userId != null && existing.poetId != userId) {
+        throw StateError('لا يمكن حذف قصيدة مملوكة لشاعر آخر');
+      }
 
       await (db.update(db.poems)..where((p) => p.id.equals(poemId))).write(
         PoemsCompanion(

@@ -257,11 +257,13 @@ class ServiceLocator {
   /// إلا عند الاستدعاء، وحساب local_only لا يُرفع أبدًا: بلا جلسة سحابية
   /// يرمي استثناءً واضحًا ويبقى الملف بحالة pending محليًا)
   static Future<String> _supabaseUploader(
-      String localPath, String mediaType) async {
+      String localPath, String mediaType, String poemId) async {
     final file = File(localPath);
+    final typeFolder = mediaType.isEmpty ? 'media' : 'media/$mediaType';
     return StorageUploadService().upload(
       file: file,
-      folder: mediaType.isEmpty ? 'media' : 'media/$mediaType',
+      folder: poemId.isEmpty ? typeFolder : '$typeFolder/$poemId',
+      stableName: file.path.split('/').last,
     );
   }
 }

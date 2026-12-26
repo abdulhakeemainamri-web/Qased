@@ -59,18 +59,25 @@ class VideoCompressionService {
       final originalSize = await videoFile.length();
       _logger.debug('📊 Original size: ${_formatBytes(originalSize)}');
 
-      VideoCompress.compressProgress$.subscribe((progress) {
+      // الاشتراك يُلغى في finally — النسخة السابقة كانت تسرّبه فيبقى
+      // يستدعي onProgress حتى بعد انتهاء العملية/الشاشة.
+      final progressSub = VideoCompress.compressProgress$.subscribe((progress) {
         _logger.debug('⏳ Compression progress: $progress%');
         onProgress?.call(progress / 100);
       });
 
-      final MediaInfo? mediaInfo = await VideoCompress.compressVideo(
-        videoFile.path,
-        quality: _getCompressionQuality(quality),
-        deleteOrigin: false,
-        includeAudio: true,
-        frameRate: 30,
-      );
+      final MediaInfo? mediaInfo;
+      try {
+        mediaInfo = await VideoCompress.compressVideo(
+          videoFile.path,
+          quality: _getCompressionQuality(quality),
+          deleteOrigin: false,
+          includeAudio: true,
+          frameRate: 30,
+        );
+      } finally {
+        progressSub.unsubscribe();
+      }
 
       if (mediaInfo == null) {
         _logger.error('❌ Compression failed: mediaInfo is null');
@@ -105,6 +112,26 @@ class VideoCompressionService {
         return VideoQuality.MediumQuality;
       case CompressionQuality.high:
         return VideoQuality.HighestQuality;
+    }
+  }
+
+  /// صورة مصغرة لإطار من الفيديو (لعرضها قبل التشغيل في البطاقة).
+  ///
+  /// فشل الاستخراج لا يُسقط النشر: يُعاد null ويعرض المشغّل بديله الحالي.
+  /// ملاحظة تحقق: `getThumbnailUri` من video_compress 3.1.x — تُتحقق عند
+  /// أول بناء فعلي (لا SDK هنا) وحذفها سطر واحد إن اختلفت.
+  Future<File?> generateThumbnail(File videoFile) async {
+    try {
+      final uri = await VideoCompress.getThumbnailUri(
+        videoFile.path,
+        quality: 50,
+      );
+      if (uri == null || uri.isEmpty) return null;
+      final thumb = File(uri);
+      return await thumb.exists() ? thumb : null;
+    } catch (e) {
+      _logger.warning('⚠️ Thumbnail generation failed: $e');
+      return null;
     }
   }
 

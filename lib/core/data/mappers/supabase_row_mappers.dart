@@ -73,6 +73,7 @@ Map<String, dynamic> poemToRow(PoemModel p) {
     'audio_url': p.audioUrl,
     'background_music': p.backgroundMusic,
     'video_url': p.videoUrl,
+    'images': _encodeList(p.images), // يحتاج ترحيل 0005
     'tags': _encodeList(p.tags),
     'likes_count': p.likesCount,
     'comments_count': p.commentsCount,
@@ -93,6 +94,7 @@ Map<String, dynamic> poemUpdateFields(PoemModel p) => <String, dynamic>{
       'tags': _encodeList(p.tags),
       'audio_url': p.audioUrl,
       'video_url': p.videoUrl,
+      'images': _encodeList(p.images), // يحتاج ترحيل 0005
       'background_music': p.backgroundMusic,
       'updated_at': DateTime.now().millisecondsSinceEpoch,
       'sync_status': 'synced',
@@ -111,6 +113,7 @@ PoemModel poemFromRow(Map<String, dynamic> row) {
     audioUrl: _toStrOrNull(row['audio_url']),
     backgroundMusic: _toStrOrNull(row['background_music']),
     videoUrl: _toStrOrNull(row['video_url']),
+    images: _decodeList(row['images']),
     tags: _decodeList(row['tags']),
     createdAt: _dt(createdMs),
     updatedAt: _dtOrNull(row['updated_at']),

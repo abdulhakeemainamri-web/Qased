@@ -4,11 +4,14 @@ import 'package:animate_do/animate_do.dart';
 import 'package:timeago/timeago.dart' as timeago;
 import 'package:provider/provider.dart';
 import '../../core/theme/app_semantic_colors.dart';
+import '../../core/models/poem_model.dart';
 import '../../core/models/poem_source.dart';
 import '../../core/models/comment_model.dart';
 import '../../core/providers/auth_provider.dart';
 import '../../core/providers/interactions_provider.dart';
 import '../../core/widgets/offline_indicator.dart';
+import '../../core/services/poem_management_service.dart';
+import '../../core/services/share_service.dart';
 import '../../core/widgets/audio_player_widget.dart';
 import '../../core/widgets/video_player_widget.dart';
 import 'package:qased/core/services/app_logger.dart';
@@ -31,6 +34,11 @@ class _PoemDetailsScreenState extends State<PoemDetailsScreen> {
   bool _isLoadingComments = true;
 
   late List<CommentModel> comments;
+
+  /// نسخة النموذج الكاملة لإدارة المالك (تعديل/حذف/مشاركة الوسائط)
+  late final PoemModel _poemModel = widget.poem.toPoemModel();
+  bool get _isOwnerPost =>
+      PoemManagementService.isOwner(context, _poemModel);
 
   String get poemId => widget.poem.id;
   String get poemTitle => widget.poem.title;
@@ -192,44 +200,28 @@ class _PoemDetailsScreenState extends State<PoemDetailsScreen> {
   Future<void> _sharePoem() async {
     final interactionsProvider = context.read<InteractionsProvider>();
     final authProvider = context.read<AuthProvider>();
-    
-    try {
-      final shareText = _buildShareText();
-      
-      Clipboard.setData(ClipboardData(text: shareText));
-      
-      await interactionsProvider.sharePoem(poemId, authProvider.currentUser?.id ?? 'anonymous');
-      
-      if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(
-            content: Text('✅ تم نسخ رابط المشاركة إلى الحافظة'),
-            duration: Duration(seconds: 2),
-          ),
-        );
-      }
-    } catch (e) {
-      AppLogger.info('❌ Share error: $e');
-      if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text('خطأ في المشاركة: $e')),
-        );
-      }
+
+    // مشاركة نظام حقيقية (نص + وسائط عند توفرها) — لا ادعاء «رابط»
+    // وهمي كما كان. العدّاد يزيد عند النجاح الفعلي فقط.
+    final outcome = await ShareService().sharePoemWithMedia(_poemModel);
+    if (!mounted) return;
+
+    if (outcome == ShareOutcome.sharedWithFiles ||
+        outcome == ShareOutcome.sharedTextOnly) {
+      await interactionsProvider.sharePoem(
+          poemId, authProvider.currentUser?.id ?? 'anonymous');
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text('تمت مشاركة القصيدة'),
+          duration: Duration(seconds: 2),
+        ),
+      );
+    } else if (outcome == ShareOutcome.failed) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('تعذّرت المشاركة — حاول مجدداً')),
+      );
     }
-  }
-
-  String _buildShareText() {
-    final text = '''
-📖 $poemTitle
-✍️ للشاعر: $authorName
-
-🎬 ${hasVideo ? 'يتضمن فيديو' : ''}
-
-"${poemContent.substring(0, (poemContent.length > 100 ? 100 : poemContent.length))}..."
-
-#الشعر #قاسد #Qased
-''';
-    return text.trim();
   }
 
   Future<void> _addComment() async {
@@ -285,6 +277,71 @@ class _PoemDetailsScreenState extends State<PoemDetailsScreen> {
               expandedHeight: 200,
               pinned: true,
               backgroundColor: context.brandTextColor,
+              actions: [
+                if (_isOwnerPost)
+                  PopupMenuButton<String>(
+                    icon: Icon(
+                      Icons.more_vert,
+                      color: context.brandOnGradientColor,
+                    ),
+                    tooltip: 'إدارة القصيدة',
+                    onSelected: (value) async {
+                      if (value == 'edit') {
+                        final updated =
+                            await PoemManagementService.openEdit(
+                                context, _poemModel);
+                        if (updated != null && mounted) {
+                          Navigator.pushReplacement(
+                            context,
+                            MaterialPageRoute(
+                              builder: (_) => PoemDetailsScreen(
+                                poem: PoemModelSource(updated),
+                              ),
+                            ),
+                          );
+                        }
+                      } else if (value == 'delete') {
+                        final deleted =
+                            await PoemManagementService.confirmAndDelete(
+                                context, _poemModel);
+                        if (deleted && mounted) {
+                          Navigator.pop(context);
+                        }
+                      }
+                    },
+                    itemBuilder: (context) => [
+                      const PopupMenuItem(
+                        value: 'edit',
+                        child: Row(
+                          children: [
+                            Icon(Icons.edit_outlined, size: 20),
+                            SizedBox(width: 10),
+                            Text('تعديل القصيدة'),
+                          ],
+                        ),
+                      ),
+                      PopupMenuItem(
+                        value: 'delete',
+                        child: Row(
+                          children: [
+                            Icon(
+                              Icons.delete_outline,
+                              size: 20,
+                              color: Theme.of(context).colorScheme.error,
+                            ),
+                            const SizedBox(width: 10),
+                            Text(
+                              'حذف القصيدة',
+                              style: TextStyle(
+                                color: Theme.of(context).colorScheme.error,
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                    ],
+                  ),
+              ],
               flexibleSpace: FlexibleSpaceBar(
                 background: Container(
                   decoration: BoxDecoration(

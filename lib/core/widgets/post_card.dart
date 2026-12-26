@@ -8,6 +8,8 @@ import '../models/poem_source.dart';
 import '../providers/auth_provider.dart';
 import '../providers/interactions_provider.dart';
 import '../theme/app_semantic_colors.dart';
+import '../services/poem_management_service.dart';
+import '../services/share_service.dart';
 import '../utils/image_helper.dart';
 import '../../features/poem_details/poem_details_screen.dart';
 import 'app_card.dart';
@@ -292,9 +294,17 @@ class _PostCardState extends State<PostCard> {
           case 'copy':
             _copyPoemText();
           case 'edit':
-            widget.onEdit?.call();
+            if (widget.onEdit != null) {
+              widget.onEdit!();
+            } else {
+              PoemManagementService.openEdit(context, poem);
+            }
           case 'delete':
-            widget.onDelete?.call();
+            if (widget.onDelete != null) {
+              widget.onDelete!();
+            } else {
+              PoemManagementService.confirmAndDelete(context, poem);
+            }
           case 'report':
             widget.onReport?.call();
         }
@@ -306,9 +316,10 @@ class _PostCardState extends State<PostCard> {
           isSaved ? 'إزالة من المفضلة' : 'حفظ في المفضلة',
         ),
         item('copy', Icons.content_copy_outlined, 'نسخ القصيدة'),
-        if (isOwnPost && widget.onEdit != null)
-          item('edit', Icons.edit_outlined, 'تعديل المنشور'),
-        if (isOwnPost && widget.onDelete != null)
+        // التعديل/الحذف للمالك فقط — الافتراضي تنفيذ حقيقي عبر
+        // PoemManagementService ما لم يمرّر المستدعي معالجاته الخاصة.
+        if (isOwnPost) item('edit', Icons.edit_outlined, 'تعديل المنشور'),
+        if (isOwnPost)
           item('delete', Icons.delete_outline, 'حذف المنشور',
               color: context.errorColor),
         if (widget.onReport != null)
@@ -607,6 +618,67 @@ class _PostCardState extends State<PostCard> {
                 ),
               ),
               const SizedBox(height: 16),
+              if (poem.hasImages || poem.hasVideo || poem.hasAudio)
+                ListTile(
+                  leading: Container(
+                    padding: const EdgeInsets.all(8),
+                    decoration: BoxDecoration(
+                      color: semantic.infoContainer,
+                      shape: BoxShape.circle,
+                    ),
+                    child: Icon(Icons.perm_media_outlined,
+                        color: semantic.onInfoContainer),
+                  ),
+                  title: const Text(
+                    'مشاركة مع الوسائط',
+                    style: TextStyle(
+                        fontFamily: 'Cairo', fontWeight: FontWeight.w600),
+                  ),
+                  subtitle: const Text(
+                    'إرسال الصور والفيديو والصوت مع النص',
+                    style: TextStyle(fontFamily: 'Cairo', fontSize: 12),
+                  ),
+                  onTap: () async {
+                    Navigator.pop(sheetContext);
+                    final outcome =
+                        await ShareService().sharePoemWithMedia(poem);
+                    if (!mounted) return;
+                    if (outcome == ShareOutcome.sharedWithFiles ||
+                        outcome == ShareOutcome.sharedTextOnly) {
+                      await interactions.sharePoem(poem.id, uid);
+                    } else if (outcome == ShareOutcome.failed) {
+                      _showSnack('تعذّرت المشاركة — حاول مجدداً');
+                    }
+                  },
+                ),
+              ListTile(
+                leading: Container(
+                  padding: const EdgeInsets.all(8),
+                  decoration: BoxDecoration(
+                    color: semantic.infoContainer,
+                    shape: BoxShape.circle,
+                  ),
+                  child: Icon(Icons.share_outlined,
+                      color: semantic.onInfoContainer),
+                ),
+                title: const Text(
+                  'مشاركة النص',
+                  style: TextStyle(
+                      fontFamily: 'Cairo', fontWeight: FontWeight.w600),
+                ),
+                subtitle: const Text(
+                  'إرسال نص القصيدة وروابط وسائطها',
+                  style: TextStyle(fontFamily: 'Cairo', fontSize: 12),
+                ),
+                onTap: () async {
+                  Navigator.pop(sheetContext);
+                  final shared = await ShareService().sharePoemText(poem);
+                  if (!mounted) return;
+                  if (shared) {
+                    await interactions.sharePoem(poem.id, uid);
+                  }
+                },
+              ),
               ListTile(
                 leading: Container(
                   padding: const EdgeInsets.all(8),

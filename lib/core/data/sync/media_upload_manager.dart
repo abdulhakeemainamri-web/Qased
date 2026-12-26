@@ -10,9 +10,11 @@ import 'package:qased/core/data/mappers/entity_mappers.dart';
 import 'package:qased/core/services/connectivity_service.dart';
 import 'package:qased/core/services/app_logger.dart';
 
-/// يرفع ملفًا محليًا ويعيد الرابط السحابي
+/// يرفع ملفًا محليًا ويعيد الرابط السحابي — [poemId] لاشتقاق مسار ثابت
+/// خاص بالقصيدة (`media/{type}/{poemId}/...`) فيجعل إعادة المحاولة
+/// استبدالاً للكائن نفسه لا نسخة مكررة.
 typedef MediaUploader = Future<String> Function(
-    String localPath, String mediaType);
+    String localPath, String mediaType, String poemId);
 
 /// مدير رفع الوسائط (Phase 5):
 ///
@@ -67,7 +69,8 @@ class MediaUploadManager {
     _connectivitySub = null;
   }
 
-  /// تسجيل رفع مؤجل — صف واحد فقط لكل (قصيدة، نوع) بانتظار الرفع
+  /// تسجيل رفع مؤجل — صف واحد لكل (قصيدة، نوع، مسار محلي) بانتظار الرفع.
+  /// (المسار في مفتاح الإلغاء حتى لا تبتلع صورٌ متعددةٌ لنفس القصيدة بعضها.)
   Future<void> enqueue({
     required String poemId,
     required String localPath,
@@ -77,11 +80,12 @@ class MediaUploadManager {
   }) async {
     final now = DateTime.now().millisecondsSinceEpoch;
     await db.transaction(() async {
-      // استبدال أي رفع سابق غير مكتمل لنفس (القصيدة، النوع)
+      // استبدال أي رفع سابق غير مكتمل لنفس (القصيدة، النوع، الملف)
       await (db.delete(db.poemMedia)
             ..where((m) =>
                 m.poemId.equals(poemId) &
                 m.mediaType.equals(mediaType) &
+                m.localPath.equals(localPath) &
                 m.uploadStatus.isIn(['pending', 'uploading', 'failed'])))
           .go();
       await db.into(db.poemMedia).insert(PoemMediaCompanion.insert(
@@ -104,6 +108,18 @@ class MediaUploadManager {
     _draining = true;
     var processed = 0;
     try {
+      // استرداد: صفوف عالقة بحالة uploading من إغلاق سابق للتطبيق تعود
+      // إلى pending (أو failed عند استنفاد المحاولات) بدل تعليقها للأبد.
+      final staleBefore =
+          DateTime.now().millisecondsSinceEpoch - const Duration(minutes: 5).inMilliseconds;
+      final stale = await (db.select(db.poemMedia)
+            ..where((m) =>
+                m.uploadStatus.equals('uploading') &
+                m.updatedAt.isSmallerThanValue(staleBefore)))
+          .get();
+      for (final row in stale) {
+        await _markFailed(row.id, 'استرداد رفع معلّق (انقطاع/إغلاق سابق)');
+      }
       final rows = await (db.select(db.poemMedia)
             ..where((m) =>
                 m.uploadStatus.isIn(['pending', 'failed']) &
@@ -136,7 +152,7 @@ class MediaUploadManager {
             continue;
           }
 
-          final url = await uploader(localPath, row.mediaType);
+          final url = await uploader(localPath, row.mediaType, row.poemId);
           final doneAt = DateTime.now().millisecondsSinceEpoch;
           await (db.update(db.poemMedia)..where((m) => m.id.equals(row.id)))
               .write(PoemMediaCompanion(
@@ -181,6 +197,9 @@ class MediaUploadManager {
     final column = switch (mediaType) {
       'video' => 'video_url',
       'audio' || 'music' => 'audio_url',
+      // الصور: لا عمود محلي بعد (Drift يحتاج توليد كود عند إضافة العمود —
+      // موثق في تقرير النشر). الرابط محفوظ في poem_media.remoteUrl ويصل
+      // الخادم عبر ترحيل 0005 عند تطبيقه؛ لا يُدَّعى إرفاق محلي هنا.
       _ => null,
     };
     if (column == null) return;
@@ -212,6 +231,20 @@ class MediaUploadManager {
           ),
         );
     AppLogger.info('✅ Media attached to poem $poemId ($mediaType)');
+  }
+
+  /// إلغاء كل رفع معلّق لقصيدة (عند حذفها) — يمنع رفع ملفات قصيدة محذوفة.
+  /// يعيد عدد الصفوف الملغاة.
+  Future<int> cancelForPoem(String poemId) async {
+    final deleted = await (db.delete(db.poemMedia)
+          ..where((m) =>
+              m.poemId.equals(poemId) &
+              m.uploadStatus.isIn(['pending', 'uploading', 'failed'])))
+        .go();
+    if (deleted > 0) {
+      AppLogger.info('⏹️ Cancelled $deleted pending media upload(s) for $poemId');
+    }
+    return deleted;
   }
 
   /// إعادة محاولات الملفات الميتة (استنفاد المحاولات) — نداء يدوي
