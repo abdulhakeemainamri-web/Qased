@@ -13,14 +13,14 @@ class AppColors {
   // Brand palette.
   static const Color primaryGold = Color(0xFFC79A2E);
   static const Color primary = Color(0xFF8C6414);
-  static const Color primaryLight = Color(0xFFE7C46A);
-  static const Color primaryDark = Color(0xFF55400F);
-  static const Color secondaryGold = Color(0xFFD9B45B);
+  static const Color primaryLight = Color(0xFFECC96E);
+  static const Color primaryDark = Color(0xFF6E5513);
+  static const Color secondaryGold = Color(0xFFDEBE63);
 
   // Warm neutral palette.
-  static const Color neutralDark = Color(0xFF171310);
-  static const Color neutralDarkVariant = Color(0xFF241D16);
-  static const Color neutralBrown = Color(0xFF3E2A1E);
+  static const Color neutralDark = Color(0xFF25201A);
+  static const Color neutralDarkVariant = Color(0xFF2E2820);
+  static const Color neutralBrown = Color(0xFF40382C);
   static const Color neutralBrownLight = Color(0xFF6B4A32);
 
   // Secondary warm surfaces.
@@ -30,19 +30,19 @@ class AppColors {
   static const Color accent = Color(0xFF7A5410);
 
   // Light surfaces (legacy aliases only).
-  static const Color backgroundLight = Color(0xFFF7F2E7);
-  static const Color background = Color(0xFFF7F2E7);
-  static const Color backgroundDark = Color(0xFF171310);
+  static const Color backgroundLight = Color(0xFFF4EDDE);
+  static const Color background = Color(0xFFF4EDDE);
+  static const Color backgroundDark = Color(0xFF25201A);
   static const Color cardBackground = Color(0xFFFFFEFA);
-  static const Color cardBackgroundDark = Color(0xFF292119);
+  static const Color cardBackgroundDark = Color(0xFF332C23);
   static const Color surfaceLight = Color(0xFFFFFCF5);
-  static const Color surfaceDark = Color(0xFF241D16);
+  static const Color surfaceDark = Color(0xFF2E2820);
 
   // Light-mode text colors (legacy aliases only).
   static const Color textPrimary = Color(0xFF211A12);
-  static const Color textSecondary = Color(0xFF5C5142);
-  static const Color textTertiary = Color(0xFF756A59);
-  static const Color textLight = Color(0xFFF4EBD8);
+  static const Color textSecondary = Color(0xFF52432F);
+  static const Color textTertiary = Color(0xFF6E6250);
+  static const Color textLight = Color(0xFFF7F0E1);
   static const Color textGold = Color(0xFF7A5410);
   static const Color textDark = Color(0xFF211A12);
 
@@ -56,14 +56,14 @@ class AppColors {
   static const Color info = Color(0xFF175CD3);
 
   // Borders and icons (light-mode legacy aliases).
-  static const Color dividerColor = Color(0xFFD8CBB2);
-  static const Color dividerColorDark = Color(0xFF4A4033);
+  static const Color dividerColor = Color(0xFFCDB691);
+  static const Color dividerColorDark = Color(0xFF6E5F47);
   static const Color iconColor = Color(0xFF3B3124);
-  static const Color iconColorLight = Color(0xFFEDE2CC);
+  static const Color iconColorLight = Color(0xFFF1E8D2);
 
   // Gradients. Prefer semantic gradients from BuildContext in widgets.
   static const LinearGradient goldGradient = LinearGradient(
-    colors: [Color(0xFFD9B45B), Color(0xFFA87C1F)],
+    colors: [Color(0xFFDEBE63), Color(0xFFB8862A)],
     begin: Alignment.topLeft,
     end: Alignment.bottomRight,
   );
@@ -80,9 +80,9 @@ class AppColors {
 
   static const LinearGradient darkGradient = LinearGradient(
     colors: [
-      Color(0xFF1D1712),
-      Color(0xFF120E0B),
-      Color(0xFF171310),
+      Color(0xFF2E2820),
+      Color(0xFF262019),
+      Color(0xFF25201A),
     ],
     begin: Alignment.topCenter,
     end: Alignment.bottomCenter,
@@ -90,9 +90,9 @@ class AppColors {
 
   static const LinearGradient darkPoeticGradient = LinearGradient(
     colors: [
-      Color(0xFF241D16),
-      Color(0xFF171310),
-      Color(0xFF3E2A1E),
+      Color(0xFF2E2820),
+      Color(0xFF25201A),
+      Color(0xFF40382C),
     ],
     begin: Alignment.topLeft,
     end: Alignment.bottomRight,
@@ -101,8 +101,8 @@ class AppColors {
   static const LinearGradient darkCardGradient = LinearGradient(
     colors: [
       Color(0xFF2E2720),
-      Color(0xFF241D16),
-      Color(0xFF292119),
+      Color(0xFF2E2820),
+      Color(0xFF332C23),
     ],
     begin: Alignment.topLeft,
     end: Alignment.bottomRight,
