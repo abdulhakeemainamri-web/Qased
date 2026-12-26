@@ -293,8 +293,6 @@ class AppTheme {
       floatingActionButtonTheme: FloatingActionButtonThemeData(
         backgroundColor: colorScheme.primary,
         foregroundColor: colorScheme.onPrimary,
-        disabledBackgroundColor: colorScheme.surfaceContainerHighest,
-        disabledForegroundColor: semantic.textDisabled,
         elevation: 2,
         focusElevation: 2,
         hoverElevation: 3,
@@ -418,7 +416,6 @@ class AppTheme {
               side: BorderSide(color: semantic.borderSubtle),
             ),
           ),
-          textStyle: WidgetStatePropertyAll(textTheme.bodyMedium),
         ),
       ),
       chipTheme: ChipThemeData(
@@ -505,7 +502,7 @@ class AppTheme {
                   ? colorScheme.primary
                   : Colors.transparent,
         ),
-        checkColor: colorScheme.onPrimary,
+        checkColor: WidgetStatePropertyAll(colorScheme.onPrimary),
         overlayColor: stateColor(
           (states) => semantic.brandText.withValues(alpha: 0.08),
         ),
@@ -598,7 +595,7 @@ class AppTheme {
         trackColor: const WidgetStatePropertyAll(Colors.transparent),
         thickness: const WidgetStatePropertyAll(6),
         radius: const Radius.circular(3),
-        crossAxisMargin: const WidgetStatePropertyAll(4),
+        crossAxisMargin: 4,
       ),
       tooltipTheme: TooltipThemeData(
         decoration: BoxDecoration(
