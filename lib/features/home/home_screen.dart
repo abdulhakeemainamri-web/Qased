@@ -19,7 +19,7 @@ import '../create_poem/create_poem_screen.dart';
 import '../poem_details/poem_details_screen.dart';
 import '../settings/settings_screen.dart';
 import '../poetry_archive/poetry_archive_screen.dart';
-import 'widgets/enhanced_poem_card.dart';
+import '../../core/widgets/post_card.dart';
 import 'widgets/home_filters.dart';
 
 /// الصفحة الرئيسية المحسنة بتأثيرات وواجهة عصرية
@@ -300,32 +300,15 @@ class _EnhancedHomeScreenState extends State<EnhancedHomeScreen>
                     delegate: SliverChildBuilderDelegate(
                       (context, index) {
                         final poem = poems[index];
-                        return GestureDetector(
-                          onTap: () => _handleEnhancedPoemTap(poem),
-                          child: ScaleTransition(
-                            scale: Tween<double>(
-                              begin: 0.9,
-                              end: 1.0,
-                            ).animate(
-                              CurvedAnimation(
-                                parent: _animationController,
-                                curve: Interval(
-                                  0.1 * index,
-                                  1.0,
-                                  curve: Curves.easeOutBack,
-                                ),
-                              ),
-                            ),
-                            child: FadeInUp(
-                              duration: const Duration(milliseconds: 600),
-                              delay: Duration(milliseconds: 100 * index),
-                              child: Container(
-                                margin: const EdgeInsets.only(bottom: 16),
-                                child: EnhancedPoemCard(
-                                  poem: poem,
-                                  index: index,
-                                ),
-                              ),
+                        return FadeInUp(
+                          duration: const Duration(milliseconds: 400),
+                          delay: Duration(milliseconds: (index * 60).clamp(0, 300)),
+                          child: Container(
+                            margin: const EdgeInsets.only(bottom: 16),
+                            child: PostCard(
+                              key: ValueKey(poem.id),
+                              poem: poem,
+                              onTap: () => _handleEnhancedPoemTap(poem),
                             ),
                           ),
                         );
@@ -409,32 +392,15 @@ class _EnhancedHomeScreenState extends State<EnhancedHomeScreen>
             sliver: SliverList(
               delegate: SliverChildBuilderDelegate(
                 (context, index) {
-                  return GestureDetector(
-                    onTap: () => _handleEnhancedPoemTap(_poems[index]),
-                    child: ScaleTransition(
-                      scale: Tween<double>(
-                        begin: 0.9,
-                        end: 1.0,
-                      ).animate(
-                        CurvedAnimation(
-                          parent: _animationController,
-                          curve: Interval(
-                            0.1 * index,
-                            1.0,
-                            curve: Curves.easeOutBack,
-                          ),
-                        ),
-                      ),
-                      child: FadeInUp(
-                        duration: const Duration(milliseconds: 600),
-                        delay: Duration(milliseconds: 100 * index),
-                        child: Container(
-                          margin: const EdgeInsets.only(bottom: 16),
-                          child: EnhancedPoemCard(
-                            poem: _poems[index],
-                            index: index,
-                          ),
-                        ),
+                  return FadeInUp(
+                    duration: const Duration(milliseconds: 400),
+                    delay: Duration(milliseconds: (index * 60).clamp(0, 300)),
+                    child: Container(
+                      margin: const EdgeInsets.only(bottom: 16),
+                      child: PostCard(
+                        key: ValueKey(_poems[index].id),
+                        poem: _poems[index],
+                        onTap: () => _handleEnhancedPoemTap(_poems[index]),
                       ),
                     ),
                   );

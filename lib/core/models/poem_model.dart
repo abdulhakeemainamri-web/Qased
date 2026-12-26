@@ -11,6 +11,7 @@ class PoemModel {
   final String? audioUrl; // رابط التسجيل الصوتي
   final String? backgroundMusic; // رابط الموسيقى الخلفية
   final String? videoUrl; // رابط الفيديو
+  final List<String> images; // صور المنشور (روابط) — فارغة يعني منشور بلا صور
   final List<String> tags; // الوسوم
   final DateTime createdAt;
   final DateTime? updatedAt;
@@ -29,6 +30,7 @@ class PoemModel {
   bool get hasAudio => audioUrl != null;
   bool get hasMusic => backgroundMusic != null;
   bool get hasVideo => videoUrl != null && videoUrl!.isNotEmpty;
+  bool get hasImages => images.isNotEmpty;
   bool get isLikedByCurrentUser => isLiked;
   bool get isSavedByCurrentUser => isSaved;
 
@@ -59,6 +61,7 @@ class PoemModel {
     this.audioUrl,
     this.backgroundMusic,
     this.videoUrl,
+    this.images = const [],
     this.tags = const [],
     required this.createdAt,
     this.updatedAt,
@@ -109,6 +112,7 @@ class PoemModel {
       audioUrl: hasAudio == true ? 'dummy_audio_url' : null,
       backgroundMusic: hasMusic == true ? 'dummy_music_url' : null,
       videoUrl: null,
+      images: const [],
       tags: tags,
       createdAt: createdAt,
       likesCount: likesCount,
@@ -175,6 +179,17 @@ class PoemModel {
         );
       }
       
+      final List<String> images = [];
+      if (json['images'] is List) {
+        images.addAll((json['images'] as List)
+            .whereType<String>()
+            .where((u) => u.trim().isNotEmpty));
+      } else if (json['imageUrl'] is String && (json['imageUrl'] as String).isNotEmpty) {
+        images.add(json['imageUrl'] as String);
+      } else if (json['image'] is String && (json['image'] as String).isNotEmpty) {
+        images.add(json['image'] as String);
+      }
+
       return PoemModel(
         id: id,
         poetId: poetId,
@@ -186,6 +201,7 @@ class PoemModel {
         audioUrl: json['audioUrl'] is String ? json['audioUrl'] as String : null,
         backgroundMusic: json['backgroundMusic'] is String ? json['backgroundMusic'] as String : null,
         videoUrl: json['videoUrl'] is String ? json['videoUrl'] as String : null,
+        images: images,
         tags: json['tags'] != null ? List<String>.from(json['tags'] as List? ?? []) : [],
         createdAt: json['createdAt'] is String 
           ? DateTime.parse(json['createdAt'] as String)
@@ -219,6 +235,7 @@ class PoemModel {
       'audioUrl': audioUrl,
       'backgroundMusic': backgroundMusic,
       'videoUrl': videoUrl,
+      'images': images,
       'tags': tags,
       'createdAt': createdAt.toIso8601String(),
       'updatedAt': updatedAt?.toIso8601String(),
@@ -275,6 +292,7 @@ class PoemModel {
     String? audioUrl,
     String? backgroundMusic,
     String? videoUrl,
+    List<String>? images,
     List<String>? tags,
     DateTime? createdAt,
     DateTime? updatedAt,
@@ -296,6 +314,7 @@ class PoemModel {
       audioUrl: audioUrl ?? this.audioUrl,
       backgroundMusic: backgroundMusic ?? this.backgroundMusic,
       videoUrl: videoUrl ?? this.videoUrl,
+      images: images ?? this.images,
       tags: tags ?? this.tags,
       createdAt: createdAt ?? this.createdAt,
       updatedAt: updatedAt ?? this.updatedAt,

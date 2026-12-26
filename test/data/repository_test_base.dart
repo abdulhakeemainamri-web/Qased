@@ -246,7 +246,9 @@ class RepoTestEnv {
       notifications: cloud,
       settings: cloud,
     );
-    locator.poemsRepository.currentUserId = 'user-1';
+    // poemsRepository مربوط بمالك قصائد الاختبار (samplePoem poet-1) حتى
+    // لا تصطدم حراس الملكية الجديدة في PoemsRepository ببيانات الاختبار.
+    locator.poemsRepository.currentUserId = 'poet-1';
     locator.socialRepository.currentUserId = 'user-1';
     locator.archiveRepository.currentUserId = 'user-1';
     locator.usersRepository.currentUserId = 'user-1';

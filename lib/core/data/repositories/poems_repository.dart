@@ -115,8 +115,16 @@ class PoemsRepository extends BaseRepository {
 
   // ==================== الكتابة (Local-First) ====================
 
+  void _assertOwnership(String poetId, String action) {
+    final uid = currentUserId;
+    if (uid != null && uid.isNotEmpty && poetId != uid) {
+      throw StateError('لا يمكن $action قصيدة لشاعر آخر');
+    }
+  }
+
   /// إنشاء قصيدة — تعمل فورًا محليًا ثم تُرفع عند توفر الشبكة
   Future<void> createPoem(PoemModel poem) async {
+    _assertOwnership(poem.poetId, 'إنشاء');
     final withId = poem.id.isEmpty
         ? poem.copyWith(id: BaseLocalDataSource.newId())
         : poem;
@@ -125,6 +133,9 @@ class PoemsRepository extends BaseRepository {
   }
 
   Future<void> updatePoem(PoemModel poem) async {
+    _assertOwnership(poem.poetId, 'تعديل');
+    final existing = await local.getEntity(poem.id);
+    if (existing != null) _assertOwnership(existing.poetId, 'تعديل');
     await local.savePoem(poem, userId: poem.poetId);
     await requestDrain();
   }

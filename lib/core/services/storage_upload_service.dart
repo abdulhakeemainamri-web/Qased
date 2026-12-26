@@ -1,18 +1,34 @@
 import 'dart:io';
 
+import 'package:dio/dio.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
+import '../config/supabase_config.dart';
 import 'app_logger.dart';
+import 'media_limits.dart';
 import 'supabase_service.dart';
+
+/// يُرمى عند إلغاء رفع جارٍ (زر الإلغاء في واجهة النشر) — تمييزه عن الفشل.
+class StorageUploadCancelledException implements Exception {
+  const StorageUploadCancelledException();
+  @override
+  String toString() => 'تم إلغاء الرفع';
+}
 
 /// رفع الملفات إلى Supabase Storage — نفس بوابة SupabaseService:
 /// قبل التفعيل يرمي [SupabaseNotConfiguredException] (لا رفع وهمي).
 ///
-/// - الدلو: `poems-media` (خاص — راجع SUPABASE_SETUP_GUIDE.md قسم 5).
-/// - سياسة الدلو: المجلد الأول يجب أن يكون معرّف المستخدم → المسار دائمًا
-///   `{uid}/...` ويُشتق من جلسة Supabase الحالية.
-/// - الروابط المُعادَة: موقّعة سارية 10 سنوات — تعمل في المشغّلات
-///   (video_player / audioplayers) بلا رأس توثيق.
+/// v2 (منظومة النشر):
+/// - **تقدم حقيقي**: الرفع عبر Storage REST بـ Dio مع `onSendProgress`
+///   (النسخة السابقة كانت ترسل 0 ثم 1 فقط — تقدمٌ مدَّعى).
+/// - **مسارات ثابتة قابلة لإعادة المحاولة**: اسم الكائن مشتق من
+///   (المجلد، الاسم المُطهَّر) بلا طابع زمني، مع `x-upsert: true` —
+///   إعادة محاولة نفس الملف تستبدل الكائن نفسه ولا تخلق نسخاً مكررة.
+/// - **إلغاء**: [CancelToken] يمرَّر من الواجهة ويحوَّل إلى
+///   [StorageUploadCancelledException].
+/// - الدلو: `poems-media` (خاص) — المسار دائمًا `{uid}/...` من الجلسة.
+/// - الروابط المُعادَة: موقّعة سارية 10 سنوات (مفاضلة موثقة في تقرير
+///   الأمان: روابط قصيرة العمر تكسر صفوف الوسائط المحفوظة).
 class StorageUploadService {
   StorageUploadService._();
 
@@ -38,29 +54,136 @@ class StorageUploadService {
     return uid;
   }
 
-  /// رفع ملف إلى `{uid}/{folder}/{stamp}_{اسم}` → رابط موقّع.
-  /// [onProgress] يُستدعى بـ 0 عند البدء و1 عند الإتمام (التقدم الدقيق
-  /// غير متاح في supabase storage — بلا ادعاءات زائفة).
+  // ── دوال مسارات نقية (قابلة للاختبار الوحدوي) ──────────────────────
+
+  /// تطهير اسم ملف لمسار تخزين آمن: ASCII و`.` و`-` و`_` فقط، بلا مسافات
+  /// ولا أحرف عربية/رموز قد تكسر الرابط الموقّع أو سياسات الدلو.
+  static String sanitizeObjectName(String rawName) {
+    var name = rawName.split('/').last.split('\\').last.trim();
+    name = name.replaceAll(RegExp(r'[^A-Za-z0-9._-]'), '_');
+    name = name.replaceAll(RegExp(r'_+'), '_');
+    name = name.replaceAll(RegExp(r'^\.+'), '');
+    if (name.isEmpty || name == '.') return 'file';
+    // حد الطول مع حفظ الامتداد
+    const maxLen = 80;
+    if (name.length > maxLen) {
+      final dot = name.lastIndexOf('.');
+      if (dot > 0) {
+        final ext = name.substring(dot);
+        name = '${name.substring(0, maxLen - ext.length)}$ext';
+      } else {
+        name = name.substring(0, maxLen);
+      }
+    }
+    return name;
+  }
+
+  /// مسار كائن ثابت: `{uid}/{folder}/{sanitizedName}` — بلا طابع زمني،
+  /// فإعادة المحاولة تستبدل الكائن نفسه (idempotent).
+  static String stableObjectPath({
+    required String uid,
+    required String folder,
+    required String fileName,
+  }) {
+    final cleanFolder = folder
+        .split('/')
+        .where((s) => s.trim().isNotEmpty)
+        .map(sanitizeObjectName)
+        .join('/');
+    return '$uid/$cleanFolder/${sanitizeObjectName(fileName)}';
+  }
+
+  /// استخراج مسار الكائن من رابط موقّع محفوظ في صفوفنا (لحذف آمن لاحق).
+  static String? objectPathFromSignedUrl(String url) {
+    final marker = '/$bucket/';
+    final idx = url.indexOf(marker);
+    if (idx < 0) return null;
+    var path = url.substring(idx + marker.length);
+    final q = path.indexOf('?');
+    if (q >= 0) path = path.substring(0, q);
+    if (path.isEmpty) return null;
+    try {
+      return Uri.decodeComponent(path);
+    } catch (_) {
+      return path;
+    }
+  }
+
+  /// رفع ملف إلى `{uid}/{folder}/{stableName}` → رابط موقّع.
+  ///
+  /// [onProgress] بقيم حقيقية 0..1 من بايتات الشبكة المرسلة.
+  /// [stableName] اسم ثابت (مثال: `<poemId>.mp4`) يجعل إعادة المحاولة
+  /// تستبدل الكائن نفسه؛ الافتراضي اسم الملف المحلي المُطهَّر.
   Future<String> upload({
     required File file,
     required String folder,
     String? contentType,
     void Function(double progress)? onProgress,
+    CancelToken? cancelToken,
+    String? stableName,
   }) async {
     final uid = _uid;
-    final rawName = file.path.split('/').last;
-    final objectPath =
-        '$uid/$folder/${DateTime.now().millisecondsSinceEpoch}_$rawName';
+    final session = _c.auth.currentSession;
+    final accessToken = session?.accessToken;
+    if (accessToken == null || accessToken.isEmpty) {
+      throw StateError(
+          'الرفع السحابي يتطلب تسجيل دخول سحابي (Supabase Auth) — '
+          'حسابات محلية local_only لا تُرفع أبدًا');
+    }
+
+    final fileName = stableName ?? file.path.split('/').last;
+    final objectPath = stableObjectPath(
+      uid: uid,
+      folder: folder,
+      fileName: fileName,
+    );
+    final mime = contentType ?? MediaLimits.mimeForPath(file.path);
+    final totalBytes = await file.length();
 
     onProgress?.call(0);
-    await _c.storage.from(bucket).upload(
-          objectPath,
-          file,
-          fileOptions: FileOptions(
-            contentType: contentType ?? 'application/octet-stream',
-            upsert: true,
-          ),
-        );
+    final dio = Dio(
+      BaseOptions(
+        baseUrl: SupabaseConfig.supabaseUrl,
+        connectTimeout: const Duration(seconds: 30),
+        sendTimeout: const Duration(minutes: 30),
+        receiveTimeout: const Duration(seconds: 60),
+      ),
+    );
+
+    try {
+      await dio.post<void>(
+        '/storage/v1/object/$bucket/$objectPath',
+        data: file.openRead(),
+        cancelToken: cancelToken,
+        options: Options(
+          headers: {
+            'apikey': SupabaseConfig.supabaseAnonKey,
+            'Authorization': 'Bearer $accessToken',
+            'Content-Type': mime,
+            'Content-Length': totalBytes.toString(),
+            'x-upsert': 'true',
+          },
+          contentType: mime,
+        ),
+        onSendProgress: (sent, total) {
+          if (total > 0 && onProgress != null) {
+            onProgress((sent / total).clamp(0.0, 1.0));
+          } else if (onProgress != null && totalBytes > 0) {
+            onProgress((sent / totalBytes).clamp(0.0, 1.0));
+          }
+        },
+      );
+    } on DioException catch (e) {
+      if (cancelToken?.isCancelled == true ||
+          e.type == DioExceptionType.cancel) {
+        throw const StorageUploadCancelledException();
+      }
+      final status = e.response?.statusCode;
+      AppLogger.info(
+          '❌ Storage upload failed (${status ?? e.type.name}): $objectPath');
+      throw Exception(
+          'فشل رفع الملف${status != null ? ' (HTTP $status)' : ''} — ${e.message ?? 'خطأ شبكة'}');
+    }
 
     final signedUrl = await _c.storage
         .from(bucket)
@@ -71,7 +194,33 @@ class StorageUploadService {
     return signedUrl;
   }
 
-  /// صورة الملف الشخصي — نفس مسؤولية uploadProfilePhoto القديمة
+  /// حذف كائنات بمساراتها — أفضل جهد (لا يرمي؛ يعيد عدد المحذوفات).
+  /// تُستعمل بعد نجاح استبدال وسائط المنشور أو حذفه (لا قبله أبداً).
+  Future<int> deleteObjects(List<String> objectPaths) async {
+    if (objectPaths.isEmpty) return 0;
+    try {
+      await _c.storage.from(bucket).remove(objectPaths);
+      AppLogger.info('🗑️ Deleted ${objectPaths.length} storage object(s)');
+      return objectPaths.length;
+    } catch (e) {
+      AppLogger.info('⚠️ Storage delete failed (best-effort): $e');
+      return 0;
+    }
+  }
+
+  /// حذف كائن انطلاقاً من رابطه الموقّع المحفوظ في صف القصيدة.
+  Future<bool> deleteByUrl(String signedUrl) async {
+    final path = objectPathFromSignedUrl(signedUrl);
+    if (path == null) return false;
+    return (await deleteObjects([path])) > 0;
+  }
+
+  /// صورة الملف الشخصي — اسم ثابت لكل مستخدم (استبدال لا تراكم نسخ).
   Future<String> uploadProfilePhoto(File imageFile, String userId) =>
-      upload(file: imageFile, folder: 'profile', contentType: 'image/jpeg');
+      upload(
+        file: imageFile,
+        folder: 'profile',
+        contentType: 'image/jpeg',
+        stableName: 'avatar.jpg',
+      );
 }

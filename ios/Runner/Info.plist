@@ -45,5 +45,12 @@
 	<true/>
 	<key>UIApplicationSupportsIndirectInputEvents</key>
 	<true/>
+	<!-- منظومة النشر والوسائط: بلا هذه الأوصاف يرفض iOS أذونات الكاميرا/الميكروفون/الصور (المهمة 19) -->
+	<key>NSCameraUsageDescription</key>
+	<string>نحتاج الكاميرا لالتقاط صور وفيديو لقصائدك ونشرها.</string>
+	<key>NSMicrophoneUsageDescription</key>
+	<string>نحتاج الميكروفون لتسجيل إلقائك الصوتي وإرفاقه بقصائدك.</string>
+	<key>NSPhotoLibraryUsageDescription</key>
+	<string>نحتاج الوصول لصورك وفيديوهاتك لاختيارها وإرفاقها بمنشوراتك.</string>
 </dict>
 </plist>

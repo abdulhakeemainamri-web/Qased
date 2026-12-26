@@ -2,6 +2,7 @@ import 'dart:io';
 import 'package:image_picker/image_picker.dart';
 import 'package:video_player/video_player.dart';
 import 'package:qased/core/services/app_logger.dart';
+import 'package:qased/core/services/media_limits.dart';
 
 enum VideoSource {
   gallery,
@@ -42,8 +43,9 @@ class VideoSelectionService {
 
   final ImagePicker _imagePicker = ImagePicker();
 
-  static const int maxVideoDurationSeconds = 10 * 60;
-  static const List<String> allowedVideoFormats = ['mp4', 'mov', 'avi', 'mkv'];
+  static const int maxVideoDurationSeconds = MediaLimits.videoMaxSeconds;
+  /// mp4/mov فقط: avi/mkv لا تفكّكها مشغّلات الهواتف باعتمادية.
+  static const List<String> allowedVideoFormats = MediaLimits.videoFormats;
 
   Future<VideoSelectionResult?> selectVideo({
     VideoSource source = VideoSource.gallery,
@@ -123,7 +125,7 @@ class VideoSelectionService {
   Map<String, dynamic> validateVideo(
     File videoFile, {
     int maxDurationSeconds = maxVideoDurationSeconds,
-    int maxSizeBytes = 500 * 1024 * 1024,
+    int maxSizeBytes = MediaLimits.videoMaxBytes,
   }) {
     try {
       final fileName = videoFile.path.split('/').last;

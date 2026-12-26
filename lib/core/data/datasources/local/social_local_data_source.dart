@@ -115,7 +115,7 @@ class SocialLocalDataSource extends BaseLocalDataSource {
                 l.commentId.equals(commentId) & l.userId.equals(userId)))
           .getSingleOrNull();
       if (exists != null) return; // idempotent
-      // poemId مطلوب للرفع (InteractionsService.likeComment تحتاجه)
+      // poemId مطلوب للرفع (رفع التفاعل يحتاجه)
       final comment = await (db.select(db.comments)
             ..where((c) => c.id.equals(commentId)))
           .getSingleOrNull();

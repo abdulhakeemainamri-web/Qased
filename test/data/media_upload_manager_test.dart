@@ -36,7 +36,7 @@ void main() {
     manager = MediaUploadManager(
       db: env.db,
       connectivity: env.connectivity,
-      uploader: (path, type) async {
+      uploader: (path, type, poemId) async {
         if (failNext) {
           failNext = false;
           throw Exception('فشل الرفع');

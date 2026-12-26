@@ -2,7 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:provider/provider.dart';
 import 'package:animate_do/animate_do.dart';
-import 'package:share_plus/share_plus.dart';
+import 'package:qased/core/services/share_service.dart';
 import 'package:qased/core/models/poetry_note_model.dart';
 import 'package:qased/core/providers/poetry_archive_provider.dart';
 import 'package:qased/core/theme/app_semantic_colors.dart';
@@ -829,6 +829,14 @@ class _PoetryNoteDetailScreenState extends State<PoetryNoteDetailScreen> {
     if (!mounted) return;
     final provider = context.read<PoetryArchiveProvider>();
 
+    final shareableLink = provider.generateShareableLink(_currentNote.id);
+
+    // العدّاد يزيد بعد نجاح المشاركة فعلياً فقط (لا عند الإلغاء)
+    final shared = await ShareService().shareText(
+      '${_currentNote.title}\n\n${_currentNote.content}\n\n$shareableLink',
+    );
+    if (!shared || !mounted) return;
+
     await provider.incrementShares(_currentNote.id);
     if (!mounted) return;
 
@@ -837,13 +845,6 @@ class _PoetryNoteDetailScreenState extends State<PoetryNoteDetailScreen> {
         sharesCount: _currentNote.sharesCount + 1,
       );
     });
-
-    final shareableLink = provider.generateShareableLink(_currentNote.id);
-    
-    // ignore: deprecated_member_use
-    await Share.share(
-      '${_currentNote.title}\n\n${_currentNote.content}\n\n$shareableLink',
-    );
   }
 
   void _copyToClipboard() {

@@ -88,6 +88,18 @@ extension PoemSourceExtension on PoemSource {
     PoemJsonSource(:final json) => json['hasMusic'] as bool? ?? false,
   };
 
+  String? get audioUrl => switch (this) {
+    PoemModelSource(:final poem) => poem.audioUrl,
+    PoemJsonSource(:final json) => json['audioUrl'] as String?,
+  };
+
+  List<String> get images => switch (this) {
+    PoemModelSource(:final poem) => poem.images,
+    PoemJsonSource(:final json) => json['images'] is List
+        ? (json['images'] as List).whereType<String>().toList()
+        : <String>[],
+  };
+
   String? get videoUrl => switch (this) {
     PoemModelSource(:final poem) => poem.videoUrl,
     PoemJsonSource(:final json) => json['videoUrl'] as String?,

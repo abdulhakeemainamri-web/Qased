@@ -11,7 +11,7 @@ import '../../core/services/offline_data_service.dart';
 import '../../core/providers/auth_provider.dart';
 import '../../core/widgets/offline_indicator.dart';
 import '../../core/utils/image_helper.dart';
-import '../home/widgets/poem_card.dart';
+import '../../core/widgets/post_card.dart';
 import '../poem_details/poem_details_screen.dart';
 import 'edit_profile_screen.dart';
 
@@ -739,8 +739,10 @@ class _ProfileScreenState extends State<ProfileScreen>
       itemBuilder: (context, index) {
         final poem = poems[index];
         return FadeInUp(
-          delay: Duration(milliseconds: 100 * index),
-          child: GestureDetector(
+          delay: Duration(milliseconds: (index * 60).clamp(0, 300)),
+          child: PostCard(
+            key: ValueKey(poem.id),
+            poem: poem,
             onTap: () {
               Navigator.push(
                 context,
@@ -749,20 +751,6 @@ class _ProfileScreenState extends State<ProfileScreen>
                 ),
               );
             },
-            child: PoemCard(
-              poem: poem,
-              onTap: () {
-                Navigator.push(
-                  context,
-                  MaterialPageRoute(
-                    builder: (context) => PoemDetailsScreen(poem: PoemModelSource(poem)),
-                  ),
-                );
-              },
-              onLike: () {},
-              onComment: () {},
-              onShare: () {},
-            ),
           ),
         );
       },

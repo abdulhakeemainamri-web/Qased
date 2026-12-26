@@ -74,6 +74,7 @@ extension PoemModelMapper on PoemModel {
         'audioUrl': audioUrl,
         'backgroundMusic': backgroundMusic,
         'videoUrl': videoUrl,
+        'images': images,
         'tags': tags,
         'createdAt': createdAt.toIso8601String(),
         'updatedAt': (updatedAt ?? createdAt).toIso8601String(),
