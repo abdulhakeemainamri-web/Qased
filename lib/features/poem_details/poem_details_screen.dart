@@ -3,7 +3,7 @@ import 'package:flutter/services.dart';
 import 'package:animate_do/animate_do.dart';
 import 'package:timeago/timeago.dart' as timeago;
 import 'package:provider/provider.dart';
-import '../../core/theme/app_colors.dart';
+import '../../core/theme/app_semantic_colors.dart';
 import '../../core/models/poem_source.dart';
 import '../../core/models/comment_model.dart';
 import '../../core/providers/auth_provider.dart';
@@ -282,12 +282,10 @@ class _PoemDetailsScreenState extends State<PoemDetailsScreen> {
 
   @override
   Widget build(BuildContext context) {
-    final isDark = Theme.of(context).brightness == Brightness.dark;
 
     return Directionality(
       textDirection: TextDirection.rtl,
       child: Scaffold(
-        backgroundColor: Theme.of(context).scaffoldBackgroundColor,
         body: CustomScrollView(
           controller: _scrollController,
           slivers: [
@@ -295,11 +293,11 @@ class _PoemDetailsScreenState extends State<PoemDetailsScreen> {
             SliverAppBar(
               expandedHeight: 200,
               pinned: true,
-              backgroundColor: AppColors.primary,
+              backgroundColor: context.brandTextColor,
               flexibleSpace: FlexibleSpaceBar(
                 background: Container(
                   decoration: BoxDecoration(
-                    gradient: AppColors.goldGradient,
+                    gradient: context.brandGradient,
                   ),
                   child: Column(
                     mainAxisAlignment: MainAxisAlignment.center,
@@ -308,7 +306,7 @@ class _PoemDetailsScreenState extends State<PoemDetailsScreen> {
                       FadeInDown(
                         child: CircleAvatar(
                           radius: 40,
-                          backgroundColor: Colors.grey[300],
+                          backgroundColor: context.avatarBackgroundColor,
                           backgroundImage: NetworkImage(authorAvatar),
                           onBackgroundImageError: (exception, stackTrace) {
                             AppLogger.info(
@@ -321,8 +319,8 @@ class _PoemDetailsScreenState extends State<PoemDetailsScreen> {
                         delay: const Duration(milliseconds: 200),
                         child: Text(
                           authorName,
-                          style: const TextStyle(
-                            color: Colors.white,
+                          style: TextStyle(
+                            color: context.brandOnGradientColor,
                             fontSize: 20,
                             fontWeight: FontWeight.bold,
                           ),
@@ -333,7 +331,7 @@ class _PoemDetailsScreenState extends State<PoemDetailsScreen> {
                         child: Text(
                           timeago.format(createdAt, locale: 'ar'),
                           style: TextStyle(
-                            color: Colors.white.withValues(alpha: 0.9),
+                            color: context.brandOnGradientColor.withValues(alpha: 0.9),
                             fontSize: 14,
                           ),
                         ),
@@ -362,8 +360,8 @@ class _PoemDetailsScreenState extends State<PoemDetailsScreen> {
                       width: double.infinity,
                       padding: const EdgeInsets.all(20),
                       decoration: BoxDecoration(
-                        color: Theme.of(context).colorScheme.surface,
-                        boxShadow: [AppColors.cardShadow],
+                        color: context.cardSurfaceColor,
+                        boxShadow: [context.cardShadow],
                       ),
                       child: Column(
                         crossAxisAlignment: CrossAxisAlignment.start,
@@ -377,14 +375,14 @@ class _PoemDetailsScreenState extends State<PoemDetailsScreen> {
                                       fontFamily: 'Amiri',
                                       fontSize: 28,
                                       fontWeight: FontWeight.bold,
-                                      color: AppColors.primary,
+                                      color: context.brandTextColor,
                                       height: 1.8,
                                     ) ??
                                 TextStyle(
                                   fontFamily: 'Amiri',
                                   fontSize: 28,
                                   fontWeight: FontWeight.bold,
-                                  color: AppColors.primary,
+                                  color: context.brandTextColor,
                                   height: 1.8,
                                 ),
                           ),
@@ -395,25 +393,25 @@ class _PoemDetailsScreenState extends State<PoemDetailsScreen> {
                             children: [
                               _buildChip(
                                 poemType,
-                                AppColors.primary,
+                                context.brandTextColor,
                                 Icons.category_outlined,
                               ),
                               if (hasAudio)
                                 _buildChip(
                                   'تسجيل صوتي',
-                                  AppColors.accent,
+                                  Theme.of(context).colorScheme.tertiary,
                                   Icons.mic,
                                 ),
                               if (hasMusic)
                                 _buildChip(
                                   'موسيقى',
-                                  Colors.purple,
+                                  Theme.of(context).colorScheme.tertiary,
                                   Icons.music_note,
                                 ),
                               if (hasVideo)
                                 _buildChip(
                                   'فيديو',
-                                  Colors.cyan,
+                                  context.infoColor,
                                   Icons.videocam,
                                 ),
                             ],
@@ -431,9 +429,9 @@ class _PoemDetailsScreenState extends State<PoemDetailsScreen> {
                         margin: const EdgeInsets.all(16),
                         padding: const EdgeInsets.all(16),
                         decoration: BoxDecoration(
-                          gradient: AppColors.poeticGradient,
+                          color: Theme.of(context).colorScheme.tertiaryContainer,
                           borderRadius: BorderRadius.circular(16),
-                          boxShadow: [AppColors.cardShadow],
+                          boxShadow: [context.cardShadow],
                         ),
                         child: Row(
                           children: [
@@ -444,17 +442,17 @@ class _PoemDetailsScreenState extends State<PoemDetailsScreen> {
                                     ? Icons.pause_circle_filled
                                     : Icons.play_circle_filled,
                                 size: 48,
-                                color: Colors.white,
+                                color: Theme.of(context).colorScheme.onTertiaryContainer,
                               ),
                             ),
                             Expanded(
                               child: Column(
                                 crossAxisAlignment: CrossAxisAlignment.start,
                                 children: [
-                                  const Text(
+                                  Text(
                                     'استمع للقصيدة بصوت الشاعر',
                                     style: TextStyle(
-                                      color: Colors.white,
+                                      color: Theme.of(context).colorScheme.onTertiaryContainer,
                                       fontSize: 16,
                                       fontWeight: FontWeight.bold,
                                     ),
@@ -462,11 +460,13 @@ class _PoemDetailsScreenState extends State<PoemDetailsScreen> {
                                   const SizedBox(height: 4),
                                   LinearProgressIndicator(
                                     value: isPlaying ? 0.3 : 0,
-                                    backgroundColor:
-                                        Colors.white.withValues(alpha: 0.3),
-                                    valueColor:
-                                        const AlwaysStoppedAnimation<Color>(
-                                            Colors.white),
+                                    backgroundColor: Theme.of(context)
+                                        .colorScheme
+                                        .onTertiaryContainer
+                                        .withValues(alpha: 0.25),
+                                    valueColor: AlwaysStoppedAnimation<Color>(
+                                      Theme.of(context).colorScheme.onTertiaryContainer,
+                                    ),
                                   ),
                                 ],
                               ),
@@ -484,11 +484,10 @@ class _PoemDetailsScreenState extends State<PoemDetailsScreen> {
                         margin: const EdgeInsets.all(16),
                         decoration: BoxDecoration(
                           borderRadius: BorderRadius.circular(16),
-                          boxShadow: [AppColors.cardShadow],
+                          boxShadow: [context.cardShadow],
                         ),
                         child: VideoPlayerWidget(
                           videoUrl: videoUrl!,
-                          isDark: Theme.of(context).brightness == Brightness.dark,
                           lazy: false,
                         ),
                       ),
@@ -501,15 +500,12 @@ class _PoemDetailsScreenState extends State<PoemDetailsScreen> {
                       margin: const EdgeInsets.symmetric(horizontal: 16),
                       padding: const EdgeInsets.all(20),
                       decoration: BoxDecoration(
-                        color: isDark
-                            ? Theme.of(context).colorScheme.surface
-                            : AppColors.secondaryCream,
+                        color: context.semanticColors.poetrySurface,
                         borderRadius: BorderRadius.circular(16),
                         border: Border.all(
-                            color: AppColors.primary
-                                .withValues(alpha: isDark ? 0.2 : 0.3),
+                            color: context.brandTextColor.withValues(alpha: 0.25),
                             width: 2),
-                        boxShadow: [AppColors.cardShadow],
+                        boxShadow: [context.cardShadow],
                       ),
                       child: Text(
                         poemContent,
@@ -517,9 +513,7 @@ class _PoemDetailsScreenState extends State<PoemDetailsScreen> {
                           fontFamily: 'Amiri',
                           fontSize: 20,
                           height: 2.2,
-                          color: isDark
-                              ? Colors.white.withValues(alpha: 0.9)
-                              : AppColors.textDark,
+                          color: context.poetryTextColor,
                         ),
                         textAlign: TextAlign.center,
                       ),
@@ -538,10 +532,9 @@ class _PoemDetailsScreenState extends State<PoemDetailsScreen> {
                           children: tags
                               .map((tag) => Chip(
                                     label: Text('#$tag'),
-                                    backgroundColor: AppColors.primary
-                                        .withValues(alpha: 0.1),
+                                    backgroundColor: context.brandContainerColor,
                                     labelStyle: TextStyle(
-                                      color: AppColors.primary,
+                                      color: context.onBrandContainerColor,
                                       fontSize: 14,
                                     ),
                                   ))
@@ -557,8 +550,8 @@ class _PoemDetailsScreenState extends State<PoemDetailsScreen> {
                       padding: const EdgeInsets.symmetric(
                           horizontal: 16, vertical: 12),
                       decoration: BoxDecoration(
-                        color: Theme.of(context).colorScheme.surface,
-                        boxShadow: [AppColors.cardShadow],
+                        color: context.cardSurfaceColor,
+                        boxShadow: [context.cardShadow],
                       ),
                       child: Consumer<InteractionsProvider>(
                         builder: (context, interactionsProvider, _) {
@@ -581,7 +574,7 @@ class _PoemDetailsScreenState extends State<PoemDetailsScreen> {
                                 label: _formatNumber(likesCount > 0
                                     ? likesCount
                                     : this.likesCount),
-                                color: Colors.red,
+                                color: context.likeColor,
                                 onTap: _toggleLike,
                                 isLoading: _isLikeLoading,
                               ),
@@ -590,7 +583,7 @@ class _PoemDetailsScreenState extends State<PoemDetailsScreen> {
                                 label: _formatNumber(commentsCount > 0
                                     ? commentsCount
                                     : this.commentsCount),
-                                color: Colors.blue,
+                                color: context.commentColor,
                                 onTap: () {},
                               ),
                               _buildActionButton(
@@ -598,7 +591,7 @@ class _PoemDetailsScreenState extends State<PoemDetailsScreen> {
                                 label: _formatNumber(sharesCount > 0
                                     ? sharesCount
                                     : this.sharesCount),
-                                color: Colors.green,
+                                color: context.shareColor,
                                 onTap: _sharePoem,
                               ),
                               _buildActionButton(
@@ -606,7 +599,7 @@ class _PoemDetailsScreenState extends State<PoemDetailsScreen> {
                                     ? Icons.bookmark
                                     : Icons.bookmark_border,
                                 label: isSaved ? 'محفوظة' : 'حفظ',
-                                color: AppColors.primary,
+                                color: context.brandTextColor,
                                 onTap: _toggleSave,
                               ),
                             ],
@@ -623,13 +616,13 @@ class _PoemDetailsScreenState extends State<PoemDetailsScreen> {
                     delay: const Duration(milliseconds: 500),
                     child: Container(
                       padding: const EdgeInsets.all(16),
-                      color: Theme.of(context).colorScheme.surface,
+                      color: context.cardSurfaceColor,
                       child: Column(
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
                           Row(
                             children: [
-                              Icon(Icons.comment, color: AppColors.primary),
+                              Icon(Icons.comment, color: context.brandTextColor),
                               const SizedBox(width: 8),
                               Text(
                                 'التعليقات (${comments.length})',
@@ -641,14 +634,12 @@ class _PoemDetailsScreenState extends State<PoemDetailsScreen> {
                                                   .textTheme
                                                   .titleLarge
                                                   ?.color ??
-                                              AppColors.textDark,
+                                              context.primaryText,
                                         ) ??
                                     TextStyle(
                                       fontSize: 18,
                                       fontWeight: FontWeight.bold,
-                                      color: isDark
-                                          ? Colors.white.withValues(alpha: 0.95)
-                                          : AppColors.textDark,
+                                      color: context.primaryText,
                                     ),
                               ),
                             ],
@@ -675,9 +666,7 @@ class _PoemDetailsScreenState extends State<PoemDetailsScreen> {
                                     Text(
                                       'لا توجد تعليقات بعد',
                                       style: TextStyle(
-                                        color: isDark
-                                            ? Colors.grey[400]
-                                            : Colors.grey[600],
+                                        color: context.secondaryText,
                                         fontSize: 14,
                                       ),
                                     ),
@@ -685,9 +674,7 @@ class _PoemDetailsScreenState extends State<PoemDetailsScreen> {
                                     Text(
                                       'كن أول من يعلق على هذه القصيدة',
                                       style: TextStyle(
-                                        color: isDark
-                                            ? Colors.grey[500]
-                                            : Colors.grey[500],
+                                        color: context.semanticColors.textTertiary,
                                         fontSize: 12,
                                       ),
                                     ),
@@ -730,9 +717,8 @@ class _PoemDetailsScreenState extends State<PoemDetailsScreen> {
                                             label: const Text(
                                                 'تحميل المزيد من التعليقات'),
                                             style: ElevatedButton.styleFrom(
-                                              backgroundColor:
-                                                  AppColors.primary,
-                                              foregroundColor: Colors.white,
+                                              backgroundColor: context.brandTextColor,
+                                              foregroundColor: context.brandOnFilledColor,
                                               padding:
                                                   const EdgeInsets.symmetric(
                                                 horizontal: 24,
@@ -761,15 +747,14 @@ class _PoemDetailsScreenState extends State<PoemDetailsScreen> {
           final authProvider = context.read<AuthProvider>();
           final userAvatar = authProvider.currentUser?.getValidAvatarUrl() ??
               'https://i.pravatar.cc/150?img=10';
-          final isDark = Theme.of(context).brightness == Brightness.dark;
 
           return Container(
             padding: const EdgeInsets.all(12),
             decoration: BoxDecoration(
-              color: Theme.of(context).colorScheme.surface,
+              color: context.cardSurfaceColor,
               boxShadow: [
                 BoxShadow(
-                  color: Colors.black.withValues(alpha: isDark ? 0.3 : 0.1),
+                  color: context.semanticColors.shadowColor,
                   blurRadius: 10,
                   offset: const Offset(0, -2),
                 ),
@@ -791,33 +776,29 @@ class _PoemDetailsScreenState extends State<PoemDetailsScreen> {
                     child: TextField(
                       controller: _commentController,
                       style: TextStyle(
-                        color: isDark
-                            ? Colors.white.withValues(alpha: 0.95)
-                            : AppColors.textDark,
+                        color: context.primaryText,
                       ),
                       decoration: InputDecoration(
                         hintText: 'اكتب تعليقك...',
                         hintStyle: TextStyle(
-                          color: isDark ? Colors.grey[400] : Colors.grey[500],
+                          color: context.secondaryText,
                         ),
                         filled: true,
-                        fillColor: isDark
-                            ? Colors.black.withValues(alpha: 0.2)
-                            : Colors.grey[50],
+                        fillColor: context.semanticColors.inputFill,
                         border: OutlineInputBorder(
                           borderRadius: BorderRadius.circular(24),
                           borderSide: BorderSide(
-                              color: AppColors.primary.withValues(alpha: 0.2)),
+                              color: context.brandTextColor.withValues(alpha: 0.2)),
                         ),
                         enabledBorder: OutlineInputBorder(
                           borderRadius: BorderRadius.circular(24),
                           borderSide: BorderSide(
-                              color: AppColors.primary.withValues(alpha: 0.2)),
+                              color: context.brandTextColor.withValues(alpha: 0.2)),
                         ),
                         focusedBorder: OutlineInputBorder(
                           borderRadius: BorderRadius.circular(24),
                           borderSide:
-                              BorderSide(color: AppColors.primary, width: 2),
+                              BorderSide(color: context.brandTextColor, width: 2),
                         ),
                         contentPadding: const EdgeInsets.symmetric(
                             horizontal: 16, vertical: 12),
@@ -827,13 +808,13 @@ class _PoemDetailsScreenState extends State<PoemDetailsScreen> {
                   const SizedBox(width: 8),
                   Container(
                     decoration: BoxDecoration(
-                      gradient: AppColors.goldGradient,
+                      gradient: context.brandGradient,
                       shape: BoxShape.circle,
-                      boxShadow: [AppColors.goldShadow],
+                      boxShadow: [context.cardShadow],
                     ),
                     child: IconButton(
                       onPressed: _addComment,
-                      icon: const Icon(Icons.send, color: Colors.white),
+                      icon: Icon(Icons.send, color: context.brandOnGradientColor),
                     ),
                   ),
                 ],
@@ -901,7 +882,6 @@ class _PoemDetailsScreenState extends State<PoemDetailsScreen> {
   Widget _buildCommentItem(CommentModel comment) {
     return Builder(
       builder: (context) {
-        final isDark = Theme.of(context).brightness == Brightness.dark;
 
         return Container(
           margin: const EdgeInsets.only(bottom: 16),
@@ -910,7 +890,7 @@ class _PoemDetailsScreenState extends State<PoemDetailsScreen> {
             children: [
               CircleAvatar(
                 radius: 20,
-                backgroundColor: Colors.grey[300],
+                backgroundColor: context.avatarBackgroundColor,
                 backgroundImage: NetworkImage(comment.getValidAvatarUrl()),
               ),
               const SizedBox(width: 12),
@@ -926,13 +906,13 @@ class _PoemDetailsScreenState extends State<PoemDetailsScreen> {
                           style: TextStyle(
                             fontWeight: FontWeight.bold,
                             fontSize: 14,
-                            color: isDark ? Colors.white : Colors.black87,
+                            color: context.primaryText,
                           ),
                         ),
                         Text(
                           timeago.format(comment.createdAt, locale: 'ar'),
                           style: TextStyle(
-                            color: isDark ? Colors.grey[500] : Colors.grey[600],
+                            color: context.secondaryText,
                             fontSize: 12,
                           ),
                         ),
@@ -944,7 +924,7 @@ class _PoemDetailsScreenState extends State<PoemDetailsScreen> {
                       style: TextStyle(
                         fontSize: 14,
                         height: 1.5,
-                        color: isDark ? Colors.grey[300] : Colors.black87,
+                        color: context.primaryText,
                       ),
                     ),
                     const SizedBox(height: 8),
@@ -956,16 +936,12 @@ class _PoemDetailsScreenState extends State<PoemDetailsScreen> {
                             children: [
                               Icon(Icons.favorite_border,
                                   size: 16,
-                                  color: isDark
-                                      ? Colors.grey[500]
-                                      : Colors.grey[600]),
+                                  color: context.secondaryText),
                               const SizedBox(width: 4),
                               Text(
                                 _formatNumber(comment.likesCount),
                                 style: TextStyle(
-                                    color: isDark
-                                        ? Colors.grey[500]
-                                        : Colors.grey[600],
+                                    color: context.secondaryText,
                                     fontSize: 12),
                               ),
                             ],
@@ -977,7 +953,7 @@ class _PoemDetailsScreenState extends State<PoemDetailsScreen> {
                           child: Text(
                             'رد',
                             style: TextStyle(
-                              color: AppColors.primary,
+                              color: context.brandTextColor,
                               fontSize: 12,
                               fontWeight: FontWeight.bold,
                             ),

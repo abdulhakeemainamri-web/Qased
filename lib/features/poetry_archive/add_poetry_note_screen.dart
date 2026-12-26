@@ -4,7 +4,7 @@ import 'package:uuid/uuid.dart';
 import 'package:animate_do/animate_do.dart';
 import 'package:qased/core/models/poetry_note_model.dart';
 import 'package:qased/core/providers/poetry_archive_provider.dart';
-import 'package:qased/core/theme/app_colors.dart';
+import 'package:qased/core/theme/app_semantic_colors.dart';
 
 class AddPoetryNoteScreen extends StatefulWidget {
   final PoetryNote? noteToEdit;
@@ -237,9 +237,9 @@ class _AddPoetryNoteScreenState extends State<AddPoetryNoteScreen> {
               onSelected: (_) {
                 setState(() => _selectedType = type);
               },
-              backgroundColor: isSelected ? AppColors.accent : null,
+              backgroundColor: isSelected ? context.brandContainerColor : null,
               labelStyle: TextStyle(
-                color: isSelected ? Colors.white : null,
+                color: isSelected ? context.onBrandContainerColor : context.primaryText,
               ),
             );
           }).toList(),
@@ -271,9 +271,9 @@ class _AddPoetryNoteScreenState extends State<AddPoetryNoteScreen> {
               onSelected: (_) {
                 setState(() => _selectedCategory = category);
               },
-              backgroundColor: isSelected ? AppColors.accent : null,
+              backgroundColor: isSelected ? context.brandContainerColor : null,
               labelStyle: TextStyle(
-                color: isSelected ? Colors.white : null,
+                color: isSelected ? context.onBrandContainerColor : context.primaryText,
               ),
             );
           }).toList(),

@@ -1,18 +1,16 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:video_player/video_player.dart';
-import '../../../core/theme/app_colors.dart';
+import '../../../core/theme/app_semantic_colors.dart';
 import 'package:qased/core/services/app_logger.dart';
 
 class VideoPlayerWidget extends StatefulWidget {
   final String videoUrl;
-  final bool isDark;
   final bool lazy;
 
   const VideoPlayerWidget({
     super.key,
     required this.videoUrl,
-    required this.isDark,
     this.lazy = true,
   });
 
@@ -126,9 +124,9 @@ class _VideoPlayerWidgetState extends State<VideoPlayerWidget>
         height: 240,
         decoration: BoxDecoration(
           borderRadius: BorderRadius.circular(16),
-          color: Colors.black87,
+          color: context.semanticColors.mediaScrim,
           border: Border.all(
-            color: AppColors.primaryGold.withValues(alpha: 0.15),
+            color: context.mediaAccentColor.withValues(alpha: 0.35),
             width: 1,
           ),
         ),
@@ -154,7 +152,7 @@ class _VideoPlayerWidgetState extends State<VideoPlayerWidget>
                     height: 80,
                     decoration: BoxDecoration(
                       shape: BoxShape.circle,
-                      color: AppColors.primaryGold.withValues(alpha: 0.15),
+                      color: context.mediaAccentColor.withValues(alpha: 0.2),
                     ),
                   ),
                 ),
@@ -171,18 +169,18 @@ class _VideoPlayerWidgetState extends State<VideoPlayerWidget>
                       height: 80,
                       decoration: BoxDecoration(
                         shape: BoxShape.circle,
-                        color: AppColors.primaryGold.withValues(alpha: 0.9),
+                        gradient: context.brandGradient,
                         boxShadow: [
                           BoxShadow(
-                            color: AppColors.primaryGold.withValues(alpha: 0.4),
+                            color: context.mediaAccentColor.withValues(alpha: 0.45),
                             blurRadius: 20,
                             spreadRadius: 5,
                           ),
                         ],
                       ),
-                      child: const Icon(
+                      child: Icon(
                         Icons.play_arrow_rounded,
-                        color: Colors.white,
+                        color: context.brandOnGradientColor,
                         size: 40,
                       ),
                     ),
@@ -202,7 +200,7 @@ class _VideoPlayerWidgetState extends State<VideoPlayerWidget>
                         end: Alignment.bottomCenter,
                         colors: [
                           Colors.transparent,
-                          Colors.black.withValues(alpha: 0.7),
+                          context.semanticColors.mediaScrim.withValues(alpha: 0.75),
                         ],
                       ),
                     ),
@@ -221,11 +219,11 @@ class _VideoPlayerWidgetState extends State<VideoPlayerWidget>
                                     padding: const EdgeInsets.all(8),
                                     decoration: BoxDecoration(
                                       shape: BoxShape.circle,
-                                      color: AppColors.primaryGold.withValues(alpha: 0.8),
+                                      gradient: context.brandGradient,
                                     ),
-                                    child: const Icon(
+                                    child: Icon(
                                       Icons.pause_rounded,
-                                      color: Colors.white,
+                                      color: context.brandOnGradientColor,
                                       size: 20,
                                     ),
                                   ),
@@ -256,8 +254,8 @@ class _VideoPlayerWidgetState extends State<VideoPlayerWidget>
                                             Duration(milliseconds: value.toInt()),
                                           );
                                         },
-                                        activeColor: AppColors.primaryGold,
-                                        inactiveColor: Colors.white.withValues(alpha: 0.2),
+                                        activeColor: context.mediaAccentColor,
+                                        inactiveColor: context.mediaForegroundColor.withValues(alpha: 0.25),
                                       ),
                                     ),
                                     Padding(
@@ -267,18 +265,16 @@ class _VideoPlayerWidgetState extends State<VideoPlayerWidget>
                                         children: [
                                           Text(
                                             _formatDuration(_controller.value.position),
-                                            style: const TextStyle(
-                                              fontFamily: 'Cairo',
+                                            style: TextStyle(
                                               fontSize: 11,
-                                              color: Colors.white70,
+                                              color: context.mediaForegroundColor.withValues(alpha: 0.85),
                                             ),
                                           ),
                                           Text(
                                             _formatDuration(_controller.value.duration),
-                                            style: const TextStyle(
-                                              fontFamily: 'Cairo',
+                                            style: TextStyle(
                                               fontSize: 11,
-                                              color: Colors.white70,
+                                              color: context.mediaForegroundColor.withValues(alpha: 0.85),
                                             ),
                                           ),
                                         ],
@@ -299,9 +295,9 @@ class _VideoPlayerWidgetState extends State<VideoPlayerWidget>
                                     shape: BoxShape.circle,
                                     color: Colors.transparent,
                                   ),
-                                  child: const Icon(
+                                  child: Icon(
                                     Icons.fullscreen,
-                                    color: Colors.white70,
+                                    color: context.mediaForegroundColor,
                                     size: 20,
                                   ),
                                 ),
@@ -326,24 +322,24 @@ class _VideoPlayerWidgetState extends State<VideoPlayerWidget>
       height: 240,
       decoration: BoxDecoration(
         borderRadius: BorderRadius.circular(16),
-        color: widget.isDark ? Colors.black26 : Colors.grey.shade300,
+        color: context.semanticColors.surfaceSubtle,
         border: Border.all(
-          color: AppColors.primaryGold.withValues(alpha: 0.15),
+          color: context.mediaAccentColor.withValues(alpha: 0.35),
           width: 1,
         ),
       ),
       child: ClipRRect(
         borderRadius: BorderRadius.circular(16),
         child: Container(
-          color: Colors.black87,
+          color: context.semanticColors.mediaScrim,
           child: Column(
             mainAxisAlignment: MainAxisAlignment.center,
             children: [
-              const SizedBox(
+              SizedBox(
                 width: 50,
                 height: 50,
                 child: CircularProgressIndicator(
-                  color: AppColors.primaryGold,
+                  color: context.mediaAccentColor,
                   strokeWidth: 2,
                 ),
               ),
@@ -351,10 +347,9 @@ class _VideoPlayerWidgetState extends State<VideoPlayerWidget>
               Text(
                 'جاري تحميل الفيديو',
                 style: TextStyle(
-                  fontFamily: 'Cairo',
                   fontWeight: FontWeight.w500,
                   fontSize: 12,
-                  color: Colors.white.withValues(alpha: 0.7),
+                  color: context.mediaForegroundColor.withValues(alpha: 0.85),
                 ),
               ),
             ],
@@ -370,32 +365,31 @@ class _VideoPlayerWidgetState extends State<VideoPlayerWidget>
       height: 240,
       decoration: BoxDecoration(
         borderRadius: BorderRadius.circular(16),
-        color: Colors.black87,
+        color: context.cardSurfaceColor,
         border: Border.all(
-          color: Colors.red.withValues(alpha: 0.3),
+          color: context.errorColor.withValues(alpha: 0.5),
           width: 1,
         ),
       ),
       child: ClipRRect(
         borderRadius: BorderRadius.circular(16),
         child: Container(
-          color: Colors.black87,
+          color: context.semanticColors.mediaScrim,
           child: Column(
             mainAxisAlignment: MainAxisAlignment.center,
             children: [
               Icon(
                 Icons.error_outline,
                 size: 48,
-                color: Colors.red.withValues(alpha: 0.6),
+                color: context.errorColor,
               ),
               const SizedBox(height: 12),
               Text(
                 'خطأ في تحميل الفيديو',
                 style: TextStyle(
-                  fontFamily: 'Cairo',
                   fontWeight: FontWeight.w500,
                   fontSize: 14,
-                  color: Colors.red.withValues(alpha: 0.6),
+                  color: context.errorColor,
                 ),
               ),
             ],
@@ -468,7 +462,7 @@ class _FullScreenVideoPlayerState extends State<FullScreenVideoPlayer> {
         });
       },
       child: Scaffold(
-        backgroundColor: Colors.black,
+        backgroundColor: context.semanticColors.mediaScrim,
         body: FutureBuilder<void>(
           future: _initializeVideoPlayerFuture,
           builder: (context, snapshot) {
@@ -487,9 +481,9 @@ class _FullScreenVideoPlayerState extends State<FullScreenVideoPlayer> {
                           begin: Alignment.topCenter,
                           end: Alignment.bottomCenter,
                           colors: [
-                            Colors.black.withValues(alpha: 0.7),
+                            context.semanticColors.mediaScrim.withValues(alpha: 0.75),
                             Colors.transparent,
-                            Colors.black.withValues(alpha: 0.7),
+                            context.semanticColors.mediaScrim.withValues(alpha: 0.75),
                           ],
                         ),
                       ),
@@ -503,17 +497,16 @@ class _FullScreenVideoPlayerState extends State<FullScreenVideoPlayer> {
                               children: [
                                 InkWell(
                                   onTap: widget.onExit,
-                                  child: const Icon(
+                                  child: Icon(
                                     Icons.arrow_back_rounded,
-                                    color: Colors.white,
+                                    color: context.mediaForegroundColor,
                                     size: 28,
                                   ),
                                 ),
                                 Text(
                                   'الفيديو كامل الشاشة',
-                                  style: const TextStyle(
-                                    fontFamily: 'Cairo',
-                                    color: Colors.white,
+                                  style: TextStyle(
+                                    color: context.mediaForegroundColor,
                                     fontSize: 16,
                                     fontWeight: FontWeight.w600,
                                   ),
@@ -538,18 +531,18 @@ class _FullScreenVideoPlayerState extends State<FullScreenVideoPlayer> {
                                   height: 100,
                                   decoration: BoxDecoration(
                                     shape: BoxShape.circle,
-                                    color: AppColors.primaryGold.withValues(alpha: 0.9),
+                                    gradient: context.brandGradient,
                                     boxShadow: [
                                       BoxShadow(
-                                        color: AppColors.primaryGold.withValues(alpha: 0.4),
+                                        color: context.mediaAccentColor.withValues(alpha: 0.45),
                                         blurRadius: 30,
                                         spreadRadius: 10,
                                       ),
                                     ],
                                   ),
-                                  child: const Icon(
+                                  child: Icon(
                                     Icons.play_arrow_rounded,
-                                    color: Colors.white,
+                                    color: context.brandOnGradientColor,
                                     size: 50,
                                   ),
                                 ),
@@ -564,7 +557,7 @@ class _FullScreenVideoPlayerState extends State<FullScreenVideoPlayer> {
                                 end: Alignment.bottomCenter,
                                 colors: [
                                   Colors.transparent,
-                                  Colors.black.withValues(alpha: 0.8),
+                                  context.semanticColors.mediaScrim.withValues(alpha: 0.85),
                                 ],
                               ),
                             ),
@@ -590,8 +583,8 @@ class _FullScreenVideoPlayerState extends State<FullScreenVideoPlayer> {
                                         );
                                         setState(() {});
                                       },
-                                      activeColor: AppColors.primaryGold,
-                                      inactiveColor: Colors.white.withValues(alpha: 0.2),
+                                      activeColor: context.mediaAccentColor,
+                                      inactiveColor: context.mediaForegroundColor.withValues(alpha: 0.25),
                                     ),
                                   ),
                                   Padding(
@@ -601,18 +594,16 @@ class _FullScreenVideoPlayerState extends State<FullScreenVideoPlayer> {
                                       children: [
                                         Text(
                                           _formatDuration(widget.controller.value.position),
-                                          style: const TextStyle(
-                                            fontFamily: 'Cairo',
+                                          style: TextStyle(
                                             fontSize: 12,
-                                            color: Colors.white70,
+                                            color: context.mediaForegroundColor.withValues(alpha: 0.85),
                                           ),
                                         ),
                                         Text(
                                           _formatDuration(widget.controller.value.duration),
-                                          style: const TextStyle(
-                                            fontFamily: 'Cairo',
+                                          style: TextStyle(
                                             fontSize: 12,
-                                            color: Colors.white70,
+                                            color: context.mediaForegroundColor.withValues(alpha: 0.85),
                                           ),
                                         ),
                                       ],
@@ -628,9 +619,9 @@ class _FullScreenVideoPlayerState extends State<FullScreenVideoPlayer> {
                 ],
               );
             } else {
-              return const Center(
+              return Center(
                 child: CircularProgressIndicator(
-                  color: AppColors.primaryGold,
+                  color: context.mediaAccentColor,
                 ),
               );
             }

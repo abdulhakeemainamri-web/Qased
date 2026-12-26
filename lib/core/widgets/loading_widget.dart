@@ -1,6 +1,5 @@
 import 'package:flutter/material.dart';
-import 'package:google_fonts/google_fonts.dart';
-import '../theme/app_colors.dart';
+import '../theme/app_semantic_colors.dart';
 
 class LoadingWidget extends StatelessWidget {
   final String? message;
@@ -16,6 +15,9 @@ class LoadingWidget extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final semantic = context.semanticColors;
+
     return Center(
       child: Column(
         mainAxisAlignment: MainAxisAlignment.center,
@@ -24,27 +26,17 @@ class LoadingWidget extends StatelessWidget {
             width: size,
             height: size,
             child: switch (type) {
-              LoadingType.circular => CircularProgressIndicator(
-                  valueColor: const AlwaysStoppedAnimation<Color>(
-                    AppColors.primaryGold,
-                  ),
-                  strokeWidth: 3,
-                ),
-              LoadingType.linear => const LinearProgressIndicator(
-                  valueColor: AlwaysStoppedAnimation<Color>(
-                    AppColors.primaryGold,
-                  ),
-                ),
+              LoadingType.circular => CircularProgressIndicator(strokeWidth: 3),
+              LoadingType.linear => const LinearProgressIndicator(),
             },
           ),
           if (message != null && message!.isNotEmpty) ...[
             const SizedBox(height: 16),
             Text(
               message!,
-              style: GoogleFonts.cairo(
-                fontSize: 14,
-                color: AppColors.primaryGold,
-                fontWeight: FontWeight.w500,
+              style: theme.textTheme.bodyMedium?.copyWith(
+                color: semantic.brandText,
+                fontWeight: FontWeight.w600,
               ),
               textAlign: TextAlign.center,
             ),

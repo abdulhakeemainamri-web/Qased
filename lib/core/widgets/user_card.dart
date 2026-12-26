@@ -1,7 +1,6 @@
 import 'package:flutter/material.dart';
-import 'package:google_fonts/google_fonts.dart';
 import '../models/user_model.dart';
-import '../theme/app_colors.dart';
+import '../theme/app_semantic_colors.dart';
 import 'app_card.dart';
 import 'package:qased/core/services/app_logger.dart';
 
@@ -19,7 +18,9 @@ class UserCard extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final isDark = Theme.of(context).brightness == Brightness.dark;
+    final theme = Theme.of(context);
+    final semantic = context.semanticColors;
+    final isPoet = user.userType.toString().split('.').last == 'poet';
 
     return AppCard(
       onTap: onTap,
@@ -29,13 +30,16 @@ class UserCard extends StatelessWidget {
         children: [
           CircleAvatar(
             radius: 28,
-            backgroundColor: isDark
-                ? Colors.grey[700]
-                : Colors.grey[300],
+            backgroundColor: semantic.surfaceSubtle,
             backgroundImage: NetworkImage(user.getValidAvatarUrl()),
             onBackgroundImageError: (exception, stackTrace) {
-              AppLogger.info('⚠️ Failed to load avatar: $exception');
+              AppLogger.info('Failed to load avatar: $exception');
             },
+            child: Icon(
+              Icons.person_outline,
+              size: 28,
+              color: semantic.iconSecondary,
+            ),
           ),
           const SizedBox(width: 12),
           Expanded(
@@ -44,12 +48,9 @@ class UserCard extends StatelessWidget {
               children: [
                 Text(
                   user.name,
-                  style: GoogleFonts.cairo(
-                    fontSize: 14,
-                    fontWeight: FontWeight.w600,
-                    color: isDark
-                        ? AppColors.textLight
-                        : AppColors.textPrimary,
+                  style: theme.textTheme.titleSmall?.copyWith(
+                    color: semantic.textPrimary,
+                    fontWeight: FontWeight.w700,
                   ),
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
@@ -57,12 +58,10 @@ class UserCard extends StatelessWidget {
                 ),
                 const SizedBox(height: 4),
                 Text(
-                  user.userType.toString().split('.').last == 'poet'
-                      ? 'شاعر'
-                      : 'قارئ',
-                  style: GoogleFonts.cairo(
-                    fontSize: 12,
-                    color: AppColors.primaryGold,
+                  isPoet ? 'شاعر' : 'قارئ',
+                  style: theme.textTheme.bodySmall?.copyWith(
+                    color: semantic.brandText,
+                    fontWeight: FontWeight.w600,
                   ),
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,

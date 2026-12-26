@@ -5,7 +5,7 @@ import '../../core/models/poem_model.dart';
 import '../../core/models/comment_model.dart';
 import '../../core/providers/interactions_provider.dart';
 import '../../core/providers/auth_provider.dart';
-import '../../core/theme/app_colors.dart';
+import '../../core/theme/app_semantic_colors.dart';
 
 /// شاشة التعليقات على القصيدة
 class CommentsScreen extends StatefulWidget {
@@ -84,7 +84,7 @@ class _CommentsScreenState extends State<CommentsScreen> {
         ScaffoldMessenger.of(context).showSnackBar(
           SnackBar(
             content: Text('خطأ: $e'),
-            backgroundColor: AppColors.error,
+            backgroundColor: context.errorColor,
           ),
         );
       }
@@ -97,19 +97,11 @@ class _CommentsScreenState extends State<CommentsScreen> {
 
     return Scaffold(
       appBar: AppBar(
-        title: Text(
-          'التعليقات على "${widget.poem.title}"',
-          style: const TextStyle(
-            fontFamily: 'Cairo',
-            fontSize: 18,
-            fontWeight: FontWeight.bold,
-          ),
-        ),
+        title: Text('التعليقات على "${widget.poem.title}"'),
         centerTitle: true,
-        backgroundColor: AppColors.backgroundLight,
         elevation: 0,
         leading: IconButton(
-          icon: const Icon(Icons.arrow_back, color: AppColors.textPrimary),
+          icon: const Icon(Icons.arrow_back),
           onPressed: () => Navigator.pop(context),
         ),
       ),
@@ -119,19 +111,19 @@ class _CommentsScreenState extends State<CommentsScreen> {
           Container(
             padding: const EdgeInsets.all(16),
             decoration: BoxDecoration(
-              color: Colors.white,
-              boxShadow: [AppColors.cardShadow],
+              color: context.cardSurfaceColor,
+              boxShadow: [context.cardShadow],
             ),
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 Text(
                   'إضافة تعليق',
-                  style: const TextStyle(
+                  style: TextStyle(
                     fontFamily: 'Cairo',
                     fontSize: 16,
                     fontWeight: FontWeight.bold,
-                    color: AppColors.textPrimary,
+                    color: context.primaryText,
                   ),
                 ),
                 const SizedBox(height: 12),
@@ -140,57 +132,50 @@ class _CommentsScreenState extends State<CommentsScreen> {
                   maxLines: 3,
                   decoration: InputDecoration(
                     hintText: 'اكتب تعليقك هنا...',
-                    hintStyle: const TextStyle(fontFamily: 'Cairo'),
+                    hintStyle: TextStyle(fontFamily: 'Cairo'),
                     border: OutlineInputBorder(
                       borderRadius: BorderRadius.circular(12),
-                      borderSide: const BorderSide(
-                        color: AppColors.primaryGold,
+                      borderSide: BorderSide(
+                        color: context.brandTextColor,
                         width: 1,
                       ),
                     ),
                     enabledBorder: OutlineInputBorder(
                       borderRadius: BorderRadius.circular(12),
                       borderSide: BorderSide(
-                        color: AppColors.primaryGold.withValues(alpha: 0.3),
+                        color: context.brandTextColor.withValues(alpha: 0.35),
                         width: 1,
                       ),
                     ),
                     focusedBorder: OutlineInputBorder(
                       borderRadius: BorderRadius.circular(12),
-                      borderSide: const BorderSide(
-                        color: AppColors.primaryGold,
+                      borderSide: BorderSide(
+                        color: context.brandTextColor,
                         width: 2,
                       ),
                     ),
                     contentPadding: const EdgeInsets.all(12),
                   ),
-                  style: const TextStyle(fontFamily: 'Cairo'),
+                  style: TextStyle(fontFamily: 'Cairo'),
                 ),
                 const SizedBox(height: 12),
                 SizedBox(
                   width: double.infinity,
                   child: ElevatedButton(
                     onPressed: _handleAddComment,
-                    style: ElevatedButton.styleFrom(
-                      backgroundColor: AppColors.primaryGold,
-                      shape: RoundedRectangleBorder(
-                        borderRadius: BorderRadius.circular(12),
-                      ),
-                      padding: const EdgeInsets.symmetric(vertical: 12),
-                    ),
-                    child: const Row(
+                    child: Row(
                       mainAxisAlignment: MainAxisAlignment.center,
                       children: [
-                        Icon(Icons.send, color: Colors.white),
-                        SizedBox(width: 8),
+                        Icon(
+                          Icons.send,
+                          color: Theme.of(context).colorScheme.onPrimary,
+                        ),
+                        const SizedBox(width: 8),
                         Text(
                           'إرسال التعليق',
-                          style: TextStyle(
-                            fontFamily: 'Cairo',
-                            fontSize: 16,
-                            fontWeight: FontWeight.bold,
-                            color: Colors.white,
-                          ),
+                          style: Theme.of(context).textTheme.labelLarge?.copyWith(
+                                color: Theme.of(context).colorScheme.onPrimary,
+                              ),
                         ),
                       ],
                     ),
@@ -211,11 +196,7 @@ class _CommentsScreenState extends State<CommentsScreen> {
                     interactionsProvider.isLoadingComments(widget.poem.id);
 
                 if (isLoading) {
-                  return const Center(
-                    child: CircularProgressIndicator(
-                      color: AppColors.primaryGold,
-                    ),
-                  );
+                  return const Center(child: CircularProgressIndicator());
                 }
 
                 if (comments.isEmpty) {
@@ -226,7 +207,7 @@ class _CommentsScreenState extends State<CommentsScreen> {
                         Icon(
                           Icons.comment_outlined,
                           size: 64,
-                          color: AppColors.textSecondary.withValues(alpha: 0.3),
+                          color: context.semanticColors.textTertiary.withValues(alpha: 0.55),
                         ),
                         const SizedBox(height: 16),
                         Text(
@@ -234,7 +215,7 @@ class _CommentsScreenState extends State<CommentsScreen> {
                           style: TextStyle(
                             fontFamily: 'Cairo',
                             fontSize: 16,
-                            color: AppColors.textSecondary,
+                            color: context.secondaryText,
                           ),
                         ),
                         const SizedBox(height: 8),
@@ -244,7 +225,7 @@ class _CommentsScreenState extends State<CommentsScreen> {
                             fontFamily: 'Cairo',
                             fontSize: 14,
                             color:
-                                AppColors.textSecondary.withValues(alpha: 0.6),
+                                context.secondaryText.withValues(alpha: 0.6),
                           ),
                         ),
                       ],
@@ -271,10 +252,10 @@ class _CommentsScreenState extends State<CommentsScreen> {
       margin: const EdgeInsets.only(bottom: 16),
       padding: const EdgeInsets.all(16),
       decoration: BoxDecoration(
-        color: Colors.white,
+        color: context.cardSurfaceColor,
         borderRadius: BorderRadius.circular(12),
         border: Border.all(
-          color: AppColors.primaryGold.withValues(alpha: 0.2),
+          color: context.borderSubtleColor,
           width: 1,
         ),
       ),
@@ -286,7 +267,7 @@ class _CommentsScreenState extends State<CommentsScreen> {
             children: [
               CircleAvatar(
                 radius: 24,
-                backgroundColor: Colors.grey[300],
+                backgroundColor: context.avatarBackgroundColor,
                 backgroundImage: NetworkImage(comment.getValidAvatarUrl()),
               ),
               const SizedBox(width: 12),
@@ -296,11 +277,11 @@ class _CommentsScreenState extends State<CommentsScreen> {
                   children: [
                     Text(
                       comment.userName,
-                      style: const TextStyle(
+                      style: TextStyle(
                         fontFamily: 'Cairo',
                         fontSize: 14,
                         fontWeight: FontWeight.bold,
-                        color: AppColors.textPrimary,
+                        color: context.primaryText,
                       ),
                     ),
                     Text(
@@ -308,7 +289,7 @@ class _CommentsScreenState extends State<CommentsScreen> {
                       style: TextStyle(
                         fontFamily: 'Cairo',
                         fontSize: 12,
-                        color: AppColors.textSecondary.withValues(alpha: 0.7),
+                        color: context.secondaryText.withValues(alpha: 0.7),
                       ),
                     ),
                   ],
@@ -321,10 +302,10 @@ class _CommentsScreenState extends State<CommentsScreen> {
           // نص التعليق
           Text(
             comment.content,
-            style: const TextStyle(
+            style: TextStyle(
               fontFamily: 'Cairo',
               fontSize: 14,
-              color: AppColors.textPrimary,
+              color: context.primaryText,
               height: 1.6,
             ),
           ),
@@ -344,7 +325,7 @@ class _CommentsScreenState extends State<CommentsScreen> {
                           ? Icons.favorite
                           : Icons.favorite_border,
                       size: 16,
-                      color: AppColors.likeRed,
+                      color: context.likeColor,
                     ),
                     const SizedBox(width: 4),
                     Text(
@@ -352,7 +333,7 @@ class _CommentsScreenState extends State<CommentsScreen> {
                       style: TextStyle(
                         fontFamily: 'Cairo',
                         fontSize: 12,
-                        color: AppColors.likeRed,
+                        color: context.likeColor,
                       ),
                     ),
                   ],
@@ -368,7 +349,7 @@ class _CommentsScreenState extends State<CommentsScreen> {
                     Icon(
                       Icons.reply,
                       size: 16,
-                      color: AppColors.commentBlue,
+                      color: context.commentColor,
                     ),
                     const SizedBox(width: 4),
                     Text(
@@ -376,7 +357,7 @@ class _CommentsScreenState extends State<CommentsScreen> {
                       style: TextStyle(
                         fontFamily: 'Cairo',
                         fontSize: 12,
-                        color: AppColors.commentBlue,
+                        color: context.commentColor,
                       ),
                     ),
                   ],

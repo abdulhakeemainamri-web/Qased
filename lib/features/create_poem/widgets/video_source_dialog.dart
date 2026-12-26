@@ -1,5 +1,5 @@
 import 'package:flutter/material.dart';
-import '../../../core/theme/app_colors.dart';
+import '../../../core/theme/app_semantic_colors.dart';
 
 class VideoSourceDialog extends StatelessWidget {
   final VoidCallback onGallerySelected;
@@ -13,7 +13,6 @@ class VideoSourceDialog extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final isDark = Theme.of(context).brightness == Brightness.dark;
 
     return Dialog(
       shape: RoundedRectangleBorder(
@@ -22,7 +21,7 @@ class VideoSourceDialog extends StatelessWidget {
       insetPadding: const EdgeInsets.all(16),
       child: Container(
         decoration: BoxDecoration(
-          color: Theme.of(context).scaffoldBackgroundColor,
+          color: context.cardSurfaceColor,
           borderRadius: BorderRadius.circular(20),
         ),
         child: Column(
@@ -30,7 +29,7 @@ class VideoSourceDialog extends StatelessWidget {
           children: [
             Container(
               decoration: BoxDecoration(
-                gradient: AppColors.goldGradient,
+                gradient: context.brandGradient,
                 borderRadius: const BorderRadius.only(
                   topLeft: Radius.circular(20),
                   topRight: Radius.circular(20),
@@ -41,7 +40,7 @@ class VideoSourceDialog extends StatelessWidget {
                 children: [
                   Icon(
                     Icons.videocam,
-                    color: Colors.white,
+                    color: context.brandOnGradientColor,
                     size: 28,
                   ),
                   const SizedBox(width: 12),
@@ -51,20 +50,18 @@ class VideoSourceDialog extends StatelessWidget {
                       children: [
                         Text(
                           'اختر مصدر الفيديو',
-                          style: const TextStyle(
+                          style: TextStyle(
                             fontSize: 18,
                             fontWeight: FontWeight.bold,
-                            color: Colors.white,
-                            fontFamily: 'Cairo',
+                            color: context.brandOnGradientColor,
                           ),
                         ),
                         const SizedBox(height: 4),
                         Text(
                           'حدد من أين تريد اختيار الفيديو',
-                          style: const TextStyle(
+                          style: TextStyle(
                             fontSize: 12,
-                            color: Colors.white70,
-                            fontFamily: 'Cairo',
+                            color: context.brandOnGradientColor.withValues(alpha: 0.82),
                           ),
                         ),
                       ],
@@ -84,17 +81,15 @@ class VideoSourceDialog extends StatelessWidget {
                     },
                     child: Container(
                       decoration: BoxDecoration(
-                        color: Theme.of(context).colorScheme.surface,
+                        color: context.cardSurfaceColor,
                         borderRadius: BorderRadius.circular(16),
                         border: Border.all(
-                          color: AppColors.primary.withValues(
-                            alpha: isDark ? 0.2 : 0.15,
-                          ),
+                          color: context.borderStrongColor.withValues(alpha: 0.45),
                           width: 2,
                         ),
                         boxShadow: [
                           BoxShadow(
-                            color: Colors.black.withValues(alpha: 0.05),
+                            color: context.shadowColor.withValues(alpha: 0.35),
                             blurRadius: 8,
                             offset: const Offset(0, 4),
                           ),
@@ -106,12 +101,12 @@ class VideoSourceDialog extends StatelessWidget {
                           Container(
                             padding: const EdgeInsets.all(12),
                             decoration: BoxDecoration(
-                              color: Colors.cyan.withValues(alpha: 0.2),
+                              color: context.infoColor.withValues(alpha: 0.2),
                               borderRadius: BorderRadius.circular(12),
                             ),
-                            child: const Icon(
+                            child: Icon(
                               Icons.photo_library,
-                              color: Colors.cyan,
+                              color: context.infoColor,
                               size: 28,
                             ),
                           ),
@@ -122,20 +117,15 @@ class VideoSourceDialog extends StatelessWidget {
                               children: [
                                 Text(
                                   'المعرض',
-                                  style: TextStyle(
-                                    fontSize: 16,
-                                    fontWeight: FontWeight.bold,
-                                    color: Theme.of(context).textTheme.bodyLarge?.color,
-                                    fontFamily: 'Cairo',
+                                  style: Theme.of(context).textTheme.titleSmall?.copyWith(
+                                    color: context.primaryText,
                                   ),
                                 ),
                                 const SizedBox(height: 4),
                                 Text(
                                   'اختر فيديو من معرض هاتفك',
-                                  style: TextStyle(
-                                    fontSize: 12,
-                                    color: Theme.of(context).textTheme.bodySmall?.color,
-                                    fontFamily: 'Cairo',
+                                  style: Theme.of(context).textTheme.bodySmall?.copyWith(
+                                    color: context.secondaryText,
                                   ),
                                 ),
                               ],
@@ -143,7 +133,7 @@ class VideoSourceDialog extends StatelessWidget {
                           ),
                           Icon(
                             Icons.arrow_forward_ios,
-                            color: Colors.cyan,
+                            color: context.infoColor,
                             size: 20,
                           ),
                         ],
@@ -158,17 +148,15 @@ class VideoSourceDialog extends StatelessWidget {
                     },
                     child: Container(
                       decoration: BoxDecoration(
-                        color: Theme.of(context).colorScheme.surface,
+                        color: context.cardSurfaceColor,
                         borderRadius: BorderRadius.circular(16),
                         border: Border.all(
-                          color: AppColors.primary.withValues(
-                            alpha: isDark ? 0.2 : 0.15,
-                          ),
+                          color: context.borderStrongColor.withValues(alpha: 0.45),
                           width: 2,
                         ),
                         boxShadow: [
                           BoxShadow(
-                            color: Colors.black.withValues(alpha: 0.05),
+                            color: context.shadowColor.withValues(alpha: 0.35),
                             blurRadius: 8,
                             offset: const Offset(0, 4),
                           ),
@@ -180,12 +168,12 @@ class VideoSourceDialog extends StatelessWidget {
                           Container(
                             padding: const EdgeInsets.all(12),
                             decoration: BoxDecoration(
-                              color: Colors.orange.withValues(alpha: 0.2),
+                              color: context.warningColor.withValues(alpha: 0.2),
                               borderRadius: BorderRadius.circular(12),
                             ),
-                            child: const Icon(
+                            child: Icon(
                               Icons.videocam,
-                              color: Colors.orange,
+                              color: context.warningColor,
                               size: 28,
                             ),
                           ),
@@ -196,20 +184,15 @@ class VideoSourceDialog extends StatelessWidget {
                               children: [
                                 Text(
                                   'الكاميرا',
-                                  style: TextStyle(
-                                    fontSize: 16,
-                                    fontWeight: FontWeight.bold,
-                                    color: Theme.of(context).textTheme.bodyLarge?.color,
-                                    fontFamily: 'Cairo',
+                                  style: Theme.of(context).textTheme.titleSmall?.copyWith(
+                                    color: context.primaryText,
                                   ),
                                 ),
                                 const SizedBox(height: 4),
                                 Text(
                                   'سجل فيديو جديد من الكاميرا',
-                                  style: TextStyle(
-                                    fontSize: 12,
-                                    color: Theme.of(context).textTheme.bodySmall?.color,
-                                    fontFamily: 'Cairo',
+                                  style: Theme.of(context).textTheme.bodySmall?.copyWith(
+                                    color: context.secondaryText,
                                   ),
                                 ),
                               ],
@@ -217,7 +200,7 @@ class VideoSourceDialog extends StatelessWidget {
                           ),
                           Icon(
                             Icons.arrow_forward_ios,
-                            color: Colors.orange,
+                            color: context.warningColor,
                             size: 20,
                           ),
                         ],

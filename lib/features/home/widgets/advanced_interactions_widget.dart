@@ -1,18 +1,16 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
-import '../../../core/theme/app_colors.dart';
+import '../../../core/theme/app_semantic_colors.dart';
 
 class AdvancedInteractionsWidget extends StatefulWidget {
   final String poemText;
   final String poemTitle;
-  final bool isDark;
   final VoidCallback onCopy;
 
   const AdvancedInteractionsWidget({
     super.key,
     required this.poemText,
     required this.poemTitle,
-    this.isDark = false,
     required this.onCopy,
   });
 
@@ -39,7 +37,6 @@ class _AdvancedInteractionsWidgetState
               '✓ تم نسخ النص إلى الحافظة',
               style: TextStyle(fontFamily: 'Cairo'),
             ),
-            backgroundColor: AppColors.primaryGold,
             duration: const Duration(seconds: 2),
             behavior: SnackBarBehavior.floating,
             shape: RoundedRectangleBorder(
@@ -64,7 +61,6 @@ class _AdvancedInteractionsWidgetState
               '✓ تم نسخ البيت الشعري',
               style: TextStyle(fontFamily: 'Cairo'),
             ),
-            backgroundColor: AppColors.primaryGold,
             duration: const Duration(milliseconds: 1500),
             behavior: SnackBarBehavior.floating,
           ),
@@ -84,12 +80,10 @@ class _AdvancedInteractionsWidgetState
       children: [
         Container(
           decoration: BoxDecoration(
-            color: widget.isDark
-                ? Colors.white.withValues(alpha: 0.05)
-                : Colors.grey.withValues(alpha: 0.05),
+            color: context.semanticColors.surfaceSubtle,
             borderRadius: BorderRadius.circular(12),
             border: Border.all(
-              color: AppColors.primaryGold.withValues(alpha: 0.2),
+              color: context.brandTextColor.withValues(alpha: 0.25),
               width: 1,
             ),
           ),
@@ -111,7 +105,7 @@ class _AdvancedInteractionsWidgetState
                         ? Icons.unfold_less_rounded
                         : Icons.unfold_more_rounded,
                     size: 18,
-                    color: AppColors.primaryGold,
+                    color: context.brandTextColor,
                   ),
                   const SizedBox(width: 8),
                   Text(
@@ -119,10 +113,9 @@ class _AdvancedInteractionsWidgetState
                         ? 'إخفاء خيارات النسخ'
                         : 'عرض خيارات النسخ',
                     style: TextStyle(
-                      fontFamily: 'Cairo',
                       fontWeight: FontWeight.w600,
                       fontSize: 12,
-                      color: AppColors.primaryGold,
+                      color: context.brandTextColor,
                     ),
                   ),
                   const Spacer(),
@@ -131,7 +124,7 @@ class _AdvancedInteractionsWidgetState
                       onPressed: _copyToClipboard,
                       icon: const Icon(Icons.content_copy_rounded),
                       iconSize: 18,
-                      color: AppColors.primaryGold,
+                      color: context.brandTextColor,
                       tooltip: 'نسخ الكل',
                     ),
                 ],
@@ -175,12 +168,10 @@ class _AdvancedInteractionsWidgetState
           child: Container(
             padding: const EdgeInsets.all(8),
             decoration: BoxDecoration(
-              color: widget.isDark
-                  ? Colors.white.withValues(alpha: 0.02)
-                  : Colors.grey.withValues(alpha: 0.02),
+              color: context.semanticColors.surfaceSubtle.withValues(alpha: 0.6),
               borderRadius: BorderRadius.circular(8),
               border: Border.all(
-                color: AppColors.primaryGold.withValues(alpha: 0.1),
+                color: context.brandTextColor.withValues(alpha: 0.18),
                 width: 0.5,
               ),
             ),
@@ -189,9 +180,8 @@ class _AdvancedInteractionsWidgetState
                 Text(
                   '${index + 1}.',
                   style: TextStyle(
-                    fontFamily: 'Cairo',
                     fontSize: 12,
-                    color: AppColors.primaryGold.withValues(alpha: 0.5),
+                    color: context.brandTextColor,
                     fontWeight: FontWeight.w500,
                   ),
                 ),
@@ -200,11 +190,8 @@ class _AdvancedInteractionsWidgetState
                   child: Text(
                     line,
                     style: TextStyle(
-                      fontFamily: 'Cairo',
                       fontSize: 13,
-                      color: widget.isDark
-                          ? Colors.white.withValues(alpha: 0.8)
-                          : Colors.black.withValues(alpha: 0.8),
+                      color: context.poetryTextColor,
                       height: 1.6,
                     ),
                   ),
@@ -213,7 +200,7 @@ class _AdvancedInteractionsWidgetState
                 Icon(
                   Icons.copy_rounded,
                   size: 16,
-                  color: AppColors.primaryGold.withValues(alpha: 0.5),
+                  color: context.brandTextColor,
                 ),
               ],
             ),

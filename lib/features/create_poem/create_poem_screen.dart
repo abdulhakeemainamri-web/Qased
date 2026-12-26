@@ -3,7 +3,7 @@ import 'package:animate_do/animate_do.dart';
 import 'package:provider/provider.dart';
 import 'package:uuid/uuid.dart';
 import 'dart:io';
-import '../../core/theme/app_colors.dart';
+import '../../core/theme/app_semantic_colors.dart';
 import '../../core/data/di/service_locator.dart';
 import '../../core/services/video_service.dart';
 import '../../core/services/video_selection_service.dart';
@@ -111,7 +111,6 @@ class _CreatePoemScreenState extends State<CreatePoemScreen> {
                 content: Text(
                   '✅ تم التسجيل بنجاح (${recording.readableSize})',
                 ),
-                backgroundColor: Colors.green,
               ),
             );
           }
@@ -127,7 +126,6 @@ class _CreatePoemScreenState extends State<CreatePoemScreen> {
             ScaffoldMessenger.of(context).showSnackBar(
               const SnackBar(
                 content: Text('❌ فشل في بدء التسجيل'),
-                backgroundColor: Colors.red,
               ),
             );
           }
@@ -177,7 +175,6 @@ class _CreatePoemScreenState extends State<CreatePoemScreen> {
         ScaffoldMessenger.of(context).showSnackBar(
           SnackBar(
             content: Text('فشل رفع الملف الصوتي: $e'),
-            backgroundColor: Colors.red,
           ),
         );
       }
@@ -221,7 +218,6 @@ class _CreatePoemScreenState extends State<CreatePoemScreen> {
           ScaffoldMessenger.of(context).showSnackBar(
             SnackBar(
               content: Text('❌ خطأ: $errors'),
-              backgroundColor: Colors.red,
             ),
           );
         }
@@ -251,7 +247,6 @@ class _CreatePoemScreenState extends State<CreatePoemScreen> {
         ScaffoldMessenger.of(context).showSnackBar(
           SnackBar(
             content: Text('خطأ في اختيار الفيديو: $e'),
-            backgroundColor: Colors.red,
           ),
         );
       }
@@ -275,7 +270,6 @@ class _CreatePoemScreenState extends State<CreatePoemScreen> {
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(
           content: Text('✅ تم اختيار الفيديو ($sizeInMB MB)'),
-          backgroundColor: Colors.green,
         ),
       );
     }
@@ -333,7 +327,6 @@ class _CreatePoemScreenState extends State<CreatePoemScreen> {
               'من ${result.originalSizeString} إلى ${result.compressedSizeString}\n'
               'تقليل ${result.compressionRatio.toStringAsFixed(1)}%',
             ),
-            backgroundColor: Colors.green,
             duration: const Duration(seconds: 3),
           ),
         );
@@ -349,7 +342,6 @@ class _CreatePoemScreenState extends State<CreatePoemScreen> {
         ScaffoldMessenger.of(context).showSnackBar(
           SnackBar(
             content: Text('⚠️ فشل ضغط الفيديو، سيتم استخدام الملف الأصلي'),
-            backgroundColor: Colors.orange,
           ),
         );
 
@@ -394,7 +386,6 @@ class _CreatePoemScreenState extends State<CreatePoemScreen> {
         ScaffoldMessenger.of(context).showSnackBar(
           SnackBar(
             content: Text('فشل رفع الفيديو: $e'),
-            backgroundColor: Colors.red,
           ),
         );
       }
@@ -543,7 +534,7 @@ class _CreatePoemScreenState extends State<CreatePoemScreen> {
                 height: 60,
                 child: CircularProgressIndicator(
                   valueColor: AlwaysStoppedAnimation<Color>(
-                    AppColors.primaryGold,
+                    context.brandTextColor,
                   ),
                   strokeWidth: 4,
                 ),
@@ -591,21 +582,21 @@ class _CreatePoemScreenState extends State<CreatePoemScreen> {
                 height: 80,
                 decoration: BoxDecoration(
                   shape: BoxShape.circle,
-                  gradient: AppColors.goldGradient,
+                  gradient: context.brandGradient,
                 ),
-                child: const Icon(
+                child: Icon(
                   Icons.check_rounded,
-                  color: Colors.white,
+                  color: context.brandOnGradientColor,
                   size: 40,
                 ),
               ),
               const SizedBox(height: 24),
-              const Text(
+              Text(
                 '✅ تم نشر القصيدة بنجاح!',
                 style: TextStyle(
                   fontSize: 20,
                   fontWeight: FontWeight.bold,
-                  color: Colors.green,
+                  color: context.successColor,
                 ),
                 textAlign: TextAlign.center,
               ),
@@ -635,23 +626,20 @@ class _CreatePoemScreenState extends State<CreatePoemScreen> {
 
   @override
   Widget build(BuildContext context) {
-    final isDark = Theme.of(context).brightness == Brightness.dark;
-
     return Directionality(
       textDirection: TextDirection.rtl,
       child: Scaffold(
-        backgroundColor: Theme.of(context).scaffoldBackgroundColor,
         body: CustomScrollView(
           slivers: [
             // AppBar مع تدرج ذهبي
             SliverAppBar(
               expandedHeight: 120,
               pinned: true,
-              backgroundColor: AppColors.primary,
+              backgroundColor: context.brandTextColor,
               flexibleSpace: FlexibleSpaceBar(
                 background: Container(
                   decoration: BoxDecoration(
-                    gradient: AppColors.goldGradient,
+                    gradient: context.brandGradient,
                   ),
                   child: Center(
                     child: FadeInDown(
@@ -662,13 +650,13 @@ class _CreatePoemScreenState extends State<CreatePoemScreen> {
                           Icon(
                             Icons.edit_note_rounded,
                             size: 48,
-                            color: Colors.white.withValues(alpha: 0.9),
+                            color: context.brandOnGradientColor.withValues(alpha: 0.9),
                           ),
                           const SizedBox(height: 8),
-                          const Text(
+                          Text(
                             'نشر قصيدة جديدة',
                             style: TextStyle(
-                              color: Colors.white,
+                              color: context.brandOnGradientColor,
                               fontSize: 24,
                               fontWeight: FontWeight.bold,
                             ),
@@ -724,19 +712,18 @@ class _CreatePoemScreenState extends State<CreatePoemScreen> {
                       child: Container(
                         padding: const EdgeInsets.symmetric(horizontal: 16),
                         decoration: BoxDecoration(
-                          color: Theme.of(context).colorScheme.surface,
+                          color: context.cardSurfaceColor,
                           borderRadius: BorderRadius.circular(16),
                           border: Border.all(
-                              color: AppColors.primary
-                                  .withValues(alpha: isDark ? 0.2 : 0.3)),
-                          boxShadow: [AppColors.cardShadow],
+                              color: context.borderStrongColor.withValues(alpha: 0.55)),
+                          boxShadow: [context.cardShadow],
                         ),
                         child: DropdownButtonHideUnderline(
                           child: DropdownButton<String>(
                             value: selectedType,
                             isExpanded: true,
                             icon: Icon(Icons.arrow_drop_down,
-                                color: AppColors.primary),
+                                color: context.brandTextColor),
                             style: TextStyle(
                               fontSize: 16,
                               color: context.primaryText,
@@ -793,16 +780,15 @@ class _CreatePoemScreenState extends State<CreatePoemScreen> {
                       delay: const Duration(milliseconds: 800),
                       child: Container(
                         decoration: BoxDecoration(
-                          color: Theme.of(context).colorScheme.surface,
+                          color: context.cardSurfaceColor,
                           borderRadius: BorderRadius.circular(16),
                           border: Border.all(
                             color: hasAudio
-                                ? Colors.purple
-                                : AppColors.primary
-                                    .withValues(alpha: isDark ? 0.2 : 0.3),
+                                ? Theme.of(context).colorScheme.tertiary
+                                : context.borderStrongColor.withValues(alpha: 0.55),
                             width: 2,
                           ),
-                          boxShadow: [AppColors.cardShadow],
+                          boxShadow: [context.cardShadow],
                         ),
                         child: Padding(
                           padding: const EdgeInsets.all(16),
@@ -814,7 +800,7 @@ class _CreatePoemScreenState extends State<CreatePoemScreen> {
                                   Icon(
                                     Icons.mic,
                                     color: hasAudio
-                                        ? Colors.purple
+                                        ? Theme.of(context).colorScheme.tertiary
                                         : context.secondaryText,
                                     size: 24,
                                   ),
@@ -851,10 +837,10 @@ class _CreatePoemScreenState extends State<CreatePoemScreen> {
                                 Container(
                                   padding: const EdgeInsets.all(12),
                                   decoration: BoxDecoration(
-                                    color: Colors.purple.withValues(alpha: 0.1),
+                                    color: Theme.of(context).colorScheme.tertiary.withValues(alpha: 0.1),
                                     borderRadius: BorderRadius.circular(12),
                                     border: Border.all(
-                                        color: Colors.purple
+                                        color: Theme.of(context).colorScheme.tertiary
                                             .withValues(alpha: 0.3)),
                                   ),
                                   child: Column(
@@ -868,8 +854,8 @@ class _CreatePoemScreenState extends State<CreatePoemScreen> {
                                                 ? Icons.check_circle
                                                 : Icons.mic_none,
                                             color: _uploadedAudioUrl != null
-                                                ? Colors.green
-                                                : Colors.purple,
+                                                ? context.successColor
+                                                : Theme.of(context).colorScheme.tertiary,
                                             size: 20,
                                           ),
                                           const SizedBox(width: 8),
@@ -887,15 +873,15 @@ class _CreatePoemScreenState extends State<CreatePoemScreen> {
                                                     fontWeight: FontWeight.w600,
                                                     color: _uploadedAudioUrl !=
                                                             null
-                                                        ? Colors.green
-                                                        : Colors.purple,
+                                                        ? context.successColor
+                                                        : Theme.of(context).colorScheme.tertiary,
                                                   ),
                                                 ),
                                                 Text(
                                                   _recordedAudio!.readableSize,
                                                   style: TextStyle(
                                                     fontSize: 12,
-                                                    color: Colors.purple
+                                                    color: Theme.of(context).colorScheme.tertiary
                                                         .withValues(alpha: 0.7),
                                                   ),
                                                 ),
@@ -931,11 +917,11 @@ class _CreatePoemScreenState extends State<CreatePoemScreen> {
                                             children: [
                                               LinearProgressIndicator(
                                                 value: _audioUploadProgress,
-                                                backgroundColor: Colors.purple
+                                                backgroundColor: Theme.of(context).colorScheme.tertiary
                                                     .withValues(alpha: 0.2),
                                                 valueColor:
-                                                    const AlwaysStoppedAnimation<
-                                                        Color>(Colors.purple),
+                                                    AlwaysStoppedAnimation<Color>(
+                                                        Theme.of(context).colorScheme.tertiary),
                                               ),
                                               const SizedBox(height: 4),
                                               Row(
@@ -967,14 +953,14 @@ class _CreatePoemScreenState extends State<CreatePoemScreen> {
                                           child: Row(
                                             children: [
                                               Icon(Icons.check_circle,
-                                                  color: Colors.green,
+                                                  color: context.successColor,
                                                   size: 16),
                                               const SizedBox(width: 8),
                                               Text(
                                                 'تم رفع الملف الصوتي بنجاح',
-                                                style: const TextStyle(
+                                                style: TextStyle(
                                                     fontSize: 12,
-                                                    color: Colors.green),
+                                                    color: context.successColor),
                                               ),
                                             ],
                                           ),
@@ -1001,9 +987,11 @@ class _CreatePoemScreenState extends State<CreatePoemScreen> {
                                       ),
                                       style: ElevatedButton.styleFrom(
                                         backgroundColor: isRecording
-                                            ? Colors.red
-                                            : Colors.purple,
-                                        foregroundColor: Colors.white,
+                                            ? Theme.of(context).colorScheme.errorContainer
+                                            : Theme.of(context).colorScheme.tertiaryContainer,
+                                        foregroundColor: isRecording
+                                            ? Theme.of(context).colorScheme.onErrorContainer
+                                            : Theme.of(context).colorScheme.onTertiaryContainer,
                                         padding: const EdgeInsets.symmetric(
                                             vertical: 12),
                                         shape: RoundedRectangleBorder(
@@ -1027,16 +1015,15 @@ class _CreatePoemScreenState extends State<CreatePoemScreen> {
                       delay: const Duration(milliseconds: 900),
                       child: Container(
                         decoration: BoxDecoration(
-                          color: Theme.of(context).colorScheme.surface,
+                          color: context.cardSurfaceColor,
                           borderRadius: BorderRadius.circular(16),
                           border: Border.all(
                             color: hasMusic
-                                ? Colors.purple
-                                : AppColors.primary
-                                    .withValues(alpha: isDark ? 0.2 : 0.3),
+                                ? Theme.of(context).colorScheme.tertiary
+                                : context.borderStrongColor.withValues(alpha: 0.55),
                             width: 2,
                           ),
-                          boxShadow: [AppColors.cardShadow],
+                          boxShadow: [context.cardShadow],
                         ),
                         child: CheckboxListTile(
                           value: hasMusic,
@@ -1062,10 +1049,10 @@ class _CreatePoemScreenState extends State<CreatePoemScreen> {
                           secondary: Icon(
                             Icons.music_note,
                             color: hasMusic
-                                ? Colors.purple
+                                ? Theme.of(context).colorScheme.tertiary
                                 : context.secondaryText,
                           ),
-                          activeColor: Colors.purple,
+                          activeColor: Theme.of(context).colorScheme.tertiary,
                         ),
                       ),
                     ),
@@ -1077,16 +1064,15 @@ class _CreatePoemScreenState extends State<CreatePoemScreen> {
                       delay: const Duration(milliseconds: 950),
                       child: Container(
                         decoration: BoxDecoration(
-                          color: Theme.of(context).colorScheme.surface,
+                          color: context.cardSurfaceColor,
                           borderRadius: BorderRadius.circular(16),
                           border: Border.all(
                             color: hasVideo
-                                ? Colors.cyan
-                                : AppColors.primary
-                                    .withValues(alpha: isDark ? 0.2 : 0.3),
+                                ? context.infoColor
+                                : context.borderStrongColor.withValues(alpha: 0.55),
                             width: 2,
                           ),
-                          boxShadow: [AppColors.cardShadow],
+                          boxShadow: [context.cardShadow],
                         ),
                         child: Padding(
                           padding: const EdgeInsets.all(16),
@@ -1098,7 +1084,7 @@ class _CreatePoemScreenState extends State<CreatePoemScreen> {
                                   Icon(
                                     Icons.videocam,
                                     color: hasVideo
-                                        ? Colors.cyan
+                                        ? context.infoColor
                                         : context.secondaryText,
                                     size: 24,
                                   ),
@@ -1134,11 +1120,11 @@ class _CreatePoemScreenState extends State<CreatePoemScreen> {
                                 Container(
                                   padding: const EdgeInsets.all(12),
                                   decoration: BoxDecoration(
-                                    color: Colors.cyan.withValues(alpha: 0.1),
+                                    color: context.infoColor.withValues(alpha: 0.1),
                                     borderRadius: BorderRadius.circular(12),
                                     border: Border.all(
                                         color:
-                                            Colors.cyan.withValues(alpha: 0.3)),
+                                            context.infoColor.withValues(alpha: 0.3)),
                                   ),
                                   child: Column(
                                     crossAxisAlignment:
@@ -1151,8 +1137,8 @@ class _CreatePoemScreenState extends State<CreatePoemScreen> {
                                                 ? Icons.check_circle
                                                 : Icons.video_file,
                                             color: _uploadedVideoUrl != null
-                                                ? Colors.green
-                                                : Colors.cyan,
+                                                ? context.successColor
+                                                : context.infoColor,
                                             size: 20,
                                           ),
                                           const SizedBox(width: 8),
@@ -1170,8 +1156,8 @@ class _CreatePoemScreenState extends State<CreatePoemScreen> {
                                                     fontWeight: FontWeight.w600,
                                                     color: _uploadedVideoUrl !=
                                                             null
-                                                        ? Colors.green
-                                                        : Colors.cyan,
+                                                        ? context.successColor
+                                                        : context.infoColor,
                                                   ),
                                                 ),
                                                 FutureBuilder<int>(
@@ -1187,7 +1173,7 @@ class _CreatePoemScreenState extends State<CreatePoemScreen> {
                                                             snapshot.data!),
                                                         style: TextStyle(
                                                           fontSize: 12,
-                                                          color: Colors.cyan
+                                                          color: context.infoColor
                                                               .withValues(
                                                                   alpha: 0.7),
                                                         ),
@@ -1229,11 +1215,11 @@ class _CreatePoemScreenState extends State<CreatePoemScreen> {
                                             children: [
                                               LinearProgressIndicator(
                                                 value: _videoUploadProgress,
-                                                backgroundColor: Colors.cyan
+                                                backgroundColor: context.infoColor
                                                     .withValues(alpha: 0.2),
                                                 valueColor:
-                                                    const AlwaysStoppedAnimation<
-                                                        Color>(Colors.cyan),
+                                                    AlwaysStoppedAnimation<Color>(
+                                                        context.infoColor),
                                               ),
                                               const SizedBox(height: 4),
                                               Row(
@@ -1265,14 +1251,14 @@ class _CreatePoemScreenState extends State<CreatePoemScreen> {
                                           child: Row(
                                             children: [
                                               Icon(Icons.check_circle,
-                                                  color: Colors.green,
+                                                  color: context.successColor,
                                                   size: 16),
                                               const SizedBox(width: 8),
                                               Text(
                                                 'تم رفع الفيديو بنجاح',
-                                                style: const TextStyle(
+                                                style: TextStyle(
                                                     fontSize: 12,
-                                                    color: Colors.green),
+                                                    color: context.successColor),
                                               ),
                                             ],
                                           ),
@@ -1290,8 +1276,8 @@ class _CreatePoemScreenState extends State<CreatePoemScreen> {
                                       icon: const Icon(Icons.video_library),
                                       label: const Text('اختر فيديو'),
                                       style: ElevatedButton.styleFrom(
-                                        backgroundColor: Colors.cyan,
-                                        foregroundColor: Colors.white,
+                                        backgroundColor: context.infoContainerColor,
+                                        foregroundColor: context.onInfoContainerColor,
                                         padding: const EdgeInsets.symmetric(
                                             vertical: 12),
                                         shape: RoundedRectangleBorder(
@@ -1342,16 +1328,16 @@ class _CreatePoemScreenState extends State<CreatePoemScreen> {
                             shape: RoundedRectangleBorder(
                               borderRadius: BorderRadius.circular(16),
                             ),
-                            disabledBackgroundColor: Colors.grey.shade300,
+                            disabledBackgroundColor: context.semanticColors.surfaceSubtle,
                           ),
                           child: Ink(
                             decoration: BoxDecoration(
                               gradient:
-                                  _isPublishing ? null : AppColors.goldGradient,
+                                  _isPublishing ? null : context.brandGradient,
                               color:
-                                  _isPublishing ? Colors.grey.shade300 : null,
+                                  _isPublishing ? context.semanticColors.surfaceSubtle : null,
                               borderRadius: BorderRadius.circular(16),
-                              boxShadow: [AppColors.goldShadow],
+                              boxShadow: [context.subtleShadow],
                             ),
                             child: Container(
                               alignment: Alignment.center,
@@ -1367,32 +1353,35 @@ class _CreatePoemScreenState extends State<CreatePoemScreen> {
                                             strokeWidth: 2,
                                             valueColor:
                                                 AlwaysStoppedAnimation<Color>(
-                                              AppColors.primaryGold,
+                                              context.brandTextColor,
                                             ),
                                           ),
                                         ),
-                                        SizedBox(width: 12),
+                                        const SizedBox(width: 12),
                                         Text(
                                           'جاري النشر...',
                                           style: TextStyle(
-                                            color: Colors.grey.shade700,
+                                            color: context.secondaryText,
                                             fontSize: 18,
                                             fontWeight: FontWeight.bold,
                                           ),
                                         ),
                                       ],
                                     )
-                                  : const Row(
+                                  : Row(
                                       mainAxisAlignment:
                                           MainAxisAlignment.center,
                                       children: [
-                                        Icon(Icons.publish,
-                                            color: Colors.white, size: 24),
-                                        SizedBox(width: 12),
+                                        Icon(
+                                          Icons.publish,
+                                          color: context.brandOnGradientColor,
+                                          size: 24,
+                                        ),
+                                        const SizedBox(width: 12),
                                         Text(
                                           'نشر القصيدة',
                                           style: TextStyle(
-                                            color: Colors.white,
+                                            color: context.brandOnGradientColor,
                                             fontSize: 18,
                                             fontWeight: FontWeight.bold,
                                           ),
@@ -1417,32 +1406,23 @@ class _CreatePoemScreenState extends State<CreatePoemScreen> {
   }
 
   Widget _buildSectionTitle(String title, IconData icon) {
-    final isDark = Theme.of(context).brightness == Brightness.dark;
+    final semantic = context.semanticColors;
 
     return Row(
       children: [
         Container(
           padding: const EdgeInsets.all(8),
           decoration: BoxDecoration(
-            gradient: AppColors.goldGradient,
+            gradient: context.brandGradient,
             borderRadius: BorderRadius.circular(8),
           ),
-          child: Icon(icon, color: Colors.white, size: 20),
+          child: Icon(icon, color: semantic.brandOnGradient, size: 20),
         ),
         const SizedBox(width: 12),
         Text(
           title,
           style: Theme.of(context).textTheme.titleLarge?.copyWith(
-                    color: isDark
-                        ? Colors.white.withValues(alpha: 0.95)
-                        : AppColors.textDark,
-                  ) ??
-              TextStyle(
-                fontSize: 18,
-                fontWeight: FontWeight.bold,
-                color: isDark
-                    ? Colors.white.withValues(alpha: 0.95)
-                    : AppColors.textDark,
+                color: semantic.textPrimary,
               ),
         ),
       ],
@@ -1455,13 +1435,17 @@ class _CreatePoemScreenState extends State<CreatePoemScreen> {
     required int maxLines,
     String? fontFamily,
   }) {
-    final isDark = Theme.of(context).brightness == Brightness.dark;
+    final semantic = context.semanticColors;
+    final scheme = Theme.of(context).colorScheme;
+    final textColor =
+        fontFamily == 'Amiri' ? semantic.poetryText : semantic.textPrimary;
 
     return Container(
       decoration: BoxDecoration(
-        color: Theme.of(context).colorScheme.surface,
+        color: semantic.cardSurface,
         borderRadius: BorderRadius.circular(16),
-        boxShadow: [AppColors.cardShadow],
+        border: Border.all(color: semantic.borderSubtle),
+        boxShadow: [context.subtleShadow],
       ),
       child: TextField(
         controller: controller,
@@ -1470,32 +1454,29 @@ class _CreatePoemScreenState extends State<CreatePoemScreen> {
           fontSize: 16,
           height: 1.8,
           fontFamily: fontFamily,
-          color: isDark
-              ? Colors.white.withValues(alpha: 0.95)
-              : AppColors.textDark,
+          color: textColor,
         ),
         decoration: InputDecoration(
           hintText: hint,
           hintStyle: TextStyle(
-            color: isDark ? Colors.grey[400] : Colors.grey[500],
+            color: semantic.textHint,
             fontSize: 16,
           ),
           filled: true,
-          fillColor:
-              isDark ? Colors.black.withValues(alpha: 0.1) : Colors.transparent,
+          fillColor: semantic.inputFill,
           border: OutlineInputBorder(
             borderRadius: BorderRadius.circular(16),
-            borderSide: BorderSide(
-                color: AppColors.primary.withValues(alpha: isDark ? 0.2 : 0.3)),
+            borderSide:
+                BorderSide(color: semantic.borderStrong.withValues(alpha: 0.55)),
           ),
           enabledBorder: OutlineInputBorder(
             borderRadius: BorderRadius.circular(16),
-            borderSide: BorderSide(
-                color: AppColors.primary.withValues(alpha: isDark ? 0.2 : 0.3)),
+            borderSide:
+                BorderSide(color: semantic.borderStrong.withValues(alpha: 0.55)),
           ),
           focusedBorder: OutlineInputBorder(
             borderRadius: BorderRadius.circular(16),
-            borderSide: BorderSide(color: AppColors.primary, width: 2),
+            borderSide: BorderSide(color: scheme.primary, width: 2),
           ),
           contentPadding: const EdgeInsets.all(16),
         ),

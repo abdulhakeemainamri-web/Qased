@@ -4,11 +4,10 @@ import 'package:flutter/services.dart';
 import 'package:image_picker/image_picker.dart';
 import 'package:animate_do/animate_do.dart';
 import 'package:provider/provider.dart';
-import '../../core/theme/app_colors.dart';
+import '../../core/theme/app_semantic_colors.dart';
 import '../../core/models/user_model.dart';
 import '../../core/services/storage_upload_service.dart';
 import '../../core/providers/auth_provider.dart';
-import '../../core/widgets/theme_extensions.dart';
 import '../../core/widgets/offline_indicator.dart';
 import '../../core/utils/image_helper.dart';
 
@@ -226,12 +225,12 @@ class _EditProfileScreenState extends State<EditProfileScreen> {
                               decoration: BoxDecoration(
                                 shape: BoxShape.circle,
                                 border: Border.all(
-                                  color: AppColors.primary,
+                                  color: context.brandTextColor,
                                   width: 3,
                                 ),
                                 boxShadow: [
                                   BoxShadow(
-                                    color: AppColors.primary
+                                    color: context.brandTextColor
                                         .withValues(alpha: 0.2),
                                     blurRadius: 20,
                                     spreadRadius: 2,
@@ -265,18 +264,18 @@ class _EditProfileScreenState extends State<EditProfileScreen> {
                             child: Container(
                               decoration: BoxDecoration(
                                 shape: BoxShape.circle,
-                                color: AppColors.primary,
+                                color: context.brandTextColor,
                                 boxShadow: [
                                   BoxShadow(
-                                    color: Colors.black.withValues(alpha: 0.2),
+                                    color: context.semanticColors.shadowColor,
                                     blurRadius: 8,
                                   ),
                                 ],
                               ),
                               padding: const EdgeInsets.all(8),
-                              child: const Icon(
+                              child: Icon(
                                 Icons.camera_alt,
-                                color: Colors.white,
+                                color: context.brandOnFilledColor,
                                 size: 20,
                               ),
                             ),
@@ -344,7 +343,7 @@ class _EditProfileScreenState extends State<EditProfileScreen> {
                 child: Text(
                   'فصل بين المدارس بفواصل (،)',
                   style: TextStyle(
-                    color: AppColors.textSecondary,
+                    color: context.secondaryText,
                     fontSize: 12,
                   ),
                 ),
@@ -437,7 +436,7 @@ class _EditProfileScreenState extends State<EditProfileScreen> {
                     Expanded(
                       child: Container(
                         decoration: BoxDecoration(
-                          gradient: AppColors.goldGradient,
+                          gradient: context.brandGradient,
                           borderRadius: BorderRadius.circular(12),
                         ),
                         child: ElevatedButton(
@@ -451,20 +450,20 @@ class _EditProfileScreenState extends State<EditProfileScreen> {
                             ),
                           ),
                           child: _isLoading
-                              ? const SizedBox(
+                              ? SizedBox(
                                   height: 20,
                                   width: 20,
                                   child: CircularProgressIndicator(
                                     strokeWidth: 2,
                                     valueColor: AlwaysStoppedAnimation<Color>(
-                                      Colors.white,
+                                      context.brandOnGradientColor,
                                     ),
                                   ),
                                 )
-                              : const Text(
+                              : Text(
                                   'حفظ التغييرات',
                                   style: TextStyle(
-                                    color: Colors.white,
+                                    color: context.brandOnGradientColor,
                                     fontSize: 16,
                                     fontWeight: FontWeight.bold,
                                     fontFamily: 'Cairo',
@@ -513,7 +512,7 @@ class _EditProfileScreenState extends State<EditProfileScreen> {
             color: context.hintText,
             fontFamily: 'Cairo',
           ),
-          prefixIcon: Icon(icon, color: AppColors.primary),
+          prefixIcon: Icon(icon, color: context.brandTextColor),
           border: OutlineInputBorder(
             borderRadius: BorderRadius.circular(12),
             borderSide: BorderSide(color: context.borderColor),
@@ -524,7 +523,7 @@ class _EditProfileScreenState extends State<EditProfileScreen> {
           ),
           focusedBorder: OutlineInputBorder(
             borderRadius: BorderRadius.circular(12),
-            borderSide: BorderSide(color: AppColors.primary, width: 2),
+            borderSide: BorderSide(color: context.brandTextColor, width: 2),
           ),
           contentPadding: const EdgeInsets.symmetric(
             horizontal: 16,

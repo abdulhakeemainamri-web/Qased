@@ -2,7 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:animate_do/animate_do.dart';
 import 'package:provider/provider.dart';
-import '../../core/theme/app_colors.dart';
+import '../../core/theme/app_semantic_colors.dart';
 import '../../core/providers/auth_provider.dart';
 import '../../core/widgets/app_logo.dart';
 import '../../core/widgets/theme_extensions.dart';
@@ -90,27 +90,12 @@ class _AuthScreenState extends State<AuthScreen>
 
   @override
   Widget build(BuildContext context) {
-    final isDark = Theme.of(context).brightness == Brightness.dark;
-    
     return GestureDetector(
       onTap: () => FocusScope.of(context).unfocus(),
       child: Scaffold(
-        backgroundColor: Theme.of(context).scaffoldBackgroundColor,
         body: Container(
           decoration: BoxDecoration(
-            gradient: LinearGradient(
-              begin: Alignment.topCenter,
-              end: Alignment.bottomCenter,
-              colors: isDark
-                  ? [
-                      Theme.of(context).scaffoldBackgroundColor,
-                      Theme.of(context).scaffoldBackgroundColor,
-                    ]
-                  : [
-                      AppColors.backgroundLight,
-                      AppColors.secondaryCream,
-                    ],
-            ),
+            gradient: context.semanticColors.backgroundGradient,
           ),
           child: SafeArea(
             child: Column(
@@ -135,7 +120,8 @@ class _AuthScreenState extends State<AuthScreen>
   }
 
   Widget _buildHeader() {
-    final isDark = Theme.of(context).brightness == Brightness.dark;
+    final theme = Theme.of(context);
+    final semantic = context.semanticColors;
     return FadeInDown(
       duration: const Duration(milliseconds: 800),
       child: Container(
@@ -145,7 +131,7 @@ class _AuthScreenState extends State<AuthScreen>
             // شعار التطبيق الرسمي
             AppLogo(
               size: 108,
-              onDarkBackground: isDark,
+              onDarkBackground: context.isDarkContent,
             ),
 
             const SizedBox(height: 14),
@@ -153,11 +139,9 @@ class _AuthScreenState extends State<AuthScreen>
             // العنوان
             Text(
               'اتحاد الشعراء',
-              style: TextStyle(
+              style: theme.textTheme.displaySmall?.copyWith(
+                color: semantic.brandText,
                 fontSize: 32,
-                fontWeight: FontWeight.bold,
-                color: isDark ? AppColors.primaryGold : AppColors.neutralBrown,
-                fontFamily: 'Amiri',
               ),
             ),
 
@@ -165,12 +149,8 @@ class _AuthScreenState extends State<AuthScreen>
 
             Text(
               'منصة الشعراء العرب',
-              style: TextStyle(
-                fontSize: 15,
-                color: isDark
-                    ? AppColors.textLight.withValues(alpha: 0.78)
-                    : AppColors.textSecondary,
-                fontFamily: 'Cairo',
+              style: theme.textTheme.bodyMedium?.copyWith(
+                color: semantic.textSecondary,
               ),
             ),
           ],
@@ -185,23 +165,21 @@ class _AuthScreenState extends State<AuthScreen>
       child: Container(
         margin: const EdgeInsets.symmetric(horizontal: 20),
         decoration: BoxDecoration(
-          color: Colors.white,
+          color: context.cardSurfaceColor,
           borderRadius: BorderRadius.circular(15),
-          boxShadow: [AppColors.cardShadow],
+          border: Border.all(color: context.borderSubtleColor),
+          boxShadow: [context.cardShadow],
         ),
         child: TabBar(
           controller: _tabController,
           indicator: BoxDecoration(
-            gradient: AppColors.goldGradient,
+            gradient: context.brandGradient,
             borderRadius: BorderRadius.circular(15),
           ),
-          labelColor: Colors.white,
-          unselectedLabelColor: AppColors.textSecondary,
-          labelStyle: const TextStyle(
-            fontSize: 16,
-            fontWeight: FontWeight.bold,
-            fontFamily: 'Cairo',
-          ),
+          labelColor: context.brandOnGradientColor,
+          unselectedLabelColor: context.secondaryText,
+          dividerColor: context.borderSubtleColor,
+          labelStyle: Theme.of(context).textTheme.labelLarge,
           tabs: const [
             Tab(text: 'تسجيل الدخول'),
             Tab(text: 'حساب جديد'),
@@ -255,12 +233,9 @@ class _AuthScreenState extends State<AuthScreen>
                 alignment: Alignment.centerLeft,
                 child: TextButton(
                   onPressed: _handleForgotPassword,
-                  child: const Text(
+                  child: Text(
                     'نسيت كلمة المرور؟',
-                    style: TextStyle(
-                      color: AppColors.primaryGold,
-                      fontFamily: 'Cairo',
-                    ),
+                    style: TextStyle(color: context.brandTextColor),
                   ),
                 ),
               ),
@@ -375,7 +350,7 @@ class _AuthScreenState extends State<AuthScreen>
             color: ctx.borderColor,
             width: 1,
           ),
-          boxShadow: [AppColors.cardShadow],
+          boxShadow: [ctx.cardShadow],
         ),
         child: Row(
           children: [
@@ -415,7 +390,7 @@ class _AuthScreenState extends State<AuthScreen>
       child: Container(
         padding: const EdgeInsets.symmetric(vertical: 15),
         decoration: BoxDecoration(
-          gradient: isSelected ? AppColors.goldGradient : null,
+          gradient: isSelected ? context.brandGradient : null,
           borderRadius: BorderRadius.circular(10),
         ),
         child: Row(
@@ -423,7 +398,7 @@ class _AuthScreenState extends State<AuthScreen>
           children: [
             Icon(
               icon,
-              color: isSelected ? Colors.white : AppColors.textSecondary,
+              color: isSelected ? context.brandOnGradientColor : context.secondaryText,
               size: 22,
             ),
             const SizedBox(width: 8),
@@ -432,7 +407,7 @@ class _AuthScreenState extends State<AuthScreen>
               style: TextStyle(
                 fontSize: 16,
                 fontWeight: FontWeight.bold,
-                color: isSelected ? Colors.white : AppColors.textSecondary,
+                color: isSelected ? context.brandOnGradientColor : context.secondaryText,
                 fontFamily: 'Cairo',
               ),
             ),
@@ -466,7 +441,7 @@ class _AuthScreenState extends State<AuthScreen>
               color: ctx.cardBackground,
               borderRadius: BorderRadius.circular(12),
               border: hasError
-                  ? Border.all(color: Colors.red[400]!, width: 1.5)
+                  ? Border.all(color: ctx.errorColor, width: 1.5)
                   : Border.all(
                       color: ctx.borderColor,
                       width: 1,
@@ -474,30 +449,25 @@ class _AuthScreenState extends State<AuthScreen>
               boxShadow: hasError
                   ? [
                       BoxShadow(
-                        color: Colors.red.withValues(alpha: 0.2),
+                        color: ctx.errorColor.withValues(alpha: 0.18),
                         blurRadius: 8,
                         offset: const Offset(0, 2),
                       ),
                     ]
-                  : [AppColors.cardShadow],
+                  : [ctx.cardShadow],
             ),
             child: TextFormField(
               controller: controller,
               obscureText: isPassword && !(isPasswordVisible ?? false),
               keyboardType: keyboardType,
               focusNode: focusNode,
-              style: TextStyle(
-                fontFamily: 'Cairo',
-                fontSize: 16,
-                color: ctx.primaryText,
-              ),
+              style: Theme.of(ctx).textTheme.bodyMedium,
               decoration: InputDecoration(
                 labelText: label,
-                labelStyle: TextStyle(
-                  fontFamily: 'Cairo',
+                labelStyle: Theme.of(ctx).textTheme.labelMedium?.copyWith(
                   color: ctx.secondaryText,
                 ),
-                prefixIcon: Icon(icon, color: AppColors.primaryGold),
+                prefixIcon: Icon(icon, color: ctx.brandTextColor),
                 suffixIcon: isPassword
                     ? IconButton(
                         icon: Icon(
@@ -527,15 +497,14 @@ class _AuthScreenState extends State<AuthScreen>
           const SizedBox(height: 8),
           Row(
             children: [
-              Icon(Icons.error_outline, color: Colors.red[400], size: 16),
+              Icon(Icons.error_outline, color: ctx.errorColor, size: 16),
               const SizedBox(width: 6),
               Expanded(
                 child: Text(
                   errorText,
-                  style: TextStyle(
-                    fontSize: 12,
-                    color: Colors.red[400],
-                    fontFamily: 'Cairo',
+                  style: Theme.of(ctx).textTheme.bodySmall?.copyWith(
+                    color: ctx.errorColor,
+                    fontWeight: FontWeight.w600,
                   ),
                 ),
               ),
@@ -564,7 +533,7 @@ class _AuthScreenState extends State<AuthScreen>
           child: LinearProgressIndicator(
             value: strength / 3,
             minHeight: 4,
-            backgroundColor: Colors.grey[300],
+            backgroundColor: context.semanticColors.borderSubtle,
             valueColor: AlwaysStoppedAnimation<Color>(color),
           ),
         ),
@@ -598,15 +567,16 @@ class _AuthScreenState extends State<AuthScreen>
   }
 
   Color _getPasswordStrengthColor(int strength) {
+    final semantic = context.semanticColors;
     switch (strength) {
       case 1:
-        return Colors.red[400]!;
+        return semantic.like;
       case 2:
-        return Colors.orange[400]!;
+        return semantic.warning;
       case 3:
-        return Colors.green[400]!;
+        return semantic.success;
       default:
-        return Colors.grey[400]!;
+        return semantic.textTertiary;
     }
   }
 
@@ -632,14 +602,15 @@ class _AuthScreenState extends State<AuthScreen>
       width: double.infinity,
       height: 55,
       decoration: BoxDecoration(
-        gradient: AppColors.goldGradient,
+        gradient: context.brandGradient,
         borderRadius: BorderRadius.circular(12),
-        boxShadow: [AppColors.goldShadow],
+        boxShadow: [context.cardShadow],
       ),
       child: ElevatedButton(
         onPressed: isLoading ? null : onPressed,
         style: ElevatedButton.styleFrom(
           backgroundColor: Colors.transparent,
+          foregroundColor: context.brandOnGradientColor,
           shadowColor: Colors.transparent,
           shape: RoundedRectangleBorder(
             borderRadius: BorderRadius.circular(12),
@@ -647,21 +618,22 @@ class _AuthScreenState extends State<AuthScreen>
           disabledBackgroundColor: Colors.transparent,
         ),
         child: isLoading
-            ? const SizedBox(
+            ? SizedBox(
                 height: 24,
                 width: 24,
                 child: CircularProgressIndicator(
                   strokeWidth: 3,
-                  valueColor: AlwaysStoppedAnimation<Color>(Colors.white),
+                  valueColor: AlwaysStoppedAnimation<Color>(
+                    context.brandOnGradientColor,
+                  ),
                 ),
               )
             : Text(
                 text,
-                style: const TextStyle(
+                style: TextStyle(
                   fontSize: 18,
                   fontWeight: FontWeight.bold,
-                  color: Colors.white,
-                  fontFamily: 'Cairo',
+                  color: context.brandOnGradientColor,
                 ),
               ),
       ),
@@ -731,9 +703,9 @@ class _AuthScreenState extends State<AuthScreen>
     return showDialog<bool>(
       context: context,
       builder: (context) => AlertDialog(
-        title: const Row(
+        title: Row(
           children: [
-            Icon(Icons.cloud_off, color: Colors.orange, size: 22),
+            Icon(Icons.cloud_off, color: context.warningColor, size: 22),
             SizedBox(width: 8),
             Expanded(child: Text('تعذر تسجيل الدخول السحابي')),
           ],
@@ -755,13 +727,13 @@ class _AuthScreenState extends State<AuthScreen>
               Container(
                 padding: const EdgeInsets.all(12),
                 decoration: BoxDecoration(
-                  color: Colors.blue[50],
+                  color: context.infoContainerColor,
                   borderRadius: BorderRadius.circular(8),
-                  border: Border.all(color: Colors.blue[200]!),
+                  border: Border.all(color: context.infoColor.withValues(alpha: 0.35)),
                 ),
-                child: const Row(
+                child: Row(
                   children: [
-                    Icon(Icons.storage, color: Colors.blue, size: 20),
+                    Icon(Icons.storage, color: context.onInfoContainerColor, size: 20),
                     SizedBox(width: 8),
                     Expanded(
                       child: Text(
@@ -769,7 +741,7 @@ class _AuthScreenState extends State<AuthScreen>
                         'يُفتح بالبريد فقط دون كلمة مرور، وحالته "محلي" وليست سحابية.',
                         style: TextStyle(
                           fontSize: 12,
-                          color: Colors.blue,
+                          color: context.onInfoContainerColor,
                           fontFamily: 'Cairo',
                         ),
                       ),
@@ -790,10 +762,10 @@ class _AuthScreenState extends State<AuthScreen>
           ),
           TextButton(
             onPressed: () => Navigator.pop(context, true),
-            child: const Text(
+            child: Text(
               'دخول محلي',
               style: TextStyle(
-                color: Colors.blue,
+                color: context.infoColor,
                 fontWeight: FontWeight.bold,
                 fontFamily: 'Cairo',
               ),
@@ -880,9 +852,9 @@ class _AuthScreenState extends State<AuthScreen>
     return showDialog<bool>(
       context: context,
       builder: (context) => AlertDialog(
-        title: const Row(
+        title: Row(
           children: [
-            Icon(Icons.cloud_off, color: Colors.orange, size: 22),
+            Icon(Icons.cloud_off, color: context.warningColor, size: 22),
             SizedBox(width: 8),
             Expanded(child: Text('تعذر إنشاء الحساب السحابي')),
           ],
@@ -904,13 +876,13 @@ class _AuthScreenState extends State<AuthScreen>
               Container(
                 padding: const EdgeInsets.all(12),
                 decoration: BoxDecoration(
-                  color: Colors.blue[50],
+                  color: context.infoContainerColor,
                   borderRadius: BorderRadius.circular(8),
-                  border: Border.all(color: Colors.blue[200]!),
+                  border: Border.all(color: context.infoColor.withValues(alpha: 0.35)),
                 ),
-                child: const Row(
+                child: Row(
                   children: [
-                    Icon(Icons.storage, color: Colors.blue, size: 20),
+                    Icon(Icons.storage, color: context.onInfoContainerColor, size: 20),
                     SizedBox(width: 8),
                     Expanded(
                       child: Text(
@@ -918,7 +890,7 @@ class _AuthScreenState extends State<AuthScreen>
                         'لن يُنشأ في السحابة، وحالته "محلي" وليست سحابية، ولا تُخزَّن كلمة المرور.',
                         style: TextStyle(
                           fontSize: 12,
-                          color: Colors.blue,
+                          color: context.onInfoContainerColor,
                           fontFamily: 'Cairo',
                         ),
                       ),
@@ -939,10 +911,10 @@ class _AuthScreenState extends State<AuthScreen>
           ),
           TextButton(
             onPressed: () => Navigator.pop(context, true),
-            child: const Text(
+            child: Text(
               'إنشاء حساب محلي',
               style: TextStyle(
-                color: Colors.blue,
+                color: context.infoColor,
                 fontWeight: FontWeight.bold,
                 fontFamily: 'Cairo',
               ),
@@ -1104,12 +1076,23 @@ class _AuthScreenState extends State<AuthScreen>
       SnackBar(
         content: Row(
           children: [
-            const Icon(Icons.error_outline, color: Colors.white),
+            Icon(
+              Icons.error_outline,
+              color: Theme.of(context).colorScheme.onErrorContainer,
+            ),
             const SizedBox(width: 12),
-            Expanded(child: Text(message, style: const TextStyle(fontFamily: 'Cairo'))),
+            Expanded(
+              child: Text(
+                message,
+                style: TextStyle(
+                  color: Theme.of(context).colorScheme.onErrorContainer,
+                  fontWeight: FontWeight.w600,
+                ),
+              ),
+            ),
           ],
         ),
-        backgroundColor: Colors.red[600],
+        backgroundColor: Theme.of(context).colorScheme.errorContainer,
         behavior: SnackBarBehavior.floating,
         margin: const EdgeInsets.all(16),
         shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
@@ -1123,12 +1106,23 @@ class _AuthScreenState extends State<AuthScreen>
       SnackBar(
         content: Row(
           children: [
-            const Icon(Icons.check_circle_outline, color: Colors.white),
+            Icon(
+              Icons.check_circle_outline,
+              color: context.onSuccessContainerColor,
+            ),
             const SizedBox(width: 12),
-            Expanded(child: Text(message, style: const TextStyle(fontFamily: 'Cairo'))),
+            Expanded(
+              child: Text(
+                message,
+                style: TextStyle(
+                  color: context.onSuccessContainerColor,
+                  fontWeight: FontWeight.w600,
+                ),
+              ),
+            ),
           ],
         ),
-        backgroundColor: Colors.green[600],
+        backgroundColor: context.successContainerColor,
         behavior: SnackBarBehavior.floating,
         margin: const EdgeInsets.all(16),
         shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
@@ -1141,9 +1135,9 @@ class _AuthScreenState extends State<AuthScreen>
     showDialog(
       context: context,
       builder: (context) => AlertDialog(
-        title: const Row(
+        title: Row(
           children: [
-            Icon(Icons.error_outline, color: Colors.red),
+            Icon(Icons.error_outline, color: context.errorColor),
             SizedBox(width: 8),
             Text('خطأ'),
           ],
@@ -1168,20 +1162,20 @@ class _AuthScreenState extends State<AuthScreen>
                 Container(
                   padding: const EdgeInsets.all(12),
                   decoration: BoxDecoration(
-                    color: Colors.blue[50],
+                    color: context.infoContainerColor,
                     borderRadius: BorderRadius.circular(8),
-                    border: Border.all(color: Colors.blue[200]!),
+                    border: Border.all(color: context.infoColor.withValues(alpha: 0.35)),
                   ),
-                  child: const Row(
+                  child: Row(
                     children: [
-                      Icon(Icons.info, color: Colors.blue, size: 20),
+                      Icon(Icons.info, color: context.onInfoContainerColor, size: 20),
                       SizedBox(width: 8),
                       Expanded(
                         child: Text(
                           'في وضع التطوير، استخدم أي بيانات للاختبار',
                           style: TextStyle(
                             fontSize: 12,
-                            color: Colors.blue,
+                            color: context.onInfoContainerColor,
                             fontFamily: 'Cairo',
                           ),
                         ),
@@ -1226,11 +1220,8 @@ class _AuthScreenState extends State<AuthScreen>
               TextField(
                 controller: emailController,
                 keyboardType: TextInputType.emailAddress,
-                decoration: InputDecoration(
+                decoration: const InputDecoration(
                   labelText: 'البريد الإلكتروني',
-                  border: OutlineInputBorder(
-                    borderRadius: BorderRadius.circular(8),
-                  ),
                 ),
               ),
             ],

@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:cached_network_image/cached_network_image.dart';
+import '../theme/app_semantic_colors.dart';
 
 class ImageHelper {
   /// تحويل آمن لـ URL إلى ImageProvider
@@ -29,18 +30,25 @@ class ImageHelper {
     BoxFit fit = BoxFit.cover,
     String? fallbackAsset,
   }) {
-    final fallback = fallbackAsset ?? 'assets/images/default_poem_image.png';
+    // fallbackAsset is retained for API compatibility. The current bundled
+    // fallback asset is not guaranteed to exist, so placeholders use a
+    // themed neutral surface instead of a fragile DecorationImage lookup.
 
     if (imageUrl == null || imageUrl.isEmpty || !imageUrl.startsWith('http')) {
-      return Container(
-        width: width,
-        height: height,
-        decoration: BoxDecoration(
-          image: DecorationImage(
-            image: AssetImage(fallback),
-            fit: fit,
-          ),
-        ),
+      return Builder(
+        builder: (context) {
+          final semantic = context.semanticColors;
+          return Container(
+            width: width,
+            height: height,
+            color: semantic.surfaceSubtle,
+            child: Icon(
+              Icons.image_outlined,
+              size: 40,
+              color: semantic.iconSecondary,
+            ),
+          );
+        },
       );
     }
 
@@ -52,7 +60,7 @@ class ImageHelper {
       placeholder: (context, url) => Container(
         width: width,
         height: height,
-        color: Colors.grey[300],
+        color: context.semanticColors.shimmerBase,
         child: const Center(
           child: CircularProgressIndicator(strokeWidth: 2),
         ),
@@ -60,16 +68,11 @@ class ImageHelper {
       errorWidget: (context, url, error) => Container(
         width: width,
         height: height,
-        decoration: BoxDecoration(
-          image: DecorationImage(
-            image: AssetImage(fallback),
-            fit: fit,
-          ),
-        ),
+        color: context.semanticColors.surfaceSubtle,
         child: Center(
           child: Icon(
             Icons.broken_image_outlined,
-            color: Colors.grey[400],
+            color: context.semanticColors.iconSecondary,
             size: 40,
           ),
         ),
@@ -83,6 +86,11 @@ class ImageHelper {
     required double radius,
     required Color backgroundColor,
   }) {
+    final iconColor =
+        ThemeData.estimateBrightnessForColor(backgroundColor) ==
+                Brightness.dark
+            ? AppSemanticColors.dark.iconPrimary
+            : AppSemanticColors.light.iconPrimary;
     return CircleAvatar(
       radius: radius,
       backgroundColor: backgroundColor,
@@ -90,7 +98,7 @@ class ImageHelper {
       child: Icon(
         Icons.person_outline,
         size: radius,
-        color: Colors.white.withValues(alpha: 0.3),
+        color: iconColor.withValues(alpha: 0.55),
       ),
     );
   }

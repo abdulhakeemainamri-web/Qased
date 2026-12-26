@@ -1,6 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
-import '../../../core/theme/app_colors.dart';
+import '../../../core/theme/app_semantic_colors.dart';
 
 class HomeFilters extends StatelessWidget {
   final int selectedIndex;
@@ -31,63 +31,56 @@ class HomeFilters extends StatelessWidget {
     );
   }
 
-  Widget _buildEnhancedFilterChip(BuildContext context, String label, int index, IconData icon) {
+  Widget _buildEnhancedFilterChip(
+    BuildContext context,
+    String label,
+    int index,
+    IconData icon,
+  ) {
+    final theme = Theme.of(context);
+    final semantic = context.semanticColors;
     final isSelected = selectedIndex == index;
-    final isDark = Theme.of(context).brightness == Brightness.dark;
+    final foreground =
+        isSelected ? semantic.brandOnGradient : semantic.textPrimary;
 
     return Padding(
       padding: const EdgeInsets.only(left: 8),
-      child: AnimatedContainer(
-        duration: const Duration(milliseconds: 300),
-        curve: Curves.easeInOut,
-        child: Material(
-          color: Colors.transparent,
-          child: InkWell(
-            onTap: () {
-              HapticFeedback.selectionClick();
-              onSelected(index);
-            },
-            borderRadius: BorderRadius.circular(25),
-            child: AnimatedContainer(
-              duration: const Duration(milliseconds: 300),
-              padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
-              decoration: BoxDecoration(
-                gradient: isSelected ? AppColors.goldGradient : null,
-                color: isSelected 
-                    ? null 
-                    : (isDark ? Colors.white.withValues(alpha: 0.05) : Colors.grey.shade100),
-                borderRadius: BorderRadius.circular(25),
-                border: Border.all(
-                  color: isSelected 
-                      ? Colors.transparent 
-                      : (isDark ? Colors.white.withValues(alpha: 0.1) : Colors.grey.shade300),
-                  width: 1,
+      child: Material(
+        color: Colors.transparent,
+        child: InkWell(
+          onTap: () {
+            HapticFeedback.selectionClick();
+            onSelected(index);
+          },
+          borderRadius: BorderRadius.circular(25),
+          child: AnimatedContainer(
+            duration: const Duration(milliseconds: 300),
+            curve: Curves.easeInOut,
+            padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
+            decoration: BoxDecoration(
+              gradient: isSelected ? semantic.brandGradient : null,
+              color: isSelected ? null : semantic.surfaceSubtle,
+              borderRadius: BorderRadius.circular(25),
+              border: Border.all(
+                color: isSelected ? Colors.transparent : semantic.borderSubtle,
+                width: 1,
+              ),
+              boxShadow: isSelected ? [context.subtleShadow] : null,
+            ),
+            child: Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Icon(icon, size: 18, color: foreground),
+                const SizedBox(width: 8),
+                Text(
+                  label,
+                  style: theme.textTheme.labelMedium?.copyWith(
+                    color: foreground,
+                    fontWeight:
+                        isSelected ? FontWeight.w700 : FontWeight.w600,
+                  ),
                 ),
-              ),
-              child: Row(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  Icon(
-                    icon,
-                    size: 18,
-                    color: isSelected 
-                        ? Colors.white 
-                        : (isDark ? Colors.white70 : AppColors.textSecondary),
-                  ),
-                  const SizedBox(width: 8),
-                  Text(
-                    label,
-                    style: TextStyle(
-                      color: isSelected 
-                          ? Colors.white 
-                          : (isDark ? Colors.white : AppColors.textPrimary),
-                      fontFamily: 'Cairo',
-                      fontWeight: isSelected ? FontWeight.bold : FontWeight.w500,
-                      fontSize: 13,
-                    ),
-                  ),
-                ],
-              ),
+              ],
             ),
           ),
         ),
