@@ -77,6 +77,36 @@ void main() {
     });
   });
 
+  group('استمرارية صور القصيدة محلياً (poem_media)', () {
+    test('صور تُحفظ وتُقرأ بالترتيب بعد الإنشاء', () async {
+      final repo = env.locator.poemsRepository;
+      const urls = [
+        'https://cdn.example/img1.jpg',
+        'https://cdn.example/img2.jpg',
+        'https://cdn.example/img3.jpg',
+      ];
+      await repo.createPoem(samplePoem(id: 'img-poem', poetId: 'poet-1')
+          .copyWith(images: urls));
+
+      final read = await repo.getPoem('img-poem');
+      expect(read?.images, urls);
+    });
+
+    test('إزالة صورة وإعادة ترتيب تنعكسان محلياً في القراءة التالية', () async {
+      final repo = env.locator.poemsRepository;
+      const a = 'https://cdn.example/a.jpg';
+      const b = 'https://cdn.example/b.jpg';
+      const c = 'https://cdn.example/c.jpg';
+      final base = samplePoem(id: 'img-poem-2', poetId: 'poet-1')
+          .copyWith(images: const [a, b, c]);
+      await repo.createPoem(base);
+      await repo.updatePoem(base.copyWith(images: const [c, a]));
+
+      final read = await repo.getPoem('img-poem-2');
+      expect(read?.images, const [c, a]);
+    });
+  });
+
   group('MediaUploadManager — استرداد وإلغاء وتعدد صور', () {
     late MediaUploadManager manager;
     late List<String> uploadedPaths;
@@ -142,6 +172,17 @@ void main() {
           poemId: 'p-media', localPath: a.path, mediaType: 'image');
       final rows = await env.db.select(env.db.poemMedia).get();
       expect(rows.length, 1);
+    });
+
+    test('صورة مرفوعة مؤجلاً تظهر في قصيدتها عند القراءة المحلية', () async {
+      final a = tempFile('deferred.jpg');
+      await manager.enqueue(
+          poemId: 'p-media', localPath: a.path, mediaType: 'image');
+
+      await manager.drain();
+
+      final poem = await env.locator.poemsRepository.getPoem('p-media');
+      expect(poem?.images, ['https://signed.example/image/remote']);
     });
 
     test('cancelForPoem يلغي المعلّقات عند حذف القصيدة', () async {

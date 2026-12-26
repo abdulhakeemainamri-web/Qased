@@ -194,38 +194,68 @@ class MediaUploadManager {
   Future<void> _attachUrlToPoem(
       String poemId, String mediaType, String url) async {
     final now = DateTime.now().millisecondsSinceEpoch;
-    final column = switch (mediaType) {
-      'video' => 'video_url',
-      'audio' || 'music' => 'audio_url',
-      // الصور: لا عمود محلي بعد (Drift يحتاج توليد كود عند إضافة العمود —
-      // موثق في تقرير النشر). الرابط محفوظ في poem_media.remoteUrl ويصل
-      // الخادم عبر ترحيل 0005 عند تطبيقه؛ لا يُدَّعى إرفاق محلي هنا.
-      _ => null,
-    };
-    if (column == null) return;
+    if (mediaType == 'image') {
+      // الصورة تُقرأ محلياً من صف poem_media نفسه (حدّث drain رابطَه
+      // وحالتَه قبل هذا النداء) — نلمس صف القصيدة فقط لتنبعث التدفقات
+      // من جديد، ويلتقط payload المزامنة أدناه الصورَ الحالية كلها.
+      await db.customUpdate(
+        'UPDATE poems SET updated_at = ?, sync_status = ? WHERE id = ?',
+        variables: [
+          Variable.withInt(now),
+          Variable.withString('pending'),
+          Variable.withString(poemId),
+        ],
+        updates: {db.poems},
+      );
+    } else {
+      final column = switch (mediaType) {
+        'video' => 'video_url',
+        'audio' || 'music' => 'audio_url',
+        _ => null,
+      };
+      if (column == null) return;
 
-    await db.customUpdate(
-      'UPDATE poems SET $column = ?, updated_at = ?, sync_status = ? WHERE id = ?',
-      variables: [
-        Variable.withString(url),
-        Variable.withInt(now),
-        Variable.withString('pending'),
-        Variable.withString(poemId),
-      ],
-      updates: {db.poems},
-    );
+      await db.customUpdate(
+        'UPDATE poems SET $column = ?, updated_at = ?, sync_status = ? WHERE id = ?',
+        variables: [
+          Variable.withString(url),
+          Variable.withInt(now),
+          Variable.withString('pending'),
+          Variable.withString(poemId),
+        ],
+        updates: {db.poems},
+      );
+    }
 
-    // تحديث للسحابة بحالة القصيدة الحالية (payload محدث لا قديم)
+    // تحديث للسحابة بحالة القصيدة الحالية (payload محدث لا قديم)، مع
+    // دمج روابط الصور من poem_media — كيان poems لا يحمل عمود صور،
+    // وبدون هذا الدمج كان payload تحديث وسائط مؤجل يمسح صورَ الخادم.
     final poem = await (db.select(db.poems)..where((p) => p.id.equals(poemId)))
         .getSingleOrNull();
     if (poem == null) return;
+    final imageRows = await (db.select(db.poemMedia)
+          ..where((m) =>
+              m.poemId.equals(poemId) &
+              m.mediaType.equals('image') &
+              m.uploadStatus.equals('uploaded') &
+              m.remoteUrl.isNotNull())
+          ..orderBy([(m) => OrderingTerm.asc(m.createdAt)]))
+        .get();
+    final imageUrls = <String>[];
+    for (final row in imageRows) {
+      final u = row.remoteUrl;
+      if (u != null && u.isNotEmpty && !imageUrls.contains(u)) {
+        imageUrls.add(u);
+      }
+    }
+    final model = poem.toModel().copyWith(images: imageUrls);
     await db.into(db.syncQueue).insertOnConflictUpdate(
           SyncQueueCompanion(
             id: Value(BaseLocalDataSource.newId()),
             entityType: const Value('poem'),
             entityId: Value(poemId),
             operation: const Value('update'),
-            payload: Value(jsonEncode(poem.toModel().toSyncJson())),
+            payload: Value(jsonEncode(model.toSyncJson())),
             createdAt: Value(now),
             priority: Value(SyncPriority.poems),
           ),
