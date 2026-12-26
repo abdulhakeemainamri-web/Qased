@@ -122,7 +122,7 @@ class QasedApp extends StatelessWidget {
       child: Consumer<ThemeProvider>(
         builder: (context, themeProvider, _) {
           return MaterialApp(
-            title: 'قاصد - منصة الشعراء العرب',
+            title: 'اتحاد الشعراء - منصة الشعراء العرب',
             debugShowCheckedModeBanner: false,
 
             // الثيم

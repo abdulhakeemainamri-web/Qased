@@ -11,6 +11,7 @@ import '../../core/data/di/service_locator.dart';
 import '../../core/data/repositories/poems_repository.dart';
 import '../../core/providers/connectivity_provider.dart';
 import '../../core/providers/auth_provider.dart';
+import '../../core/widgets/app_logo.dart';
 import '../../core/widgets/theme_extensions.dart';
 import '../search/search_screen.dart';
 import '../notifications/notifications_screen.dart';
@@ -526,11 +527,9 @@ class _EnhancedHomeScreenState extends State<EnhancedHomeScreen>
                   child: Row(
                     mainAxisAlignment: MainAxisAlignment.center,
                     children: [
-                      Image.asset(
-                        'assets/icons/Union.png',
-                        width: 45,
-                        height: 45,
-                        fit: BoxFit.contain,
+                      AppLogo(
+                        size: 46,
+                        onDarkBackground: isDark,
                       ),
                       const SizedBox(width: 12),
                       Expanded(
@@ -538,7 +537,7 @@ class _EnhancedHomeScreenState extends State<EnhancedHomeScreen>
                           crossAxisAlignment: CrossAxisAlignment.start,
                           children: [
                             const Text(
-                              'اتحاد الشعراء والمنشدين',
+                              'اتحاد الشعراء',
                               style: TextStyle(
                                 fontSize: 18,
                                 fontWeight: FontWeight.bold,
@@ -1264,11 +1263,9 @@ class _EnhancedHomeScreenState extends State<EnhancedHomeScreen>
                 crossAxisAlignment: CrossAxisAlignment.start,
                 mainAxisAlignment: MainAxisAlignment.end,
                 children: [
-                  Image.asset(
-                    'assets/icons/Union.png',
-                    width: 60,
-                    height: 60,
-                    fit: BoxFit.contain,
+                  AppLogo(
+                    size: 62,
+                    onDarkBackground: isDark,
                   ),
                   const SizedBox(height: 12),
                   Consumer<AuthProvider>(

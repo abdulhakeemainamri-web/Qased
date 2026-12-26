@@ -6,6 +6,7 @@ import '../../core/theme/app_colors.dart';
 import '../../core/providers/theme_provider.dart';
 import '../../core/providers/settings_provider.dart';
 import '../../core/providers/auth_provider.dart';
+import '../../core/widgets/app_logo.dart';
 
 /// صفحة الإعدادات
 class SettingsScreen extends StatefulWidget {
@@ -241,6 +242,21 @@ class _SettingsScreenState extends State<SettingsScreen> {
                 ),
                 const SizedBox(height: 12),
 
+                // معلومات التطبيق
+                FadeInUp(
+                  duration: const Duration(milliseconds: 1450),
+                  child: _buildSettingCard(
+                    icon: Icons.auto_stories_outlined,
+                    title: 'معلومات التطبيق',
+                    subtitle: 'اتحاد الشعراء — منصة الشعراء العرب',
+                    onTap: () {
+                      HapticFeedback.lightImpact();
+                      _showAboutAppDialog(context);
+                    },
+                  ),
+                ),
+                const SizedBox(height: 12),
+
                 // سياسة الخصوصية
                 FadeInUp(
                   duration: const Duration(milliseconds: 1500),
@@ -289,6 +305,69 @@ class _SettingsScreenState extends State<SettingsScreen> {
             );
           },
         ),
+      ),
+    );
+  }
+
+  void _showAboutAppDialog(BuildContext context) {
+    final isDark = Theme.of(context).brightness == Brightness.dark;
+    showDialog(
+      context: context,
+      builder: (dialogContext) => AlertDialog(
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
+        content: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            const SizedBox(height: 8),
+            AppLogo(
+              size: 88,
+              onDarkBackground: isDark,
+            ),
+            const SizedBox(height: 16),
+            Text(
+              'اتحاد الشعراء',
+              style: TextStyle(
+                fontSize: 24,
+                fontWeight: FontWeight.bold,
+                color: isDark ? AppColors.primaryGold : AppColors.neutralBrown,
+                fontFamily: 'Amiri',
+              ),
+            ),
+            const SizedBox(height: 6),
+            const Text(
+              'منصة الشعراء العرب — الإصدار 1.0.0',
+              textAlign: TextAlign.center,
+              style: TextStyle(
+                fontSize: 13,
+                color: AppColors.textSecondary,
+                fontFamily: 'Cairo',
+              ),
+            ),
+            const SizedBox(height: 12),
+            const Text(
+              'منصة أدبية وثقافية تجمع الشعراء والمهتمين بالشعر العربي الفصيح والنبطي.',
+              textAlign: TextAlign.center,
+              style: TextStyle(
+                fontSize: 13,
+                fontFamily: 'Cairo',
+                height: 1.5,
+              ),
+            ),
+          ],
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(dialogContext),
+            child: const Text(
+              'إغلاق',
+              style: TextStyle(
+                fontFamily: 'Cairo',
+                fontWeight: FontWeight.bold,
+                color: AppColors.primaryGold,
+              ),
+            ),
+          ),
+        ],
       ),
     );
   }

@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:animate_do/animate_do.dart';
 import '../../core/theme/app_colors.dart';
+import '../../core/widgets/app_logo.dart';
 
 /// شاشة البداية - Splash Screen
 class SplashScreen extends StatefulWidget {
@@ -20,105 +21,101 @@ class _SplashScreenState extends State<SplashScreen> {
   Future<void> _navigateToNext() async {
     await Future.delayed(const Duration(seconds: 3));
     if (mounted) {
-      // TODO: التحقق من حالة تسجيل الدخول
-      // إذا كان مسجل الدخول -> الصفحة الرئيسية
-      // إذا لم يكن مسجل -> صفحة تسجيل الدخول
       Navigator.pushReplacementNamed(context, '/auth');
     }
   }
 
   @override
   Widget build(BuildContext context) {
+    final isDark = Theme.of(context).brightness == Brightness.dark;
+
     return Scaffold(
       body: Container(
-        decoration: const BoxDecoration(
-          gradient: AppColors.poeticGradient,
+        decoration: BoxDecoration(
+          gradient: isDark
+              ? AppColors.darkPoeticGradient
+              : const LinearGradient(
+                  colors: [
+                    Color(0xFFFFFDF8),
+                    AppColors.secondaryCream,
+                    AppColors.secondaryBeige,
+                  ],
+                  begin: Alignment.topCenter,
+                  end: Alignment.bottomCenter,
+                ),
         ),
         child: Center(
-          child: Column(
-            mainAxisAlignment: MainAxisAlignment.center,
-            children: [
-              // شعار التطبيق - الصورة الفعلية
-              FadeInDown(
-                duration: const Duration(milliseconds: 1000),
-                child: Container(
-                  width: 150,
-                  height: 150,
-                  decoration: BoxDecoration(
-                    shape: BoxShape.circle,
-                    border: Border.all(
-                      color: AppColors.primaryGold,
-                      width: 3,
+          child: Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 24),
+            child: Column(
+              mainAxisAlignment: MainAxisAlignment.center,
+              children: [
+                // شعار التطبيق الرسمي
+                FadeInDown(
+                  duration: const Duration(milliseconds: 900),
+                  child: AppLogo(
+                    size: 148,
+                    onDarkBackground: isDark,
+                  ),
+                ),
+
+                const SizedBox(height: 28),
+
+                // اسم التطبيق الرسمي
+                FadeInUp(
+                  duration: const Duration(milliseconds: 900),
+                  delay: const Duration(milliseconds: 250),
+                  child: Text(
+                    'اتحاد الشعراء',
+                    style: TextStyle(
+                      fontSize: 40,
+                      fontWeight: FontWeight.bold,
+                      color: isDark
+                          ? AppColors.primaryGold
+                          : AppColors.neutralBrown,
+                      fontFamily: 'Amiri',
+                      letterSpacing: 1.2,
                     ),
-                    boxShadow: [
-                      BoxShadow(
-                        color: AppColors.primaryGold.withValues(alpha: 0.5),
-                        blurRadius: 20,
-                        spreadRadius: 5,
+                  ),
+                ),
+
+                const SizedBox(height: 8),
+
+                // الوصف
+                FadeInUp(
+                  duration: const Duration(milliseconds: 900),
+                  delay: const Duration(milliseconds: 450),
+                  child: Text(
+                    'منصة الشعراء العرب',
+                    style: TextStyle(
+                      fontSize: 16,
+                      color: isDark
+                          ? AppColors.textLight.withValues(alpha: 0.85)
+                          : AppColors.textSecondary,
+                      fontFamily: 'Cairo',
+                    ),
+                  ),
+                ),
+
+                const SizedBox(height: 44),
+
+                // مؤشر التحميل
+                FadeIn(
+                  duration: const Duration(milliseconds: 800),
+                  delay: const Duration(milliseconds: 700),
+                  child: const SizedBox(
+                    width: 36,
+                    height: 36,
+                    child: CircularProgressIndicator(
+                      valueColor: AlwaysStoppedAnimation<Color>(
+                        AppColors.primaryGold,
                       ),
-                    ],
-                  ),
-                  child: ClipOval(
-                    child: Image.asset(
-                      'assets/images/Qassedjpg.jpg',
-                      fit: BoxFit.cover,
+                      strokeWidth: 3,
                     ),
                   ),
                 ),
-              ),
-
-              const SizedBox(height: 30),
-
-              // اسم التطبيق
-              FadeInUp(
-                duration: const Duration(milliseconds: 1000),
-                delay: const Duration(milliseconds: 300),
-                child: const Text(
-                  'قاصد',
-                  style: TextStyle(
-                    fontSize: 48,
-                    fontWeight: FontWeight.bold,
-                    color: AppColors.primaryGold,
-                    fontFamily: 'Amiri',
-                    letterSpacing: 2,
-                  ),
-                ),
-              ),
-
-              const SizedBox(height: 10),
-
-              // الشعار
-              FadeInUp(
-                duration: const Duration(milliseconds: 1000),
-                delay: const Duration(milliseconds: 600),
-                child: Text(
-                  'منصة الشعراء العرب',
-                  style: TextStyle(
-                    fontSize: 18,
-                    color: AppColors.textLight.withValues(alpha: 0.9),
-                    fontFamily: 'Cairo',
-                  ),
-                ),
-              ),
-
-              const SizedBox(height: 50),
-
-              // مؤشر التحميل
-              FadeIn(
-                duration: const Duration(milliseconds: 1000),
-                delay: const Duration(milliseconds: 900),
-                child: const SizedBox(
-                  width: 40,
-                  height: 40,
-                  child: CircularProgressIndicator(
-                    valueColor: AlwaysStoppedAnimation<Color>(
-                      AppColors.primaryGold,
-                    ),
-                    strokeWidth: 3,
-                  ),
-                ),
-              ),
-            ],
+              ],
+            ),
           ),
         ),
       ),

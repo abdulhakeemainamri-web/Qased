@@ -3,7 +3,7 @@
     package="com.qased.app">
 
     <application
-        android:label="qased"
+        android:label="اتحاد الشعراء"
         android:icon="@mipmap/ic_launcher"
         tools:ignore="MissingClass">
         <activity

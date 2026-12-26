@@ -4,6 +4,7 @@ import 'package:animate_do/animate_do.dart';
 import 'package:provider/provider.dart';
 import '../../core/theme/app_colors.dart';
 import '../../core/providers/auth_provider.dart';
+import '../../core/widgets/app_logo.dart';
 import '../../core/widgets/theme_extensions.dart';
 
 class AuthScreen extends StatefulWidget {
@@ -134,48 +135,41 @@ class _AuthScreenState extends State<AuthScreen>
   }
 
   Widget _buildHeader() {
+    final isDark = Theme.of(context).brightness == Brightness.dark;
     return FadeInDown(
       duration: const Duration(milliseconds: 800),
       child: Container(
-        padding: const EdgeInsets.all(30),
+        padding: const EdgeInsets.fromLTRB(30, 20, 30, 20),
         child: Column(
           children: [
-            // الأيقونة
-            Container(
-              width: 100,
-              height: 100,
-              decoration: BoxDecoration(
-                gradient: AppColors.goldGradient,
-                shape: BoxShape.circle,
-                boxShadow: [AppColors.goldShadow],
-              ),
-              child: const Icon(
-                Icons.auto_stories_rounded,
-                size: 50,
-                color: Colors.white,
-              ),
+            // شعار التطبيق الرسمي
+            AppLogo(
+              size: 108,
+              onDarkBackground: isDark,
             ),
 
-            const SizedBox(height: 20),
+            const SizedBox(height: 14),
 
             // العنوان
-            const Text(
-              'قاصد',
+            Text(
+              'اتحاد الشعراء',
               style: TextStyle(
-                fontSize: 36,
+                fontSize: 32,
                 fontWeight: FontWeight.bold,
-                color: AppColors.primaryGold,
+                color: isDark ? AppColors.primaryGold : AppColors.neutralBrown,
                 fontFamily: 'Amiri',
               ),
             ),
 
-            const SizedBox(height: 5),
+            const SizedBox(height: 4),
 
-            const Text(
+            Text(
               'منصة الشعراء العرب',
               style: TextStyle(
-                fontSize: 16,
-                color: AppColors.textSecondary,
+                fontSize: 15,
+                color: isDark
+                    ? AppColors.textLight.withValues(alpha: 0.78)
+                    : AppColors.textSecondary,
                 fontFamily: 'Cairo',
               ),
             ),
