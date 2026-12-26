@@ -2,7 +2,7 @@
 /// <-> JSON المزامنة (خالٍ من Timestamps — آمن لـ jsonEncode)
 ///
 /// قواعد التحويل:
-/// - التواريخ تُخزَّن epoch ms وتعاد كـ DateTime مطابق لسلوك Firestore toDate()
+/// - التواريخ تُخزَّن epoch ms وتعاد كـ DateTime (الصيغة المشتركة مع PostgreSQL)
 /// - قوائم JSON تُخزَّن نصوصاً (tags, awards, poeticSchools, relatedPoemIds)
 /// - `*ToSyncJson` لا يحتوي أي نوع غير JSON-safe (لا Timestamps)
 library;

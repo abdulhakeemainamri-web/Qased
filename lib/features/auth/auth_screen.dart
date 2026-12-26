@@ -687,15 +687,37 @@ class _AuthScreenState extends State<AuthScreen>
       final authProvider = context.read<AuthProvider>();
       final success = await authProvider.signIn(email, password);
 
-      if (success && mounted) {
+      if (!mounted) return;
+
+      if (success) {
         _showSuccessSnackbar('تم تسجيل الدخول بنجاح');
         await Future.delayed(const Duration(milliseconds: 500));
         if (mounted) {
           Navigator.pushReplacementNamed(context, '/home');
         }
-      } else if (mounted) {
+        return;
+      }
+
+      // فشل السحابة — عرض خيار الدخول المحلي الصريح (لا fallback تلقائي)
+      final reason =
+          authProvider.errorMessage ?? 'فشل تسجيل الدخول. حاول مرة أخرى';
+      final useLocal = await _offerLocalLogin(reason);
+      if (!mounted || useLocal != true) {
+        if (mounted) _showErrorSnackbar(reason);
+        return;
+      }
+
+      final localOk = await authProvider.signInLocal(email);
+      if (!mounted) return;
+      if (localOk) {
+        _showSuccessSnackbar('تم الدخول بحساب محلي على هذا الجهاز');
+        await Future.delayed(const Duration(milliseconds: 500));
+        if (mounted) {
+          Navigator.pushReplacementNamed(context, '/home');
+        }
+      } else {
         _showErrorSnackbar(
-          authProvider.errorMessage ?? 'فشل تسجيل الدخول. حاول مرة أخرى',
+          authProvider.errorMessage ?? 'لا يوجد حساب محلي بهذا البريد',
         );
       }
     } catch (e) {
@@ -707,6 +729,88 @@ class _AuthScreenState extends State<AuthScreen>
         setState(() => _isLoggingIn = false);
       }
     }
+  }
+
+  /// حوار الدخول المحلي الصريح — يظهر فقط بعد فشل الدخول السحابي وبموافقة
+  /// المستخدم. لا يُتحقق من كلمة المرور محليًا (لا تُخزَّن كلمات مرور).
+  Future<bool?> _offerLocalLogin(String reason) {
+    return showDialog<bool>(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: const Row(
+          children: [
+            Icon(Icons.cloud_off, color: Colors.orange, size: 22),
+            SizedBox(width: 8),
+            Expanded(child: Text('تعذر تسجيل الدخول السحابي')),
+          ],
+        ),
+        content: SingleChildScrollView(
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(
+                reason,
+                style: const TextStyle(
+                  fontSize: 14,
+                  fontFamily: 'Cairo',
+                  height: 1.5,
+                ),
+              ),
+              const SizedBox(height: 12),
+              Container(
+                padding: const EdgeInsets.all(12),
+                decoration: BoxDecoration(
+                  color: Colors.blue[50],
+                  borderRadius: BorderRadius.circular(8),
+                  border: Border.all(color: Colors.blue[200]!),
+                ),
+                child: const Row(
+                  children: [
+                    Icon(Icons.storage, color: Colors.blue, size: 20),
+                    SizedBox(width: 8),
+                    Expanded(
+                      child: Text(
+                        'يمكنك الدخول بحساب محلي موجود على هذا الجهاز (وضع التطوير) — '
+                        'يُفتح بالبريد فقط دون كلمة مرور، وحالته "محلي" وليست سحابية.',
+                        style: TextStyle(
+                          fontSize: 12,
+                          color: Colors.blue,
+                          fontFamily: 'Cairo',
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ],
+          ),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(context, false),
+            child: const Text(
+              'إلغاء',
+              style: TextStyle(fontFamily: 'Cairo'),
+            ),
+          ),
+          TextButton(
+            onPressed: () => Navigator.pop(context, true),
+            child: const Text(
+              'دخول محلي',
+              style: TextStyle(
+                color: Colors.blue,
+                fontWeight: FontWeight.bold,
+                fontFamily: 'Cairo',
+              ),
+            ),
+          ),
+        ],
+        shape: RoundedRectangleBorder(
+          borderRadius: BorderRadius.circular(12),
+        ),
+      ),
+    );
   }
 
   void _handleSignup() async {
@@ -728,15 +832,41 @@ class _AuthScreenState extends State<AuthScreen>
         userType: _selectedUserType,
       );
 
-      if (success && mounted) {
+      if (!mounted) return;
+
+      if (success) {
         _showSuccessSnackbar('تم إنشاء الحساب بنجاح');
         await Future.delayed(const Duration(milliseconds: 500));
         if (mounted) {
           Navigator.pushReplacementNamed(context, '/home');
         }
-      } else if (mounted) {
+        return;
+      }
+
+      // فشل السحابة — عرض خيار الحساب المحلي الصريح (لا fallback تلقائي)
+      final reason =
+          authProvider.errorMessage ?? 'فشل إنشاء الحساب. حاول مرة أخرى';
+      final useLocal = await _offerLocalSignup(reason);
+      if (!mounted || useLocal != true) {
+        if (mounted) _showErrorSnackbar(reason);
+        return;
+      }
+
+      final localOk = await authProvider.signUpLocal(
+        email: email,
+        fullName: name,
+        userType: _selectedUserType,
+      );
+      if (!mounted) return;
+      if (localOk) {
+        _showSuccessSnackbar('تم إنشاء حساب محلي على هذا الجهاز (بدون سحابة)');
+        await Future.delayed(const Duration(milliseconds: 500));
+        if (mounted) {
+          Navigator.pushReplacementNamed(context, '/home');
+        }
+      } else {
         _showErrorSnackbar(
-          authProvider.errorMessage ?? 'فشل إنشاء الحساب. حاول مرة أخرى',
+          authProvider.errorMessage ?? 'فشل إنشاء الحساب المحلي',
         );
       }
     } catch (e) {
@@ -748,6 +878,88 @@ class _AuthScreenState extends State<AuthScreen>
         setState(() => _isSigningUp = false);
       }
     }
+  }
+
+  /// حوار إنشاء الحساب المحلي الصريح — يظهر فقط بعد فشل التسجيل السحابي
+  /// وبموافقة المستخدم. يُحفظ محليًا فقط بحالة "محلي" (localOnly).
+  Future<bool?> _offerLocalSignup(String reason) {
+    return showDialog<bool>(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: const Row(
+          children: [
+            Icon(Icons.cloud_off, color: Colors.orange, size: 22),
+            SizedBox(width: 8),
+            Expanded(child: Text('تعذر إنشاء الحساب السحابي')),
+          ],
+        ),
+        content: SingleChildScrollView(
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(
+                reason,
+                style: const TextStyle(
+                  fontSize: 14,
+                  fontFamily: 'Cairo',
+                  height: 1.5,
+                ),
+              ),
+              const SizedBox(height: 12),
+              Container(
+                padding: const EdgeInsets.all(12),
+                decoration: BoxDecoration(
+                  color: Colors.blue[50],
+                  borderRadius: BorderRadius.circular(8),
+                  border: Border.all(color: Colors.blue[200]!),
+                ),
+                child: const Row(
+                  children: [
+                    Icon(Icons.storage, color: Colors.blue, size: 20),
+                    SizedBox(width: 8),
+                    Expanded(
+                      child: Text(
+                        'يمكنك إنشاء حساب محلي يُحفظ على هذا الجهاز فقط (وضع التطوير) — '
+                        'لن يُنشأ في السحابة، وحالته "محلي" وليست سحابية، ولا تُخزَّن كلمة المرور.',
+                        style: TextStyle(
+                          fontSize: 12,
+                          color: Colors.blue,
+                          fontFamily: 'Cairo',
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ],
+          ),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(context, false),
+            child: const Text(
+              'إلغاء',
+              style: TextStyle(fontFamily: 'Cairo'),
+            ),
+          ),
+          TextButton(
+            onPressed: () => Navigator.pop(context, true),
+            child: const Text(
+              'إنشاء حساب محلي',
+              style: TextStyle(
+                color: Colors.blue,
+                fontWeight: FontWeight.bold,
+                fontFamily: 'Cairo',
+              ),
+            ),
+          ),
+        ],
+        shape: RoundedRectangleBorder(
+          borderRadius: BorderRadius.circular(12),
+        ),
+      ),
+    );
   }
 
   bool _isValidEmail(String email) {

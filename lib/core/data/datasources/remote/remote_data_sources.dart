@@ -5,9 +5,9 @@ import 'package:qased/core/models/user_model.dart';
 
 /// الطبقات التجريدية للمصادر البعيدة (Cloud-Ready).
 ///
-/// التطبيق الحالي: تنفيذ Firebase (firebase_remote_data_sources.dart).
-/// الإعداد المستقبلي: تنفيذ Supabase يطبّق نفس الواجهات
-/// — يكفي إضافة سطر واحد في ServiceLocator (بدون تعديل أي ميزة).
+/// التطبيق الحالي: تنفيذ Supabase (supabase_remote_data_sources.dart)
+/// — مُفعَّل خلف نفس الواجهات في ServiceLocator دون أي تعديل في
+/// المستودعات أو الشاشات (بوابة SupabaseConfig مشروطة).
 abstract class PoemsRemoteDataSource {
   Future<List<PoemModel>> getAllPoems({int limit});
   Future<PoemModel?> getPoem(String poemId);

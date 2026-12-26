@@ -57,6 +57,13 @@ class NotificationsRepository extends BaseRepository {
   }
 
   /// إشعار وصل عبر FCM — يُخزَّن محليًا فورًا
+  /// كل إشعارات المستخدم الحالي مرة واحدة (للعرض المؤقت — خدمة الإشعارات)
+  Future<List<NotificationEntity>> getAll() async {
+    final uid = currentUserId;
+    if (uid == null) return const [];
+    return local.getAll(uid);
+  }
+
   Future<void> insertLocal(NotificationEntity item) => local.insertLocal(item);
 
   Future<void> markRead(String notificationId) =>

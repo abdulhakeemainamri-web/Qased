@@ -4,11 +4,10 @@ import 'package:flutter_localizations/flutter_localizations.dart';
 import 'package:timeago/timeago.dart' as timeago;
 import 'package:provider/provider.dart';
 import 'core/theme/app_theme.dart';
-import 'core/services/firebase_service.dart';
+import 'core/services/supabase_service.dart';
 import 'core/services/auth_service.dart';
 import 'core/services/local_storage_service.dart';
 import 'core/services/notification_service.dart';
-import 'core/services/firestore_initialization_service.dart';
 import 'core/services/app_logger.dart';
 import 'core/data/di/service_locator.dart';
 import 'core/providers/auth_provider.dart';
@@ -18,7 +17,6 @@ import 'core/providers/settings_provider.dart';
 import 'core/providers/search_provider.dart';
 import 'core/providers/connectivity_provider.dart';
 import 'core/providers/poetry_archive_provider.dart';
-import 'core/services/sync_service.dart';
 import 'features/splash/splash_screen.dart';
 import 'features/auth/auth_screen.dart';
 import 'features/home/home_screen.dart' show EnhancedHomeScreen;
@@ -39,12 +37,14 @@ void main() async {
     AppLogger.error('Local Storage initialization error: $e');
   }
 
-  // تهيئة Firebase
+  // تهيئة بوابة Supabase (مشروطة: بلا قيم → وضع محلي فقط، بلا اتصال)
   try {
-    await FirebaseService.initialize();
-    AppLogger.success('Firebase initialized in main');
+    final supabaseReady = await SupabaseService().initialize();
+    if (supabaseReady) {
+      AppLogger.success('Supabase cloud layer active');
+    }
   } catch (e) {
-    AppLogger.error('Firebase initialization error: $e');
+    AppLogger.error('Supabase initialization error (local mode continues): $e');
   }
 
   // تهيئة طبقة البيانات Local-First (SQLite + مستودعات + طابور مزامنة)
@@ -55,14 +55,7 @@ void main() async {
     AppLogger.error('Local-first data layer initialization error: $e');
   }
 
-  // تهيئة بيانات Firestore النموذجية
-  try {
-    await FirestoreInitializationService().initializeFirestore();
-  } catch (e) {
-    AppLogger.warning('Firestore initialization error (non-critical): $e');
-  }
-
-  // تهيئة خدمة الإشعارات
+  // تهيئة خدمة الإشعارات (داخل التطبيق — بلا FCM)
   try {
     await NotificationService().initialize();
     AppLogger.success('Notifications initialized');
@@ -101,14 +94,8 @@ class QasedApp extends StatelessWidget {
   Widget build(BuildContext context) {
     return MultiProvider(
       providers: [
-        Provider<FirebaseService>(
-          create: (_) => FirebaseService(),
-        ),
         Provider<AuthService>(
           create: (_) => AuthService(),
-        ),
-        ChangeNotifierProvider<SyncService>(
-          create: (_) => SyncService(),
         ),
         ChangeNotifierProvider<ThemeProvider>(
           create: (_) => ThemeProvider(),

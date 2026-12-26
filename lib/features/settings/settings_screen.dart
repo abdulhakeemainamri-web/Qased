@@ -24,7 +24,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
       final settingsProvider = context.read<SettingsProvider>();
       
       if (authProvider.currentUser != null) {
-        settingsProvider.loadFirebaseSettings(authProvider.currentUser!.id);
+        settingsProvider.loadCloudSettings(authProvider.currentUser!.id);
       }
     });
   }

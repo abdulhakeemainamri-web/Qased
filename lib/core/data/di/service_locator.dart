@@ -5,8 +5,8 @@ import 'package:qased/core/data/datasources/local/poems_local_data_source.dart';
 import 'package:qased/core/data/datasources/local/settings_local_data_source.dart';
 import 'package:qased/core/data/datasources/local/social_local_data_source.dart';
 import 'package:qased/core/data/datasources/local/users_local_data_source.dart';
-import 'package:qased/core/data/datasources/remote/firebase_remote_data_sources.dart';
 import 'package:qased/core/data/datasources/remote/remote_data_sources.dart';
+import 'package:qased/core/data/datasources/remote/supabase_remote_data_sources.dart';
 import 'package:qased/core/data/repositories/archive_repository.dart';
 import 'package:qased/core/data/repositories/misc_repository.dart';
 import 'package:qased/core/data/repositories/notifications_repository.dart';
@@ -20,14 +20,14 @@ import 'package:qased/core/data/migration/legacy_store.dart';
 import 'package:qased/core/data/sync/media_upload_manager.dart';
 import 'package:qased/core/data/sync/sync_handlers.dart';
 import 'package:qased/core/data/sync/sync_manager.dart';
-import 'package:qased/core/services/firebase_service.dart';
+import 'package:qased/core/services/storage_upload_service.dart';
 import 'package:qased/core/database/app_database.dart';
 import 'package:qased/core/services/app_logger.dart';
 import 'package:qased/core/services/connectivity_service.dart';
 
 /// تجميع يدوي بسيط (بدون GetIt — نفس أسلوب ServiceLocator الحالي).
 ///
-/// التشغيل الافتراضي: SQLite كمصدر تشغيلي + مصادر Firebase للسحب/الرفع.
+/// التشغيل الافتراضي: SQLite كمصدر تشغيلي + مصادر Supabase للسحب/الرفع.
 /// الاختبارات: `initForTesting(...)` لحقن SQLite in-memory ومصادر وهمية.
 ///
 /// تفعيل Supabase لاحقًا: تنفيذ SupabaseRemote يطبّق نفس الواجهات
@@ -65,7 +65,7 @@ class ServiceLocator {
   NotificationsRepository? _notificationsRepository;
   MiscRepository? _miscRepository;
 
-  /// تهيئة الوضع الافتراضي (يدعوها main() بعد Firebase.initializeApp)
+  /// تهيئة الوضع الافتراضي (يدعوها main() بعد SupabaseService.initialize())
   Future<void> init() async {
     if (_database != null) return;
     _database = AppDatabase();
@@ -77,13 +77,15 @@ class ServiceLocator {
     _settingsLocal = SettingsLocalDataSource(_database!);
     _draftsLocal = DraftsLocalDataSource(_database!);
 
-    _poemsRemote = FirebasePoemsRemote();
-    _usersRemote = FirebaseUsersRemote();
-    _commentsRemote = FirebaseCommentsRemote();
-    _interactionsRemote = FirebaseInteractionsRemote();
-    _archiveRemote = FirebaseArchiveRemote();
-    _notificationsRemote = FirebaseNotificationsRemote();
-    _settingsRemote = FirebaseSettingsRemote();
+    // تنفيذ Supabase خلف نفس الواجهات (البوابة داخل الخدمة: غير مفعّل →
+    // أي نداء سحابي يرمي SupabaseNotConfiguredException والعمل محليًا يكمل)
+    _poemsRemote = SupabasePoemsRemote();
+    _usersRemote = SupabaseUsersRemote();
+    _commentsRemote = SupabaseCommentsRemote();
+    _interactionsRemote = SupabaseInteractionsRemote();
+    _archiveRemote = SupabaseArchiveRemote();
+    _notificationsRemote = SupabaseNotificationsRemote();
+    _settingsRemote = SupabaseSettingsRemote();
 
     _buildRepositories();
 
@@ -157,7 +159,7 @@ class ServiceLocator {
     _mediaUploadManager = MediaUploadManager(
       db: _database!,
       connectivity: connectivity,
-      uploader: _firebaseUploader,
+      uploader: _supabaseUploader,
     );
 
     _poemsRepository = PoemsRepository(
@@ -251,16 +253,15 @@ class ServiceLocator {
 
   bool get isInitialized => _database != null;
 
-  /// المُرفِع الافتراضي: Firebase Storage (لا يُلامس إلا عند الاستدعاء)
-  static Future<String> _firebaseUploader(
+  /// المُرفِع الافتراضي: Supabase Storage (البوابة داخل الخدمة — لا يُلامس
+  /// إلا عند الاستدعاء، وحساب local_only لا يُرفع أبدًا: بلا جلسة سحابية
+  /// يرمي استثناءً واضحًا ويبقى الملف بحالة pending محليًا)
+  static Future<String> _supabaseUploader(
       String localPath, String mediaType) async {
     final file = File(localPath);
-    final fileName = localPath.split('/').last;
-    final stamp = DateTime.now().millisecondsSinceEpoch;
-    final ref = FirebaseService()
-        .storage
-        .ref('poems/media/${stamp}_$fileName');
-    await ref.putFile(file);
-    return await ref.getDownloadURL();
+    return StorageUploadService().upload(
+      file: file,
+      folder: mediaType.isEmpty ? 'media' : 'media/$mediaType',
+    );
   }
 }

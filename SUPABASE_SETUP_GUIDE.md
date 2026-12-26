@@ -15,6 +15,7 @@
 |---|---|
 | `supabase/migrations/20261219000001_initial_schema.sql` | 21 جدولًا مطابقًا لمخطط SQLite (نفس الأسماء/القيود/الفهارس، UUID نصية مشتركة، توقيتات epoch ms) |
 | `supabase/migrations/20261219000002_rls_policies.sql` | تفعيل RLS + سياسات الملكية لكل جدول |
+| `supabase/migrations/20261219000003_bump_counter.sql` | RPC `bump_counter` لرفع العدّادات (SECURITY DEFINER + قائمة بيضاء) — يستدعيها التطبيق بعد الإدراج الفعلي فقط |
 | `lib/core/config/supabase_config.dart` | قراءة الإعدادات من البيئة — فارغ افتراضيًا (لا اتصال قبل التفعيل) |
 | `lib/core/data/datasources/remote/remote_data_sources.dart` | واجهات `RemoteDataSource` المجرّدة — تنفيذ Supabase يأتي خلفها لاحقًا |
 
@@ -51,6 +52,7 @@ supabase migration up
 1. من Dashboard: **SQL Editor** → `New query`.
 2. الصق محتوى `20261219000001_initial_schema.sql` كاملاً → **Run**.
 3. الصق محتوى `20261219000002_rls_policies.sql` → **Run**.
+4. الصق محتوى `20261219000003_bump_counter.sql` → **Run** (دالة العدّادات).
 
 **تحقق بعد التشغيل:**
 
@@ -119,12 +121,16 @@ flutter run \
 
 ### خطة انتقال الخدمات ( Firebase → Supabase )
 
-| الخدمة الحالية | البديل | متى يُستبدل؟ |
+| الخدمة الحالية | البديل | الحالة |
 |---|---|---|
-| Firestore (`FirebasePoemsRemote` …) | تنفيذ `RemoteDataSource` نفسها فوق supabase_flutter (جداول القسم 1) | بعد نجاح الترحيل والمزامنة على بيئة اختبار |
-| Firebase Auth | Supabase Auth (نفس حالات `AuthStatus`) | بعد تجربة تسجيل/خروج كاملة — **الجلسات المحلية لا تُحذف قبل التحقق** |
-| Firebase Storage | Supabase Storage (bucket القسم 5) | بعد التحقق من رفع/تنزيل فعليين |
-| **FCM** | **يبقى FCM** — الإشعارات لا تستبدلها قاعدة بيانات | لا يُلغى أبدًا ضمن هذا الدليل |
+| Firestore (`FirebasePoemsRemote` …) | `SupabasePoemsRemote` … فوق supabase_flutter (جداول القسم 1) + RPC `bump_counter` | ✅ **تم (S1)** — التوصيل في ServiceLocator خلف نفس الواجهات |
+| Firebase Auth | Supabase Auth (نفس حالات `AuthStatus` + المسار المحلي `localOnly`) | ✅ **تم (S2)** |
+| Firebase Storage | Supabase Storage (bucket القسم 5) — روابط موقّعة 10 سنوات | ✅ **تم (S3)** |
+| **FCM** | إشعارات داخل التطبيق من جدول `notifications` (الشاشة موجودة) | ✅ **حُذف نهائيًا (S4)** — قرار صريح: لا بديل دفع خارجي |
+| **حزم Firebase الستة + كل ملفاته** | — | ✅ **حُذفت بالكامل (S5)** — `pubspec.yaml` بلا أي firebase، وصفر استيرادات في `lib/` و`test/` |
+
+> ملاحظة: `migration_log.source` يقبل `'firebase'` كتسمية **أنساب** للبيانات
+> المُرحَّلة من النظام القديم — ذلك سجل تاريخي في المخطط وليس اعتمادًا.
 
 **قواعد انتقال إلزامية:**
 1. لا يُحذف أي تنفيذ Firebase قبل استبداله واجتياز الاختبارات (نفّذ الطرفين

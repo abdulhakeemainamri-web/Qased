@@ -37,15 +37,25 @@ class UsersLocalDataSource extends BaseLocalDataSource {
       final now = DateTime.now().millisecondsSinceEpoch;
       final version = (existing?.version ?? 0) + 1;
 
-      await db.into(db.users)
-          .insertOnConflictUpdate(user.toCompanion(syncStatus: 'pending'));
+      // حساب محلي صريح (local_only): يبقى local_only بلا أي رفع للسحابة
+      final isLocalAccount = existing?.syncStatus == 'local_only';
+      final newStatus = isLocalAccount ? 'local_only' : 'pending';
+
+      await db.into(db.users).insertOnConflictUpdate(
+            user.toCompanion(syncStatus: newStatus),
+          );
       await (db.update(db.users)..where((u) => u.id.equals(user.id))).write(
         UsersCompanion(
           version: Value(version),
           updatedAt: Value(now),
-          syncStatus: const Value('pending'),
+          syncStatus: Value(newStatus),
         ),
       );
+
+      if (isLocalAccount) {
+        // لا enqueue إطلاقًا: لا وجود للحساب في السحابة
+        return;
+      }
 
       if (isProfileEdit) {
         // تعديل ملف شخصي = عملية update في الطابور
@@ -80,6 +90,43 @@ class UsersLocalDataSource extends BaseLocalDataSource {
         }
       }
     });
+  }
+
+  /// حساب محلي صريح (وضع التطوير): sync_status = local_only وبدون أي
+  /// عملية مزامنة — لا وجود لهذا الحساب في السحابة فلا يُرفع أبدًا.
+  /// (لا يُخزَّن أي شيء عن كلمة المرور — لا توجد أعمدة كلمات مرور أصلًا)
+  Future<void> saveLocalAccount(UserModel user) async {
+    await db.transaction(() async {
+      final existing =
+          await (db.select(db.users)..where((u) => u.id.equals(user.id)))
+              .getSingleOrNull();
+      final now = DateTime.now().millisecondsSinceEpoch;
+
+      await db.into(db.users).insertOnConflictUpdate(
+            user.toCompanion(syncStatus: 'local_only'),
+          );
+      await (db.update(db.users)..where((u) => u.id.equals(user.id))).write(
+        UsersCompanion(
+          version: Value((existing?.version ?? 0) + 1),
+          updatedAt: Value(now),
+          syncStatus: const Value('local_only'),
+        ),
+      );
+      // لا enqueue إطلاقًا: local_only صريح — رفع سحابي مستحيل بلا حساب Auth
+    });
+  }
+
+  /// البحث عن حساب محلي (local_only) بالبريد — لتسجيل الدخول المحلي.
+  /// الحسابات السحابية لا تظهر هنا: الدخول المحلي يخص حسابات الجهاز فقط.
+  Future<UserModel?> findLocalByEmail(String email) async {
+    final row = await (db.select(db.users)
+          ..where((u) =>
+              u.email.equals(email.trim()) &
+              u.syncStatus.equals('local_only') &
+              u.isDeleted.equals(false))
+          ..limit(1))
+        .getSingleOrNull();
+    return row?.toModel();
   }
 
   /// نتيجة سحب من الخادم — لا يعلّل تعديلات معلّقة
@@ -122,20 +169,28 @@ class UsersLocalDataSource extends BaseLocalDataSource {
   Future<void> softDeleteUser(String userId) async {
     await db.transaction(() async {
       final now = DateTime.now().millisecondsSinceEpoch;
+      final existing =
+          await (db.select(db.users)..where((u) => u.id.equals(userId)))
+              .getSingleOrNull();
+      // حساب محلي (local_only): حذف محلي فقط — بلا طابور مزامنة
+      final isLocalAccount = existing?.syncStatus == 'local_only';
+
       await (db.update(db.users)..where((u) => u.id.equals(userId))).write(
-        const UsersCompanion(
-          isDeleted: Value(true),
-          syncStatus: Value('pending'),
+        UsersCompanion(
+          isDeleted: const Value(true),
+          syncStatus: Value(isLocalAccount ? 'local_only' : 'pending'),
         ),
       );
-      await enqueue(
-        entityType: 'user',
-        entityId: userId,
-        operation: SyncOperation.delete,
-        payload: {'id': userId},
-        priority: SyncPriority.users,
-        userId: userId,
-      );
+      if (!isLocalAccount) {
+        await enqueue(
+          entityType: 'user',
+          entityId: userId,
+          operation: SyncOperation.delete,
+          payload: {'id': userId},
+          priority: SyncPriority.users,
+          userId: userId,
+        );
+      }
       // ملاحظة: updated_at يُضبط في الاستعلام التالي لتفادي تحذير التحليل
       await (db.update(db.users)..where((u) => u.id.equals(userId)))
           .write(UsersCompanion(updatedAt: Value(now)));

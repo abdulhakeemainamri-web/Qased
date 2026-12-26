@@ -52,6 +52,22 @@ class UsersRepository extends BaseRepository {
     await requestDrain();
   }
 
+  /// إنشاء حساب محلي صريح (وضع التطوير) — يُحفظ في SQLite فقط بحالة
+  /// `local_only` بدون أي عملية رفع للسحابة. الاختيار صريح من المستخدم،
+  /// والحالة النهائية في الواجهة `localOnly` وليست authenticated.
+  Future<void> createLocalAccount(UserModel user) async {
+    await local.saveLocalAccount(user);
+  }
+
+  /// البحث عن حساب محلي بالبريد لتسجيل الدخول المحلي (بلا كلمة مرور سحابية)
+  Future<UserModel?> findLocalAccountByEmail(String email) =>
+      local.findLocalByEmail(email);
+
+  /// حذف حساب محلي محليًا فقط (local_only) — بلا طابور مزامنة
+  Future<void> deleteLocalAccount(String userId) async {
+    await local.softDeleteUser(userId);
+  }
+
   /// بحث مستخدمين — السحابة هي مصدر الحقيقة للاسم/الشهرة
   Future<List<UserModel>> searchUsers(String query, {int limit = 20}) async {
     if (query.trim().isEmpty) return [];

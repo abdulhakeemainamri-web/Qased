@@ -1,8 +1,7 @@
-import 'package:firebase_messaging/firebase_messaging.dart';
-import 'package:cloud_firestore/cloud_firestore.dart';
+import 'package:qased/core/data/di/service_locator.dart';
+import 'package:qased/core/database/app_database.dart';
 import 'logger_service.dart';
 
-/// أنواع الإشعارات
 enum NotificationType {
   like,
   comment,
@@ -13,7 +12,6 @@ enum NotificationType {
   system,
 }
 
-/// معلومات الإشعار
 class AppNotification {
   final String id;
   final String title;
@@ -92,7 +90,12 @@ class AppNotification {
   }
 }
 
-/// خدمة الإشعارات
+/// خدمة الإشعارات — **داخل التطبيق فقط** (حُذف FCM نهائيًا — قرار صريح:
+/// Supabase لا يملك خدمة دفع، والإشعارات تُدار من جدول `notifications`).
+///
+/// المصدر الوحيد: SQLite عبر [NotificationsRepository] —
+/// `loadNotifications` يسحب من السحابة عند الإتاحة (repo.refresh يبتلع
+/// أخطاء البوابة) ثم يقرأ محليًا دائمًا. لا Firestore، لا اتصال إلزامي.
 class NotificationService {
   static final NotificationService _instance = NotificationService._internal();
 
@@ -103,96 +106,105 @@ class NotificationService {
   NotificationService._internal();
 
   final _logger = LoggerService();
-  final _messaging = FirebaseMessaging.instance;
-  final _firestore = FirebaseFirestore.instance;
 
-  /// قائمة الإشعارات
+  /// قائمة الإشعارات (ذاكرة عرض — تُملأ من SQLite)
   final List<AppNotification> _notifications = [];
 
   /// getter للإشعارات
   List<AppNotification> get notifications => List.from(_notifications);
 
-  /// تهيئة خدمة الإشعارات
+  /// تهيئة خدمة الإشعارات — بلا دفع خارجي بعد حذف FCM
   Future<void> initialize() async {
+    _logger.info('✅ تهيئة خدمة الإشعارات (داخل التطبيق فقط — بلا FCM)');
+  }
+
+  /// تحميل: سحب من Supabase عند الإتاحة + قراءة SQLite (الموثّق هنا)
+  Future<void> loadNotifications(String userId) async {
     try {
-      // طلب صلاحيات الإشعارات
-      final settings = await _messaging.requestPermission(
-        alert: true,
-        announcement: false,
-        badge: true,
-        criticalAlert: false,
-        provisional: false,
-        sound: true,
-      );
-
-      _logger.info(
-        '🔔 صلاحيات الإشعارات: ${settings.authorizationStatus.name}',
-      );
-
-      // معالجة الإشعارات الأمامية
-      FirebaseMessaging.onMessage.listen(_handleForegroundNotification);
-
-      // معالجة الإشعارات عند الضغط عليها
-      FirebaseMessaging.onMessageOpenedApp.listen(_handleNotificationTap);
-
-      // الحصول على FCM Token
-      final token = await _messaging.getToken();
-      _logger.info('📱 FCM Token: ${token?.substring(0, 20)}...');
-
-      _logger.info('✅ تم تهيئة خدمة الإشعارات');
+      final repo = ServiceLocator.instance.notificationsRepository;
+      await repo.refresh(); // لا يرمي أبدًا (يعمل محليًا عند غياب البوابة)
+      final rows = await repo.getAll();
+      _notifications
+        ..clear()
+        ..addAll(rows.map(_fromEntity));
+      _logger.info('📥 تم تحميل ${_notifications.length} إشعار');
     } catch (e) {
-      _logger.error('❌ خطأ في تهيئة خدمة الإشعارات', e);
+      _logger.error('❌ خطأ في تحميل الإشعارات', e);
     }
   }
 
-  /// معالجة الإشعار في الأمام
-  void _handleForegroundNotification(RemoteMessage message) {
-    try {
-      _logger.info('📬 إشعار جديد من الأمام: ${message.notification?.title}');
-
-      final notification = AppNotification(
-        id: message.messageId ??
-            DateTime.now().millisecondsSinceEpoch.toString(),
-        title: message.notification?.title ?? '',
-        body: message.notification?.body ?? '',
-        type: _parseNotificationType(message.data['type']),
-        imageUrl: message.notification?.android?.imageUrl ??
-            message.notification?.apple?.imageUrl,
-        userId: message.data['userId'],
-        relatedPoemId: message.data['relatedPoemId'],
-        createdAt: DateTime.now(),
-        data: message.data,
+  /// تعليم إشعار كمقروء — محلي فورًا (SQLite) + تحديث الذاكرة
+  void markNotificationAsRead(String notificationId) {
+    final index = _notifications.indexWhere((n) => n.id == notificationId);
+    if (index >= 0 && !_notifications[index].isRead) {
+      final old = _notifications[index];
+      _notifications[index] = AppNotification(
+        id: old.id,
+        title: old.title,
+        body: old.body,
+        type: old.type,
+        imageUrl: old.imageUrl,
+        userId: old.userId,
+        relatedPoemId: old.relatedPoemId,
+        createdAt: old.createdAt,
+        isRead: true,
+        data: old.data,
       );
-
-      _notifications.insert(0, notification);
-      _saveNotificationLocally(notification);
-
-      // يمكن إضافة صوت أو اهتزاز هنا
-    } catch (e) {
-      _logger.error('❌ خطأ في معالجة الإشعار الأمامي', e);
     }
+    ServiceLocator.instance.notificationsRepository.markRead(notificationId);
   }
 
-  /// معالجة الضغط على الإشعار
-  void _handleNotificationTap(RemoteMessage message) {
-    try {
-      _logger.info('👆 تم الضغط على الإشعار: ${message.notification?.title}');
-
-      // يمكن إضافة منطق التنقل هنا
-      // مثل: Navigator.pushNamed(context, '/poem/${message.data['relatedPoemId']}');
-
-      // وضع علامة قراءة
-      markNotificationAsRead(
-        message.messageId ?? DateTime.now().millisecondsSinceEpoch.toString(),
-      );
-    } catch (e) {
-      _logger.error('❌ خطأ في معالجة الضغط على الإشعار', e);
+  /// تعليم الكل كمقروء
+  Future<void> markAllAsRead() async {
+    for (var i = 0; i < _notifications.length; i++) {
+      final n = _notifications[i];
+      if (!n.isRead) {
+        _notifications[i] = AppNotification(
+          id: n.id,
+          title: n.title,
+          body: n.body,
+          type: n.type,
+          imageUrl: n.imageUrl,
+          userId: n.userId,
+          relatedPoemId: n.relatedPoemId,
+          createdAt: n.createdAt,
+          isRead: true,
+          data: n.data,
+        );
+      }
     }
+    await ServiceLocator.instance.notificationsRepository.markAllRead();
   }
 
-  /// تحليل نوع الإشعار
-  NotificationType _parseNotificationType(String? type) {
-    switch (type) {
+  /// حذف إشعار (محلي)
+  Future<void> deleteNotification(String notificationId) async {
+    _notifications.removeWhere((n) => n.id == notificationId);
+    await ServiceLocator.instance.notificationsRepository.delete(notificationId);
+  }
+
+  /// مسح كل الإشعارات (محلي)
+  Future<void> clearAllNotifications() async {
+    _notifications.clear();
+    await ServiceLocator.instance.notificationsRepository.clearAll();
+  }
+
+  /// صف SQLite → نموذج العرض
+  AppNotification _fromEntity(NotificationEntity e) => AppNotification(
+        id: e.id,
+        title: e.title,
+        body: e.body,
+        type: _typeFromDb(e.notificationType),
+        imageUrl: null, // لا عمود صورة في الجدول — content يحمل النص
+        userId: e.senderId,
+        relatedPoemId: e.referenceId,
+        createdAt: DateTime.fromMillisecondsSinceEpoch(e.createdAt),
+        isRead: e.isRead,
+        data: e.content == null ? null : {'content': e.content},
+      );
+
+  /// 'like' | 'comment' | ... (نفس قيد SQL)
+  static NotificationType _typeFromDb(String v) {
+    switch (v) {
       case 'like':
         return NotificationType.like;
       case 'comment':
@@ -207,151 +219,6 @@ class NotificationService {
         return NotificationType.share;
       default:
         return NotificationType.system;
-    }
-  }
-
-  /// إرسال إشعار محلي (للاختبار)
-  Future<void> sendLocalNotification({
-    required String title,
-    required String body,
-    required NotificationType type,
-    String? imageUrl,
-    String? userId,
-    String? relatedPoemId,
-  }) async {
-    try {
-      final notification = AppNotification(
-        id: DateTime.now().millisecondsSinceEpoch.toString(),
-        title: title,
-        body: body,
-        type: type,
-        imageUrl: imageUrl,
-        userId: userId,
-        relatedPoemId: relatedPoemId,
-        createdAt: DateTime.now(),
-      );
-
-      _notifications.insert(0, notification);
-      _saveNotificationLocally(notification);
-
-      _logger.info('✅ تم إرسال إشعار محلي: $title');
-    } catch (e) {
-      _logger.error('❌ خطأ في إرسال الإشعار المحلي', e);
-    }
-  }
-
-  /// حفظ الإشعار محليًا
-  Future<void> _saveNotificationLocally(AppNotification notification) async {
-    try {
-      await _firestore
-          .collection('notifications')
-          .doc(notification.id)
-          .set(notification.toJson());
-    } catch (e) {
-      _logger.error('❌ خطأ في حفظ الإشعار محليًا', e);
-    }
-  }
-
-  /// وضع علامة قراءة على إشعار
-  void markNotificationAsRead(String notificationId) {
-    try {
-      final index = _notifications.indexWhere((n) => n.id == notificationId);
-
-      if (index != -1) {
-        _notifications[index] = AppNotification(
-          id: _notifications[index].id,
-          title: _notifications[index].title,
-          body: _notifications[index].body,
-          type: _notifications[index].type,
-          imageUrl: _notifications[index].imageUrl,
-          userId: _notifications[index].userId,
-          relatedPoemId: _notifications[index].relatedPoemId,
-          createdAt: _notifications[index].createdAt,
-          isRead: true,
-          data: _notifications[index].data,
-        );
-
-        // تحديث في Firestore
-        _firestore
-            .collection('notifications')
-            .doc(notificationId)
-            .update({'isRead': true});
-      }
-    } catch (e) {
-      _logger.error('❌ خطأ في وضع علامة قراءة', e);
-    }
-  }
-
-  /// وضع علامة قراءة على جميع الإشعارات
-  Future<void> markAllAsRead() async {
-    try {
-      for (var notification in _notifications) {
-        if (!notification.isRead) {
-          markNotificationAsRead(notification.id);
-        }
-      }
-
-      _logger.info('✅ تم وضع علامة قراءة على جميع الإشعارات');
-    } catch (e) {
-      _logger.error('❌ خطأ في وضع علامة قراءة على جميع الإشعارات', e);
-    }
-  }
-
-  /// حذف إشعار
-  Future<void> deleteNotification(String notificationId) async {
-    try {
-      _notifications.removeWhere((n) => n.id == notificationId);
-
-      await _firestore.collection('notifications').doc(notificationId).delete();
-
-      _logger.info('🗑️ تم حذف الإشعار');
-    } catch (e) {
-      _logger.error('❌ خطأ في حذف الإشعار', e);
-    }
-  }
-
-  /// حذف جميع الإشعارات
-  Future<void> clearAllNotifications() async {
-    try {
-      for (var notification in _notifications) {
-        await _firestore
-            .collection('notifications')
-            .doc(notification.id)
-            .delete();
-      }
-
-      _notifications.clear();
-
-      _logger.info('🗑️ تم حذف جميع الإشعارات');
-    } catch (e) {
-      _logger.error('❌ خطأ في حذف جميع الإشعارات', e);
-    }
-  }
-
-  /// عدد الإشعارات غير المقروءة
-  int get unreadCount => _notifications.where((n) => !n.isRead).length;
-
-  /// تحميل الإشعارات من Firestore
-  Future<void> loadNotifications(String userId) async {
-    try {
-      _logger.info('📥 جاري تحميل الإشعارات...');
-
-      final snapshot = await _firestore
-          .collection('notifications')
-          .where('userId', isEqualTo: userId)
-          .orderBy('createdAt', descending: true)
-          .limit(50)
-          .get();
-
-      _notifications.clear();
-
-      for (var doc in snapshot.docs) {
-        _notifications.add(AppNotification.fromJson(doc.data()));
-      }
-
-      _logger.info('✅ تم تحميل ${_notifications.length} إشعار');
-    } catch (e) {
-      _logger.error('❌ خطأ في تحميل الإشعارات', e);
     }
   }
 }

@@ -13,8 +13,8 @@
 /// التفعيل الكامل (بعد مراجعة `SUPABASE_SETUP_GUIDE.md`):
 /// 1. إنشاء مشروع Supabase + تشغيل ملفات `supabase/migrations/*.sql`.
 /// 2. تمرير القيم عبر `--dart-define` (أو CI secrets).
-/// 3. تنفيذ `isConfigured == true` ثم تبديل تنفيذ `RemoteDataSource`
-///    من Firebase إلى Supabase خلف نفس الواجهات (طبقة المستودعات لا تتغير).
+/// 3. `isConfigured == true` يكفي — طبقة `RemoteDataSource` أصبحت Supabase
+///    (S1) خلف نفس الواجهات؛ بلا قيم يعمل التطبيق محليًا بالكامل.
 class SupabaseConfig {
   SupabaseConfig._();
 

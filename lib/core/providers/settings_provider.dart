@@ -154,8 +154,8 @@ class SettingsProvider extends ChangeNotifier {
     }
   }
 
-  /// تحميل الإعدادات: سحب من السحابة إلى SQLite ثم قراءة محلية
-  Future<void> loadFirebaseSettings(String userId) async {
+  /// تحميل الإعدادات: سحب من السحابة (Supabase) إلى SQLite ثم قراءة محلية
+  Future<void> loadCloudSettings(String userId) async {
     try {
       _userId = userId;
       _isLoading = true;

@@ -6,7 +6,7 @@ import 'package:qased/core/data/sync/sync_manager.dart';
 /// القواعد:
 /// - القراءة: من SQLite (streams محلية) + `refresh()` اختياري للسحب من السحابة
 /// - الكتابة: محلي أولًا (معاملة = صف + طابور) ثم محاولة إرسال فورية
-/// - لا تلامس الشاشات قاعدة البيانات أو Firebase مباشرة
+/// - لا تلامس الشاشات قاعدة البيانات أو السحابة مباشرة
 abstract class BaseRepository {
   BaseRepository({
     required this.db,

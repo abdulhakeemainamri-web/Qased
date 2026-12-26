@@ -20,7 +20,7 @@ typedef MediaUploader = Future<String> Function(
 /// - حالات: pending → uploading → uploaded | failed (مع إعادة محاولة)
 /// - رفع تلقائي عند توفر الاتصال — القصيدة تُنشر بلا رابط ثم يُحدَّث صفها
 ///   ويُرفع تحديثها عبر طابور المزامنة (payload محدث لا قديم)
-/// - المُرفِع قابل للحقن (Firebase Storage افتراضيًا، وهمي في الاختبارات)
+/// - المُرفِع قابل للحقن (Supabase Storage افتراضيًا، وهمي في الاختبارات)
 class MediaUploadManager {
   MediaUploadManager({
     required this.db,

@@ -1,19 +1,22 @@
-import 'package:firebase_auth/firebase_auth.dart';
+import 'package:supabase_flutter/supabase_flutter.dart';
 
-/// معالج أخطاء المصادقة - تحويل أخطاء Firebase إلى رسائل عربية واضحة
+/// معالج أخطاء المصادقة — تحويل أخطاء Supabase Auth إلى رسائل عربية واضحة.
+/// (سابقًا كان firebase_auth — نُقل بالكامل مع مرحلة S2).
 class AuthErrorHandler {
-  /// تحويل أخطاء Firebase إلى رسائل عربية
+  /// تحويل أي خطأ مصادقة إلى رسالة عربية مناسبة للمستخدم
   static String getErrorMessage(dynamic error) {
-    // إذا كان الخطأ FirebaseAuthException
-    if (error is FirebaseAuthException) {
-      return _handleFirebaseAuthException(error);
+    // خطأ Supabase Auth
+    if (error is AuthException) {
+      return _handleSupabaseAuth(error);
     }
 
-    // إذا كان خطأ عام
+    // خطأ البوابة (Supabase غير مفعّل) أو استثناءات أخرى برسالة عربية
     if (error is Exception) {
       final message = error.toString();
 
-      // البحث عن رسائل الخطأ المحددة مسبقاً
+      if (message.contains('Supabase غير مفعّل')) {
+        return message; // رسالة البوابة نفسها — واضحة وعربية
+      }
       if (message.contains('البريد الإلكتروني غير صحيح')) {
         return 'البريد الإلكتروني المدخل غير صحيح. يرجى التحقق من الصيغة.';
       }
@@ -26,6 +29,9 @@ class AuthErrorHandler {
       if (message.contains('غير صحيحة')) {
         return 'البريد الإلكتروني أو كلمة المرور غير صحيحة. يرجى المحاولة مجدداً.';
       }
+      if (message.contains('تفعيل')) {
+        return message.replaceFirst('Exception: ', '');
+      }
 
       // الرسالة الأصلية إذا لم تطابق أي شيء
       return message.replaceFirst('Exception: ', '');
@@ -35,104 +41,52 @@ class AuthErrorHandler {
     return 'حدث خطأ غير متوقع. يرجى المحاولة مجدداً.';
   }
 
-  /// معالجة أخطاء FirebaseAuthException
-  static String _handleFirebaseAuthException(FirebaseAuthException e) {
-    switch (e.code) {
-      case 'weak-password':
-        return 'كلمة المرور ضعيفة جداً. استخدم 8 أحرف على الأقل مع أحرف كبيرة وأرقام وعلامات ترقيم.';
-
-      case 'email-already-in-use':
-        return 'هذا البريد الإلكتروني مسجل بالفعل. يرجى استخدام بريد آخر أو تسجيل الدخول.';
-
-      case 'invalid-email':
-        return 'البريد الإلكتروني المدخل غير صحيح. يرجى التحقق من الصيغة.';
-
-      case 'user-disabled':
-        return 'تم تعطيل هذا الحساب. يرجى التواصل مع الدعم الفني.';
-
-      case 'user-not-found':
-        return 'لم يتم العثور على حساب بهذا البريد الإلكتروني. يرجى التحقق أو إنشاء حساب جديد.';
-
-      case 'wrong-password':
-        return 'كلمة المرور غير صحيحة. يرجى المحاولة مجدداً.';
-
-      case 'invalid-credential':
-        return 'البريد الإلكتروني أو كلمة المرور غير صحيحة. يرجى المحاولة مجدداً.';
-
-      case 'account-exists-with-different-credential':
-        return 'حساب بهذا البريد موجود بطريقة تسجيل مختلفة.';
-
-      case 'requires-recent-login':
-        return 'يجب تسجيل الدخول مرة أخرى لإتمام هذه العملية.';
-
-      case 'credential-already-in-use':
-        return 'بيانات المصادقة مستخدمة بالفعل.';
-
-      case 'too-many-requests':
-        return 'عدد محاولات كثير جداً. يرجى الانتظار قليلاً قبل المحاولة مجدداً.';
-
-      case 'network-request-failed':
-        return 'فشل الاتصال بالإنترنت. يرجى التحقق من اتصالك وحاول مجدداً.';
-
-      case 'operation-not-allowed':
-        return 'هذه الطريقة في التسجيل غير متاحة حالياً.';
-
-      case 'cancelled-popup-request':
-        return 'تم إلغاء طلب التسجيل.';
-
-      case 'popup-blocked':
-        return 'تم حظر نافذة التسجيل المنبثقة. يرجى السماح بالنوافذ المنبثقة.';
-
-      case 'provider-already-linked':
-        return 'طريقة التسجيل هذه مرتبطة بالفعل.';
-
-      case 'auth-domain-config-required':
-        return 'خطأ في إعداد المصادقة. يرجى التواصل مع الدعم.';
-
-      case 'app-not-authorized':
-        return 'التطبيق غير مصرح للعمل مع Firebase.';
-
-      case 'keychain-error':
-        return 'خطأ في نظام تخزين المفاتيح. يرجى إعادة محاولة التسجيل.';
-
-      case 'internal-error':
-        return 'خطأ داخلي. يرجى محاولة العملية مجدداً.';
-
-      default:
-        return 'حدث خطأ في المصادقة: ${e.message ?? e.code}';
-    }
-  }
-
-  /// التحقق من أن الخطأ متعلق بالشبكة
-  static bool isNetworkError(dynamic error) {
-    if (error is FirebaseAuthException) {
-      return error.code == 'network-request-failed';
-    }
-
-    final message = error.toString().toLowerCase();
-    return message.contains('network') ||
-        message.contains('timeout') ||
-        message.contains('unreachable') ||
-        message.contains('connection');
-  }
-
-  /// التحقق من أن الخطأ متعلق بالبيانات المدخلة
-  static bool isValidationError(dynamic error) {
-    if (error is FirebaseAuthException) {
-      return ['invalid-email', 'weak-password'].contains(error.code);
-    }
-
-    final message = error.toString().toLowerCase();
-    return message.contains('غير صحيح') ||
-        message.contains('ضعيفة') ||
-        message.contains('مطلوب');
-  }
-
-  /// الحصول على رسالة تطوير (للمطورين فقط)
+  /// رسالة تقنية للمطوّر (سجلات AppLogger) — بلا تهذيب للعرض
   static String getDeveloperMessage(dynamic error) {
-    if (error is FirebaseAuthException) {
-      return 'FirebaseAuthException [${error.code}]: ${error.message}';
+    if (error is AuthException) {
+      return 'AuthException(${error.code ?? 'unknown'}): ${error.message}';
     }
     return error.toString();
+  }
+
+  /// معالجة أخطاء Supabase Auth (أكواد gotrue)
+  static String _handleSupabaseAuth(AuthException e) {
+    final code = (e.code ?? '').toLowerCase();
+
+    switch (code) {
+      case 'invalid_credentials':
+        return 'البريد الإلكتروني أو كلمة المرور غير صحيحة. يرجى المحاولة مجدداً.';
+
+      case 'user_already_exists':
+        return 'هذا البريد الإلكتروني مسجل بالفعل. يرجى استخدام بريد آخر أو تسجيل الدخول.';
+
+      case 'email_not_confirmed':
+        return 'البريد الإلكتروني غير مفعل. تحقق من بريدك وافتح رابط التفعيل أولًا.';
+
+      case 'weak_password':
+        return 'كلمة المرور ضعيفة جداً. استخدم 8 أحرف على الأقل مع أحرف كبيرة وأرقام.';
+
+      case 'validation_failed':
+        return 'البيانات المدخلة غير صحيحة. يرجى التحقق والمحاولة مجدداً.';
+
+      case 'overdue_send_rate_limit':
+      case 'rate_limit_exceeded':
+      case 'email_rate_limit_exceeded':
+        return 'عدد محاولات كثير جداً. يرجى الانتظار قليلاً قبل المحاولة مجدداً.';
+
+      case 'provider_email_needs_verification':
+      case 'session_not_found':
+        return 'انتهت الجلسة أو تحتاج التحقق. يرجى تسجيل الدخول مجدداً.';
+
+      case 'unexpected_failure':
+      case 'request_timeout':
+        return 'تعذر الاتصال بخادم المصادقة. تحقق من اتصالك وحاول مجدداً.';
+
+      default:
+        if (e.message.isNotEmpty) {
+          return 'تعذر إتمام العملية: ${e.message}';
+        }
+        return 'حدث خطأ في المصادقة. يرجى المحاولة مجدداً.';
+    }
   }
 }

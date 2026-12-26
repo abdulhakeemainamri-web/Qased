@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:uuid/uuid.dart';
 import '../services/auth_service.dart';
 import '../services/session_service.dart';
 import '../services/auth_error_handler.dart';
@@ -57,7 +58,14 @@ class AuthProvider with ChangeNotifier {
 
       final savedUser = await _sessionService.getUserSession();
 
-      if (savedUser != null) {
+      if (savedUser != null && await _sessionService.isLocalSession()) {
+        // جلسة محلية صريحة (localOnly) — لا تُطالَب السحابة ولا تُعرض
+        // كمصادقة سحابية مهما كان وضع الاتصال
+        _currentUser = savedUser;
+        _status = AuthStatus.localOnly;
+        await _activateUser(savedUser);
+        AppLogger.info('✅ Local session restored: ${savedUser.email}');
+      } else if (savedUser != null) {
         if (_isOnline) {
           final isValid = await _sessionService.isSessionValid();
           if (isValid) {
@@ -195,13 +203,109 @@ class AuthProvider with ChangeNotifier {
     return false;
   }
 
+  /// إنشاء حساب محلي صريح (وضع التطوير) — يُحفظ في SQLite فقط بحالة
+  /// `local_only` بدون أي رفع للسحابة. تُستدعى هذه الطريقة فقط بعد موافقة
+  /// المستخدم الصريحة على عرض الفشل السحابي (لا fallback تلقائي)، والحالة
+  /// النهائية `localOnly` — ليست إثبات مصادقة سحابية. لا تُخزَّن كلمة مرور.
+  Future<bool> signUpLocal({
+    required String email,
+    required String fullName,
+    required String userType,
+    String? country,
+    String? bio,
+  }) async {
+    _isLoading = true;
+    _errorMessage = null;
+    notifyListeners();
+
+    try {
+      final user = UserModel(
+        id: 'local_${const Uuid().v4()}',
+        name: fullName,
+        email: email.trim(),
+        avatar: '',
+        userType:
+            userType.toLowerCase() == 'poet' ? UserType.poet : UserType.reader,
+        country: country ?? '',
+        bio: bio ?? '',
+        createdAt: DateTime.now(),
+      );
+
+      await ServiceLocator.instance.usersRepository.createLocalAccount(user);
+      await _sessionService.saveUserSession(user, isLocal: true);
+      await _offlineData.cacheUser(user);
+
+      _currentUser = user;
+      _status = AuthStatus.localOnly;
+      await _activateUser(user);
+
+      AppLogger.info('✅ Local account created (dev): ${user.email}');
+      _isLoading = false;
+      notifyListeners();
+      return true;
+    } catch (e) {
+      _errorMessage = AuthErrorHandler.getErrorMessage(e);
+      AppLogger.info('❌ Local sign up error: $e');
+      _isLoading = false;
+      notifyListeners();
+      return false;
+    }
+  }
+
+  /// تسجيل دخول محلي بحساب موجود على هذا الجهاز — بلا كلمة مرور سحابية
+  /// (لا تُخزَّن كلمات مرور محلية). الحالة الناتجة `localOnly`.
+  Future<bool> signInLocal(String email) async {
+    _isLoading = true;
+    _errorMessage = null;
+    notifyListeners();
+
+    try {
+      final user = await ServiceLocator.instance.usersRepository
+          .findLocalAccountByEmail(email);
+
+      if (user == null) {
+        _errorMessage = 'لا يوجد حساب محلي بهذا البريد على هذا الجهاز';
+        _isLoading = false;
+        notifyListeners();
+        return false;
+      }
+
+      await _sessionService.saveUserSession(user, isLocal: true);
+      await _offlineData.cacheUser(user);
+
+      _currentUser = user;
+      _status = AuthStatus.localOnly;
+      await _activateUser(user);
+
+      AppLogger.info('✅ Local sign in: ${user.email}');
+      _isLoading = false;
+      notifyListeners();
+      return true;
+    } catch (e) {
+      _errorMessage = AuthErrorHandler.getErrorMessage(e);
+      AppLogger.info('❌ Local sign in error: $e');
+      _isLoading = false;
+      notifyListeners();
+      return false;
+    }
+  }
+
   /// تسجيل الخروج
   Future<void> signOut() async {
     _isLoading = true;
     notifyListeners();
 
     try {
-      await _authService.signOut();
+      final isLocal = await _sessionService.isLocalSession();
+      if (!isLocal) {
+        // جلسة سحابية — إلغاء الجلسة لدى Supabase. فشل السحابة (وضع التطوير)
+        // لا يمنع الخروج المحلي أبدًا.
+        try {
+          await _authService.signOut();
+        } catch (e) {
+          AppLogger.info('⚠️ Cloud sign out failed, local logout continues: $e');
+        }
+      }
 
       // مسح الجلسة المحفوظة
       await _sessionService.clearSession();
@@ -301,6 +405,24 @@ class AuthProvider with ChangeNotifier {
     notifyListeners();
 
     try {
+      final isLocal = await _sessionService.isLocalSession();
+      if (isLocal) {
+        // حساب محلي — حذف محلي كامل دون لمس السحابة (لا وجود له هناك)
+        final userId = _currentUser?.id;
+        if (userId != null) {
+          await ServiceLocator.instance.usersRepository
+              .deleteLocalAccount(userId);
+        }
+        await _sessionService.clearSession();
+        _currentUser = null;
+        _status = AuthStatus.unauthenticated;
+        _deactivateUser();
+        _errorMessage = null;
+        _isLoading = false;
+        notifyListeners();
+        return true;
+      }
+
       await _authService.deleteAccount();
       _currentUser = null;
       _status = AuthStatus.unauthenticated;

@@ -1,9 +1,7 @@
 import 'package:flutter/material.dart';
-import 'package:firebase_auth/firebase_auth.dart';
 import 'package:qased/core/data/di/service_locator.dart';
 import 'package:qased/core/data/repositories/archive_repository.dart';
 import 'package:qased/core/models/poetry_note_model.dart';
-import 'package:qased/core/services/poetry_archive_service.dart';
 import 'package:qased/core/services/app_logger.dart';
 
 /// مزود الأرشيف الشعري — فوق ArchiveRepository (SQLite أولًا).
@@ -14,7 +12,6 @@ class PoetryArchiveProvider extends ChangeNotifier {
       : _repo = repository ?? ServiceLocator.instance.archiveRepository;
 
   final ArchiveRepository _repo;
-  final PoetryArchiveService _helper = PoetryArchiveService();
 
   List<PoetryNote> _notes = [];
   List<PoetryNote> _filteredNotes = [];
@@ -58,12 +55,13 @@ class PoetryArchiveProvider extends ChangeNotifier {
 
   Future<void> addNote(PoetryNote note) async {
     try {
-      final currentUser = FirebaseAuth.instance.currentUser;
-      if (currentUser == null) {
+      // الهوية من الجلسة المحلية المربوطة بالمستودع (بلا Firebase)
+      final uid = _repo.currentUserId;
+      if (uid == null) {
         throw Exception('يجب تسجيل الدخول أولاً');
       }
 
-      final noteWithUserId = note.copyWith(userId: currentUser.uid);
+      final noteWithUserId = note.copyWith(userId: uid);
       await _repo.saveNote(noteWithUserId);
       _notes.insert(0, noteWithUserId);
       _filteredNotes = _notes;
@@ -246,7 +244,35 @@ class PoetryArchiveProvider extends ChangeNotifier {
   }
 
   String generateShareableLink(String noteId) =>
-      _helper.generateShareableLink(noteId);
+      'https://qased.app/poetry-notes/$noteId';
 
-  String exportAsText(PoetryNote note) => _helper.exportAsText(note);
+  /// تصدير الملاحظة كنص منسّق (مُنقل من الخدمة القديمة — بلا Firebase)
+  String exportAsText(PoetryNote note) {
+    final buffer = StringBuffer();
+    buffer.writeln('═══════════════════════════════════════════');
+    buffer.writeln('📝 ${note.title}');
+    buffer.writeln('═══════════════════════════════════════════');
+    buffer.writeln('');
+    buffer.writeln('نوع: ${note.type.arabicName}');
+    buffer.writeln('فئة: ${note.category.arabicName}');
+    buffer.writeln('التاريخ: ${_formatDate(note.createdAt)}');
+    buffer.writeln('');
+    buffer.writeln(note.content);
+    buffer.writeln('');
+    if (note.mood != null) {
+      buffer.writeln('المزاج: ${note.mood}');
+    }
+    if (note.inspiration != null) {
+      buffer.writeln('مصدر الإلهام: ${note.inspiration}');
+    }
+    if (note.tags.isNotEmpty) {
+      buffer.writeln('الوسوم: ${note.tags.join(', ')}');
+    }
+    buffer.writeln('');
+    buffer.writeln('═══════════════════════════════════════════');
+    return buffer.toString();
+  }
+
+  String _formatDate(DateTime date) =>
+      '${date.year}/${date.month}/${date.day} - ${date.hour}:${date.minute}';
 }

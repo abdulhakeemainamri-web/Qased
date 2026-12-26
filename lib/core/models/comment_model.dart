@@ -1,6 +1,5 @@
-import 'package:cloud_firestore/cloud_firestore.dart';
-
-/// نموذج التعليق
+/// نموذج التعليق — بلا أي اعتماد على Firebase (التواريخ ISO-8601 نصية
+/// في JSON: متوافقة مع SQLite/PostgreSQL وتخزين SharedPreferences).
 class CommentModel {
   final String id;
   final String poemId;
@@ -33,7 +32,7 @@ class CommentModel {
       userName: json['userName'] as String,
       userImage: json['userImage'] as String?,
       content: json['content'] as String,
-      createdAt: (json['createdAt'] as Timestamp?)?.toDate() ?? DateTime.now(),
+      createdAt: parseCommentDate(json['createdAt']) ?? DateTime.now(),
       likes: List<String>.from(json['likes'] as List? ?? []),
       replies: (json['replies'] as List?)
               ?.map((r) => CommentModel.fromJson(r as Map<String, dynamic>))
@@ -51,7 +50,7 @@ class CommentModel {
       'userName': userName,
       'userImage': userImage,
       'content': content,
-      'createdAt': Timestamp.fromDate(createdAt),
+      'createdAt': createdAt.toIso8601String(),
       'likes': likes,
       'replies': replies.map((r) => r.toJson()).toList(),
     };
@@ -99,4 +98,12 @@ class CommentModel {
     }
     return 'https://i.pravatar.cc/150?img=12';
   }
+}
+
+/// تحليل تاريخ مرن (ISO نصي | epoch ms | DateTime) — بلا Timestamp.
+DateTime? parseCommentDate(dynamic value) {
+  if (value is DateTime) return value;
+  if (value is String) return DateTime.tryParse(value);
+  if (value is num) return DateTime.fromMillisecondsSinceEpoch(value.toInt());
+  return null;
 }

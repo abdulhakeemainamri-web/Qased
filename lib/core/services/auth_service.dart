@@ -1,16 +1,19 @@
-import 'package:firebase_auth/firebase_auth.dart';
-import 'package:cloud_firestore/cloud_firestore.dart';
+import 'package:supabase_flutter/supabase_flutter.dart';
+
+import '../data/mappers/supabase_row_mappers.dart';
 import '../models/user_model.dart';
-import 'firebase_service.dart';
 import 'auth_error_handler.dart';
+import 'supabase_service.dart';
 import 'package:qased/core/services/app_logger.dart';
 
-/// خدمة المصادقة والتحقق من المستخدمين.
+/// خدمة المصادقة والتحقق من المستخدمين — عبر Supabase Auth + جدول `users`.
 ///
 /// سياسة أمنية صارمة (مواصفة Local-First):
-/// - لا يوجد أي fallback إلى مصادقة وهمية (Mock) — فشل الشبكة يُعيد
+/// - لا أي fallback إلى مصادقة وهمية (Mock) — فشل البوابة/الشبكة يُعيد
 ///   خطأً صريحًا، والحالة تُدار في AuthProvider (offline/expired/localOnly)
-/// - الحقول كسولة (Lazy) حتى لا يُلامس Firebase قبل تهيئته في main()
+/// - لا تُخزَّن كلمات مرور محليًا إطلاقًا (الجلسات المحلية بلا كلمات مرور)
+/// - البوابة: قبل تفعيل Supabase يرمي [SupabaseNotConfiguredException]
+///   — والواجهة تعرض خيار الحساب المحلي الصريح للمستخدم
 class AuthService {
   static final AuthService _instance = AuthService._internal();
 
@@ -20,43 +23,37 @@ class AuthService {
 
   AuthService._internal();
 
-  // كسولة: تُلامس Firebase عند أول استخدام فقط (بعد Firebase.initializeApp)
-  FirebaseAuth get _auth => FirebaseService().auth;
-  FirebaseFirestore get _firestore => FirebaseService().firestore;
+  /// العميل — يرمي SupabaseNotConfiguredException قبل التفعيل (البوابة)
+  SupabaseClient get _c => SupabaseService().client;
 
-  /// Stream للاستماع لتغييرات حالة المستخدم
-  Stream<User?> get authStateChanges => _auth.authStateChanges();
-
-  /// الحصول على المستخدم الحالي
-  User? get currentUser => _auth.currentUser;
-
-  /// التحقق من تسجيل الدخول
-  bool get isAuthenticated => _auth.currentUser != null;
-
-  /// تسجيل دخول بـ Email و Password
+  /// تسجيل دخول بـ Email و Password (Supabase Auth)
   Future<UserModel?> signInWithEmail({
     required String email,
     required String password,
   }) async {
     try {
-      final credentials = await _auth.signInWithEmailAndPassword(
+      final res = await _c.auth.signInWithPassword(
         email: email.trim(),
         password: password,
       );
 
-      // جلب بيانات المستخدم من Firestore
-      final userDoc =
-          await _firestore.collection('users').doc(credentials.user!.uid).get();
-
-      if (userDoc.exists) {
-        AppLogger.info('✅ Sign in successful: ${credentials.user!.email}');
-        return UserModel.fromJson(userDoc.data()!);
+      final uid = res.user?.id;
+      if (uid == null || uid.isEmpty) {
+        throw Exception('فشل تسجيل الدخول — تحقق من البيانات');
       }
-      
-      return null;
-    } on FirebaseAuthException catch (e) {
-      // لا محاكاة هنا: خطأ صريح — AuthProvider يعرض حالة offline/expired
-      AppLogger.info('❌ Sign in error: ${e.message}');
+
+      // جلب صف المستخدم من PostgreSQL
+      final row = await _c.from('users').select().eq('id', uid).maybeSingle();
+      if (row == null) {
+        AppLogger.info('⚠️ Auth OK but users row missing: $uid');
+        return null;
+      }
+
+      AppLogger.info('✅ Sign in successful: ${email.trim()}');
+      return userFromRow(Map<String, dynamic>.from(row));
+    } on AuthException catch (e) {
+      // لا محاكاة هنا: خطأ صريح — AuthProvider يعرض الحالة والخيار المحلي
+      AppLogger.info('❌ Sign in error: ${e.code} ${e.message}');
       throw Exception(AuthErrorHandler.getErrorMessage(e));
     } catch (e) {
       AppLogger.info('❌ Unexpected error: $e');
@@ -64,7 +61,7 @@ class AuthService {
     }
   }
 
-  /// إنشاء حساب جديد بـ Email و Password
+  /// إنشاء حساب جديد بـ Email و Password (Supabase Auth + صف users)
   Future<UserModel?> signUpWithEmail({
     required String email,
     required String password,
@@ -74,23 +71,33 @@ class AuthService {
     String? bio,
   }) async {
     try {
-      // إنشاء المستخدم
-      final credentials = await _auth.createUserWithEmailAndPassword(
+      final res = await _c.auth.signUp(
         email: email.trim(),
         password: password,
       );
 
-      final userId = credentials.user!.uid;
+      final uid = res.user?.id;
+      if (uid == null || uid.isEmpty) {
+        throw Exception('فشل إنشاء الحساب السحابي');
+      }
+
+      // تفعيل البريد مفعّل في مشروعك؟ → لا جلسة بعد (راجع الدليل: قسم Auth)
+      if (res.session == null) {
+        throw Exception(
+          'تم إنشاء الحساب لكنه يحتاج تفعيلًا من البريد الإلكتروني — '
+          'افتح رابط التفعيل أولًا، أو عطّل تأكيد البريد في إعدادات '
+          'Supabase Auth (راجع SUPABASE_SETUP_GUIDE.md)',
+        );
+      }
 
       // تحويل userType النصي إلى Enum
       final userTypeEnum =
           userType.toLowerCase() == 'poet' ? UserType.poet : UserType.reader;
 
-      // إنشاء بيانات المستخدم
       final newUser = UserModel(
-        id: userId,
+        id: uid,
         name: fullName,
-        email: email,
+        email: email.trim(),
         avatar: '',
         userType: userTypeEnum,
         country: country ?? '',
@@ -98,14 +105,16 @@ class AuthService {
         createdAt: DateTime.now(),
       );
 
-      // حفظ البيانات في Firestore
-      await _firestore.collection('users').doc(userId).set(newUser.toJson());
+      // حفظ بيانات المستخدم في PostgreSQL (idempotent)
+      await _c
+          .from('users')
+          .upsert(userToRow(newUser), onConflict: 'id', ignoreDuplicates: true)
+          .select('id');
 
-      AppLogger.info('✅ Sign up successful: $email');
+      AppLogger.info('✅ Sign up successful: ${email.trim()}');
       return newUser;
-    } on FirebaseAuthException catch (e) {
-      // لا محاكاة هنا: خطأ صريح يُعرض للمستخدم
-      AppLogger.info('❌ Sign up error: ${e.message}');
+    } on AuthException catch (e) {
+      AppLogger.info('❌ Sign up error: ${e.code} ${e.message}');
       throw Exception(AuthErrorHandler.getErrorMessage(e));
     } catch (e) {
       AppLogger.info('❌ Unexpected error: $e');
@@ -113,10 +122,10 @@ class AuthService {
     }
   }
 
-  /// تسجيل الخروج
+  /// تسجيل الخروج (جلسة Supabase + يُمسح محليًا في AuthProvider دائمًا)
   Future<void> signOut() async {
     try {
-      await _auth.signOut();
+      await _c.auth.signOut();
       AppLogger.info('✅ User signed out');
     } catch (e) {
       AppLogger.info('❌ Sign out error: $e');
@@ -124,14 +133,13 @@ class AuthService {
     }
   }
 
-  /// إعادة تعيين كلمة المرور
+  /// إعادة تعيين كلمة المرور عبر البريد
   Future<void> resetPassword(String email) async {
     try {
-      await _auth.sendPasswordResetEmail(email: email.trim());
+      await _c.auth.resetPasswordForEmail(email.trim());
       AppLogger.info('✅ Password reset email sent to: $email');
-    } on FirebaseAuthException catch (e) {
-      // لا محاكاة هنا: خطأ صريح
-      AppLogger.info('❌ Reset password error: ${e.message}');
+    } on AuthException catch (e) {
+      AppLogger.info('❌ Reset password error: ${e.code} ${e.message}');
       throw Exception(AuthErrorHandler.getErrorMessage(e));
     } catch (e) {
       AppLogger.info('❌ Unexpected error: $e');
@@ -139,7 +147,7 @@ class AuthService {
     }
   }
 
-  /// تحديث بيانات المستخدم
+  /// تحديث بيانات المستخدم في PostgreSQL
   Future<void> updateUserProfile({
     required String userId,
     String? fullName,
@@ -150,13 +158,18 @@ class AuthService {
   }) async {
     try {
       final updates = <String, dynamic>{};
-      if (fullName != null) updates['name'] = fullName; // Note: Model uses 'name', Firestore likely 'name' or 'fullName'. Check Model.
+      if (fullName != null) updates['name'] = fullName;
       if (bio != null) updates['bio'] = bio;
       if (country != null) updates['country'] = country;
       if (avatar != null) updates['avatar'] = avatar;
-      if (poeticSchools != null) updates['poeticSchools'] = poeticSchools;
+      if (poeticSchools != null) {
+        updates['poetic_schools'] = _encodeSchools(poeticSchools);
+      }
+      if (updates.isEmpty) return;
+      updates['updated_at'] = DateTime.now().millisecondsSinceEpoch;
+      updates['sync_status'] = 'synced';
 
-      await _firestore.collection('users').doc(userId).update(updates);
+      await _c.from('users').update(updates).eq('id', userId);
       AppLogger.info('✅ Profile updated');
     } catch (e) {
       AppLogger.info('❌ Update profile error: $e');
@@ -164,36 +177,46 @@ class AuthService {
     }
   }
 
-  /// جلب بيانات المستخدم
+  /// جلب بيانات المستخدم من PostgreSQL
   Future<UserModel?> getUserData(String userId) async {
     try {
-      final userDoc = await _firestore.collection('users').doc(userId).get();
-
-      if (userDoc.exists) {
-        return UserModel.fromJson(userDoc.data()!);
-      }
+      final row =
+          await _c.from('users').select().eq('id', userId).maybeSingle();
+      if (row == null) return null;
+      return userFromRow(Map<String, dynamic>.from(row));
     } catch (e) {
       AppLogger.info('❌ Get user error: $e');
       rethrow;
     }
-    return null;
   }
 
-  /// حذف الحساب
+  /// حذف الحساب: منطقي للصف + خروج كامل.
+  /// ملاحظة موثقة: حذف مستخدم Auth نفسه (حذف فعلي من جدول الهوية) يتطلب
+  /// Edge Function بservice_role — لا يُوضع مفتاح service_role في التطبيق.
+  /// (راجع SUPABASE_SETUP_GUIDE.md — بند الحذف)
   Future<void> deleteAccount() async {
     try {
-      final userId = _auth.currentUser?.uid;
-      if (userId == null) throw Exception('No user logged in');
+      final uid = _c.auth.currentUser?.id;
+      if (uid == null) throw Exception('No user logged in');
 
-      // حذف بيانات المستخدم من Firestore
-      await _firestore.collection('users').doc(userId).delete();
+      final now = DateTime.now().millisecondsSinceEpoch;
+      await _c.from('users').update({
+        'is_deleted': true,
+        'deleted_at': now,
+        'updated_at': now,
+        'sync_status': 'synced',
+      }).eq('id', uid);
 
-      // حذف الحساب
-      await _auth.currentUser?.delete();
-      AppLogger.info('✅ Account deleted');
+      await _c.auth.signOut();
+      AppLogger.info('✅ Account removed (soft) + signed out');
     } catch (e) {
       AppLogger.info('❌ Delete account error: $e');
       rethrow;
     }
+  }
+
+  String _encodeSchools(List<String> schools) {
+    // JSON array — نفس صياغة مخطط SQL (نص)
+    return '[${schools.map((s) => '"${s.replaceAll('"', r'\"')}"').join(',')}]';
   }
 }

@@ -13,7 +13,7 @@ import 'package:qased/core/models/user_model.dart';
 ///
 /// كل معالج:
 /// 1. يفكّ الـ payload (JSON-safe بالتصميم)
-/// 2. يستدعي المصدر البعيد (Firebase حاليًا)
+/// 2. يستدعي المصدر البعيد (Supabase حاليًا)
 /// 3. بعد النجاح يعلّم الصف المحلي `sync_status = synced`
 ///    (التومبستون يبقى في الجدول — لا حذف فيزيائي)
 Map<String, SyncHandler> buildSyncHandlers({

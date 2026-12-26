@@ -6,7 +6,7 @@ import 'package:animate_do/animate_do.dart';
 import 'package:provider/provider.dart';
 import '../../core/theme/app_colors.dart';
 import '../../core/models/user_model.dart';
-import '../../core/services/firestore_service.dart';
+import '../../core/services/storage_upload_service.dart';
 import '../../core/providers/auth_provider.dart';
 import '../../core/widgets/theme_extensions.dart';
 import '../../core/widgets/offline_indicator.dart';
@@ -32,13 +32,13 @@ class _EditProfileScreenState extends State<EditProfileScreen> {
   String? _errorMessage;
   String? _successMessage;
 
-  late FirestoreService _firestoreService;
+  late StorageUploadService _storageUploadService;
   final ImagePicker _imagePicker = ImagePicker();
 
   @override
   void initState() {
     super.initState();
-    _firestoreService = FirestoreService();
+    _storageUploadService = StorageUploadService();
     _nameController = TextEditingController(text: widget.user.name);
     _bioController = TextEditingController(text: widget.user.bio);
     _countryController = TextEditingController(text: widget.user.country);
@@ -103,9 +103,17 @@ class _EditProfileScreenState extends State<EditProfileScreen> {
       String? avatarUrl = widget.user.avatar;
 
       if (_selectedImage != null) {
-        if (authProvider.isOnline) {
+        if (authProvider.status == AuthStatus.localOnly) {
+          // حساب محلي — لا وجود له في السحابة: الصورة تبقى الحالية
+          setState(() {
+            _errorMessage =
+                'الحساب محلي على الجهاز — رفع الصورة إلى السحابة غير متاح. '
+                'سيتم الاحتفاظ بالصورة الحالية.';
+          });
+          avatarUrl = widget.user.avatar;
+        } else if (authProvider.isOnline) {
           try {
-            avatarUrl = await _firestoreService.uploadProfilePhoto(
+            avatarUrl = await _storageUploadService.uploadProfilePhoto(
               _selectedImage!,
               userId,
             );

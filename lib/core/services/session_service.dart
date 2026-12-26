@@ -21,6 +21,7 @@ class SessionService {
   static const String _userBioKey = 'user_bio';
   static const String _sessionTimestampKey = 'session_timestamp';
   static const String _isAuthenticatedKey = 'is_authenticated';
+  static const String _sessionLocalKey = 'session_is_local';
 
   late SharedPreferences _prefs;
   bool _initialized = false;
@@ -33,7 +34,7 @@ class SessionService {
   }
 
   /// حفظ جلسة المستخدم
-  Future<void> saveUserSession(UserModel user) async {
+  Future<void> saveUserSession(UserModel user, {bool isLocal = false}) async {
     try {
       await init();
       await Future.wait([
@@ -47,11 +48,23 @@ class SessionService {
         _prefs.setInt(
             _sessionTimestampKey, DateTime.now().millisecondsSinceEpoch),
         _prefs.setBool(_isAuthenticatedKey, true),
+        _prefs.setBool(_sessionLocalKey, isLocal),
       ]);
       AppLogger.info('✅ Session saved for user: ${user.email}');
     } catch (e) {
       AppLogger.info('❌ Error saving session: $e');
       rethrow;
+    }
+  }
+
+  /// هل الجلسة الحالية محلية صريحة؟ (حساب أُنشئ على الجهاز دون سحابة —
+  /// الحالة النهائية للتطبيق هي localOnly وليست authenticated)
+  Future<bool> isLocalSession() async {
+    try {
+      await init();
+      return _prefs.getBool(_sessionLocalKey) ?? false;
+    } catch (e) {
+      return false;
     }
   }
 
@@ -129,6 +142,7 @@ class SessionService {
       await _prefs.remove(_userBioKey);
       await _prefs.remove(_sessionTimestampKey);
       await _prefs.remove(_isAuthenticatedKey);
+      await _prefs.remove(_sessionLocalKey);
       AppLogger.info('✅ Session cleared');
     } catch (e) {
       AppLogger.info('❌ Error clearing session: $e');
@@ -152,6 +166,9 @@ class SessionService {
   /// التحقق من صلاحية الجلسة (24 ساعة)
   Future<bool> isSessionValid() async {
     try {
+      // الجلسة المحلية (حساب جهاز في وضع التطوير) لا تنتهي صلاحيتها تلقائيًا
+      if (await isLocalSession()) return true;
+
       final timestamp = await getSessionTimestamp();
       if (timestamp == null) return false;
 

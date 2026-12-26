@@ -1,9 +1,15 @@
 import 'dart:io';
-import 'package:firebase_storage/firebase_storage.dart';
-import 'package:firebase_auth/firebase_auth.dart';
-import 'package:path/path.dart' as path_util;
-import 'package:qased/core/services/app_logger.dart';
 
+import 'package:path/path.dart' as path_util;
+
+import 'package:qased/core/services/app_logger.dart';
+import 'package:qased/core/services/storage_upload_service.dart';
+
+/// خدمة رفع الملفات الصوتية — Supabase Storage (بدون Firebase).
+///
+/// التحقق (الصيغة/الحجم) محلي بلا شبكة، والرفع عبر [StorageUploadService]
+/// (البوابة: قبل تفعيل Supabase يُرمى استثناء صريح — والمقصود يظهر
+/// للمستخدم بنفس رسالته).
 class AudioUploadService {
   static final AudioUploadService _instance = AudioUploadService._internal();
 
@@ -13,17 +19,16 @@ class AudioUploadService {
 
   AudioUploadService._internal();
 
-  final FirebaseStorage _storage = FirebaseStorage.instance;
-  final FirebaseAuth _auth = FirebaseAuth.instance;
-
   static const int maxAudioSizeBytes = 100 * 1024 * 1024;
   static const List<String> allowedAudioFormats = ['m4a', 'mp3', 'wav', 'aac'];
 
+  /// التحقق من صيغة وحجم الملف الصوتي (محلي — بلا شبكة)
   Future<Map<String, dynamic>> validateAudio(File audioFile) async {
     try {
       final fileSizeBytes = await audioFile.length();
       final fileName = path_util.basename(audioFile.path);
-      final extension = path_util.extension(fileName).replaceFirst('.', '').toLowerCase();
+      final extension =
+          path_util.extension(fileName).replaceFirst('.', '').toLowerCase();
 
       final validations = {
         'isValid': true,
@@ -34,7 +39,9 @@ class AudioUploadService {
       };
 
       if (!allowedAudioFormats.contains(extension)) {
-        validations['errors'] = ['صيغة الصوت غير مدعومة. الصيغ المدعومة: ${allowedAudioFormats.join(', ')}'];
+        validations['errors'] = [
+          'صيغة الصوت غير مدعومة. الصيغ المدعومة: ${allowedAudioFormats.join(', ')}'
+        ];
         validations['isValid'] = false;
       }
 
@@ -49,7 +56,8 @@ class AudioUploadService {
       }
 
       if (validations['isValid'] == true) {
-        AppLogger.info('✅ Audio validation passed: ${validations['sizeInMB']} MB');
+        AppLogger.info(
+            '✅ Audio validation passed: ${validations['sizeInMB']} MB');
       } else {
         AppLogger.info('❌ Audio validation failed: ${validations['errors']}');
       }
@@ -64,176 +72,31 @@ class AudioUploadService {
     }
   }
 
+  /// رفع ملف صوتي مع مراقبة التقدم
   Future<String> uploadAudio(
     File audioFile,
     String poemId, {
     required Function(double) onProgress,
   }) async {
     try {
-      final user = _auth.currentUser;
-      if (user == null) {
-        throw Exception('يجب تسجيل الدخول لتحميل الملف الصوتي');
-      }
-
       final validation = await validateAudio(audioFile);
-      if (!validation['isValid']) {
+      if (validation['isValid'] != true) {
         final errors = (validation['errors'] as List<String>).join('\n');
         throw Exception(errors);
       }
 
-      final fileName = '${DateTime.now().millisecondsSinceEpoch}_audio.m4a';
-      final userId = user.uid;
-      final paths = [
-        'audios/$poemId/$fileName',
-        'user_audios/$userId/$poemId/$fileName',
-        'poems/$poemId/audios/$fileName',
-      ];
+      final url = await StorageUploadService().upload(
+        file: audioFile,
+        folder: 'audios/$poemId',
+        contentType: 'audio/mp4',
+        onProgress: (p) => onProgress(p),
+      );
 
-      String? downloadUrl;
-      FirebaseException? lastError;
-
-      for (final uploadPath in paths) {
-        try {
-          AppLogger.info('📤 Uploading audio to: $uploadPath');
-          final ref = _storage.ref(uploadPath);
-
-          final uploadTask = ref.putFile(
-            audioFile,
-            SettableMetadata(
-              contentType: 'audio/mp4',
-              customMetadata: {
-                'uploadedAt': DateTime.now().toString(),
-                'originalSize': validation['size'].toString(),
-              },
-            ),
-          );
-
-          uploadTask.snapshotEvents.listen((TaskSnapshot snapshot) {
-            final progress = snapshot.bytesTransferred / snapshot.totalBytes;
-            onProgress(progress);
-          });
-
-          await uploadTask;
-          downloadUrl = await ref.getDownloadURL();
-          AppLogger.info('✅ Audio uploaded successfully: $downloadUrl');
-          return downloadUrl;
-        } on FirebaseException catch (e) {
-          lastError = e;
-          AppLogger.info('⚠️ Upload failed for path $uploadPath: ${e.message}');
-          if (uploadPath != paths.last) continue;
-        } catch (e) {
-          AppLogger.info('⚠️ Upload failed for path $uploadPath: $e');
-          if (uploadPath != paths.last) continue;
-        }
-      }
-
-      final errorMsg = lastError?.message ?? 'Upload failed for all paths';
-      if (errorMsg.contains('404') || errorMsg.contains('not found')) {
-        AppLogger.info('❌ Storage bucket issue: Check bucket configuration and rules');
-      } else if (errorMsg.contains('PERMISSION_DENIED')) {
-        AppLogger.info('❌ Permission denied: Check Firebase Storage rules and authentication');
-      }
-      AppLogger.info('ℹ️ Debug - Attempted paths: $paths');
-      throw Exception('Failed to upload audio: $errorMsg');
+      AppLogger.info('✅ Audio uploaded successfully: $url');
+      return url;
     } catch (e) {
       AppLogger.info('❌ Audio upload error: $e');
       rethrow;
-    }
-  }
-
-  Future<String> uploadAudioSimple(File audioFile, String poemId) async {
-    try {
-      final user = _auth.currentUser;
-      if (user == null) {
-        throw Exception('يجب تسجيل الدخول لتحميل الملف الصوتي');
-      }
-
-      final validation = await validateAudio(audioFile);
-      if (!validation['isValid']) {
-        final errors = (validation['errors'] as List<String>).join('\n');
-        throw Exception(errors);
-      }
-
-      final fileName = '${DateTime.now().millisecondsSinceEpoch}_audio.m4a';
-      final ref = _storage.ref('audios/$poemId/$fileName');
-
-      await ref
-          .putFile(
-            audioFile,
-            SettableMetadata(
-              contentType: 'audio/mp4',
-              customMetadata: {
-                'uploadedAt': DateTime.now().toString(),
-              },
-            ),
-          )
-          .timeout(const Duration(seconds: 120));
-
-      final downloadUrl = await ref.getDownloadURL();
-      AppLogger.info('✅ Audio uploaded: $downloadUrl');
-      return downloadUrl;
-    } catch (e) {
-      AppLogger.info('❌ Audio upload error: $e');
-      rethrow;
-    }
-  }
-
-  Future<void> deleteAudio(String audioUrl) async {
-    try {
-      if (audioUrl.isEmpty) return;
-
-      final ref = _storage.refFromURL(audioUrl);
-      await ref.delete();
-      AppLogger.info('✅ Audio deleted');
-    } catch (e) {
-      AppLogger.info('⚠️ Delete audio error: $e');
-    }
-  }
-
-  Future<Map<String, dynamic>> getAudioMetadata(String audioUrl) async {
-    try {
-      final ref = _storage.refFromURL(audioUrl);
-      final metadata = await ref.getMetadata();
-
-      return {
-        'size': metadata.size,
-        'contentType': metadata.contentType,
-        'timeCreated': metadata.timeCreated,
-        'updated': metadata.updated,
-        'customMetadata': metadata.customMetadata,
-      };
-    } catch (e) {
-      AppLogger.info('⚠️ Get metadata error: $e');
-      return {};
-    }
-  }
-
-  Future<bool> validateAudioUrl(String audioUrl) async {
-    try {
-      if (audioUrl.isEmpty) return false;
-
-      final ref = _storage.refFromURL(audioUrl);
-      await ref.getMetadata().timeout(const Duration(seconds: 5));
-      return true;
-    } catch (e) {
-      AppLogger.info('⚠️ Audio URL validation failed: $e');
-      return false;
-    }
-  }
-
-  Future<String> getAudioSize(String audioUrl) async {
-    try {
-      final metadata = await getAudioMetadata(audioUrl);
-      if (metadata.isEmpty) return 'غير معروف';
-
-      final sizeBytes = metadata['size'] as int;
-      if (sizeBytes < 1024 * 1024) {
-        return '${(sizeBytes / 1024).toStringAsFixed(2)} KB';
-      } else {
-        return '${(sizeBytes / (1024 * 1024)).toStringAsFixed(2)} MB';
-      }
-    } catch (e) {
-      return 'غير معروف';
     }
   }
 }

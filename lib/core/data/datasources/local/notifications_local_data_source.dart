@@ -50,6 +50,14 @@ class NotificationsLocalDataSource extends BaseLocalDataSource {
         .go();
   }
 
+  /// كل إشعارات المستخدم مرة واحدة (للعرض المؤقت في خدمة الإشعارات)
+  Future<List<NotificationEntity>> getAll(String userId) {
+    return (db.select(db.notifications)
+          ..where((n) => n.recipientId.equals(userId))
+          ..orderBy([(n) => OrderingTerm.desc(n.createdAt)]))
+        .get();
+  }
+
   Future<int> unreadCount(String userId) async {
     final count = db.notifications.id.count();
     final q = db.selectOnly(db.notifications)

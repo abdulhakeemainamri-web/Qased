@@ -1,4 +1,3 @@
-import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:qased/core/services/app_logger.dart';
 
 enum NoteType {
@@ -128,8 +127,8 @@ class PoetryNote {
       'content': content,
       'type': type.toString().split('.').last,
       'category': category.toString().split('.').last,
-      'createdAt': Timestamp.fromDate(createdAt),
-      'updatedAt': Timestamp.fromDate(updatedAt),
+      'createdAt': createdAt.toIso8601String(),
+      'updatedAt': updatedAt.toIso8601String(),
       'tags': tags,
       'isFavorite': isFavorite,
       'mood': mood,
@@ -208,12 +207,13 @@ NoteCategory _parseNoteCategory(dynamic value) {
 }
 
 DateTime _parseDateTime(dynamic value) {
-  if (value is Timestamp) {
-    return value.toDate();
-  } else if (value is DateTime) {
+  // بلا Timestamp (Firebase محذوف): ISO نصي | epoch ms | DateTime
+  if (value is DateTime) {
     return value;
   } else if (value is String) {
-    return DateTime.parse(value);
+    return DateTime.tryParse(value) ?? DateTime.now();
+  } else if (value is num) {
+    return DateTime.fromMillisecondsSinceEpoch(value.toInt());
   }
   return DateTime.now();
 }

@@ -41,6 +41,9 @@ class _NotificationsScreenState extends State<NotificationsScreen> {
         return;
       }
 
+      // سحب من السحابة عند الإتاحة + قراءة SQLite (المصدر الموثّق)
+      await _notificationService
+          .loadNotifications(authProvider.currentUser!.id);
       final allNotifications = _notificationService.notifications;
       
       setState(() {

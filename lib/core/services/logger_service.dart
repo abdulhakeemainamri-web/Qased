@@ -185,7 +185,7 @@ class LoggerService {
       info('📧 جاري إرسال تقرير الخطأ...');
 
       // يمكن إضافة منطق الإرسال هنا
-      // مثل: await FirebaseService.sendErrorReport()
+      // مثل: إرسال تقرير خطأ إلى خدمة المراقبة عند توفرها
 
       info('✅ تم إرسال التقرير بنجاح');
     } catch (e) {
