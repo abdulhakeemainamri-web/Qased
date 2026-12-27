@@ -50,7 +50,6 @@ class _EditPoemScreenState extends State<EditPoemScreen> {
   double _compressionProgress = 0;
 
   File? _newAudioFile;
-  Duration? _newAudioDuration;
   bool _audioRemoved = false;
   bool _isRecording = false;
 
@@ -206,7 +205,6 @@ class _EditPoemScreenState extends State<EditPoemScreen> {
         if (recording != null) {
           setState(() {
             _newAudioFile = File(recording.filePath);
-            _newAudioDuration = recording.duration;
             _audioRemoved = false;
           });
         }

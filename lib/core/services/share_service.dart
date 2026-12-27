@@ -1,6 +1,5 @@
 import 'dart:io';
 
-import 'package:cross_file/cross_file.dart';
 import 'package:dio/dio.dart';
 import 'package:flutter/material.dart';
 import 'package:path_provider/path_provider.dart';
@@ -232,7 +231,7 @@ class ShareService {
           0;
       if (length > maxDownloadBytes) {
         AppLogger.info(
-            '⏭️ Share download skipped (too large: $lengthB): $url');
+            '⏭️ Share download skipped (too large: ${length}B): $url');
         return null;
       }
       final rawName = _lastSegment(url);

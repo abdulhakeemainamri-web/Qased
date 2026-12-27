@@ -980,7 +980,7 @@ class _CreatePoemScreenState extends State<CreatePoemScreen> {
               const SizedBox(height: 12),
               Builder(
                 builder: (ctx) => Text(
-                  'يمكنك متابعتها الآن من الرئيسية'
+                  'يمكنك متابعتها الآن من الرئيسية',
                   style: TextStyle(
                     fontSize: 14,
                     color: ctx.secondaryText,
