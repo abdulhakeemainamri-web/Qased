@@ -21,6 +21,8 @@ class PoemModel {
   final int viewsCount;
   final bool isLiked; // هل أعجب بها المستخدم الحالي
   final bool isSaved; // هل حفظها المستخدم الحالي
+  /// حالة المزامنة الفعلية ('pending'|'uploading'|'synced'|'failed'|'conflict'|'local_only') — null إن لم تُقرأ
+  final String? syncStatus;
 
   // حقول إضافية للتوافق مع الكود القديم
   String get type => poemType.arabicName;
@@ -74,6 +76,7 @@ class PoemModel {
     this.viewsCount = 0,
     this.isLiked = false,
     this.isSaved = false,
+    this.syncStatus,
   });
 
   // Constructor للتوافق مع الكود القديم
@@ -305,6 +308,7 @@ class PoemModel {
     int? viewsCount,
     bool? isLiked,
     bool? isSaved,
+    String? syncStatus,
   }) {
     return PoemModel(
       id: id ?? this.id,
@@ -327,6 +331,7 @@ class PoemModel {
       viewsCount: viewsCount ?? this.viewsCount,
       isLiked: isLiked ?? this.isLiked,
       isSaved: isSaved ?? this.isSaved,
+      syncStatus: syncStatus ?? this.syncStatus,
     );
   }
 

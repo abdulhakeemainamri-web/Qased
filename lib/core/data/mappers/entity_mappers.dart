@@ -118,6 +118,7 @@ extension PoemEntityMapper on PoemEntity {
       viewsCount: viewsCount,
       isLiked: isLiked,
       isSaved: isSaved,
+      syncStatus: syncStatus,
     );
   }
 }

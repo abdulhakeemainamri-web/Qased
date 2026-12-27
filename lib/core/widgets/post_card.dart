@@ -228,6 +228,32 @@ class _PostCardState extends State<PostCard> {
             color: semantic.textSecondary,
           ),
         ),
+        // حالة المزامنة الفعلية — لا يُدّعى "نُشر سحابيًا" والصف معلّق محليًا
+        if (isOwnPost &&
+            poem.syncStatus != null &&
+            poem.syncStatus != 'synced')
+          Padding(
+            padding: const EdgeInsets.only(top: 4),
+            child: Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Icon(Icons.cloud_upload_outlined,
+                    size: 13, color: semantic.iconSecondary),
+                const SizedBox(width: 4),
+                Flexible(
+                  child: Text(
+                    _syncStatusLabel(poem.syncStatus!),
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: theme.textTheme.labelSmall?.copyWith(
+                      color: semantic.iconSecondary,
+                      fontWeight: FontWeight.w600,
+                    ),
+                  ),
+                ),
+              ],
+            ),
+          ),
       ],
     );
 
@@ -254,6 +280,24 @@ class _PostCardState extends State<PostCard> {
         _buildMenu(context, isOwnPost: isOwnPost),
       ],
     );
+  }
+
+  /// تسمية حالة المزامنة الظاهرة لصاحب المنشور فقط.
+  String _syncStatusLabel(String status) {
+    switch (status) {
+      case 'pending':
+        return 'بانتظار المزامنة';
+      case 'uploading':
+        return 'جارٍ الرفع…';
+      case 'failed':
+        return 'فشلت المزامنة — ستُعاد تلقائيًا';
+      case 'conflict':
+        return 'تعارض — يتطلب مراجعة';
+      case 'local_only':
+        return 'محفوظ محليًا على جهازك';
+      default:
+        return 'بانتظار المزامنة';
+    }
   }
 
   Widget _buildMenu(BuildContext context, {required bool isOwnPost}) {
