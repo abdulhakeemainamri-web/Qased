@@ -1,5 +1,4 @@
 import 'package:flutter/material.dart';
-import 'package:flutter/services.dart';
 import 'package:animate_do/animate_do.dart';
 import 'package:timeago/timeago.dart' as timeago;
 import 'package:provider/provider.dart';
@@ -290,7 +289,7 @@ class _PoemDetailsScreenState extends State<PoemDetailsScreen> {
                         final updated =
                             await PoemManagementService.openEdit(
                                 context, _poemModel);
-                        if (updated != null && mounted) {
+                        if (updated != null && context.mounted) {
                           Navigator.pushReplacement(
                             context,
                             MaterialPageRoute(
@@ -304,7 +303,7 @@ class _PoemDetailsScreenState extends State<PoemDetailsScreen> {
                         final deleted =
                             await PoemManagementService.confirmAndDelete(
                                 context, _poemModel);
-                        if (deleted && mounted) {
+                        if (deleted && context.mounted) {
                           Navigator.pop(context);
                         }
                       }

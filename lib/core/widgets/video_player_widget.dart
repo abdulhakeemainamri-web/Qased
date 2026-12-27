@@ -325,7 +325,8 @@ class _VideoPlayerWidgetState extends State<VideoPlayerWidget> {
             if (!_isPlaying &&
                 _showControls == false &&
                 duration > Duration.zero)
-              Positioned(
+              Positioned.directional(
+                textDirection: Directionality.of(context),
                 bottom: 10,
                 end: 10,
                 child: Container(
