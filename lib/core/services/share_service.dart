@@ -232,7 +232,7 @@ class ShareService {
           0;
       if (length > maxDownloadBytes) {
         AppLogger.info(
-            '⏭️ Share download skipped (too large: $lengthB): $url');
+            '⏭️ Share download skipped (too large: ${length}B): $url');
         return null;
       }
       final rawName = _lastSegment(url);

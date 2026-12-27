@@ -118,16 +118,15 @@ class VideoCompressionService {
   /// صورة مصغرة لإطار من الفيديو (لعرضها قبل التشغيل في البطاقة).
   ///
   /// فشل الاستخراج لا يُسقط النشر: يُعاد null ويعرض المشغّل بديله الحالي.
-  /// ملاحظة تحقق: `getThumbnailUri` من video_compress 3.1.x — تُتحقق عند
-  /// أول بناء فعلي (لا SDK هنا) وحذفها سطر واحد إن اختلفت.
+  /// الواجهة الفعلية في video_compress 3.1.4: `getFileThumbnail` تعيد
+  /// `File` مباشرة — أما `getThumbnailUri` فغير موجودة في هذا الإصدار
+  /// (تحقق بأول بناء حقيقي؛ انظر docs/publishing/COMPILE_FIX_REPORT.md).
   Future<File?> generateThumbnail(File videoFile) async {
     try {
-      final uri = await VideoCompress.getThumbnailUri(
+      final thumb = await VideoCompress.getFileThumbnail(
         videoFile.path,
         quality: 50,
       );
-      if (uri == null || uri.isEmpty) return null;
-      final thumb = File(uri);
       return await thumb.exists() ? thumb : null;
     } catch (e) {
       _logger.warning('⚠️ Thumbnail generation failed: $e');

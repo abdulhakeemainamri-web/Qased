@@ -214,7 +214,8 @@ class _VideoPlayerWidgetState extends State<VideoPlayerWidget> {
             color: semantic.mediaForeground.withValues(alpha: 0.25),
           ),
           _playButton(context, size: 68),
-          Positioned(
+          Positioned.directional(
+            textDirection: Directionality.of(context),
             bottom: 10,
             start: 12,
             child: Container(
