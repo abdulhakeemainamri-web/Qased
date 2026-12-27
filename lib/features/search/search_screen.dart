@@ -10,6 +10,7 @@ import '../../core/providers/connectivity_provider.dart';
 import '../../core/models/poem_source.dart';
 import '../../core/widgets/post_card.dart';
 import '../../core/services/poetry_match_service.dart';
+import '../poetry_matching/widgets/match_badge.dart';
 import '../poem_details/poem_details_screen.dart';
 
 class SearchScreen extends StatefulWidget {
@@ -802,32 +803,11 @@ class _SearchScreenState extends State<SearchScreen>
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
               if (isReply)
-                Align(
+                const Align(
                   alignment: AlignmentDirectional.centerStart,
-                  child: Container(
-                    margin: const EdgeInsets.only(bottom: 4),
-                    padding: const EdgeInsets.symmetric(
-                        horizontal: 10, vertical: 3),
-                    decoration: BoxDecoration(
-                      gradient: context.brandGradient,
-                      borderRadius: BorderRadius.circular(20),
-                    ),
-                    child: const Row(
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        Icon(Icons.auto_awesome,
-                            size: 12, color: Colors.white),
-                        SizedBox(width: 4),
-                        Text(
-                          'مجاراة شعرية',
-                          style: TextStyle(
-                            fontSize: 11,
-                            fontWeight: FontWeight.w700,
-                            color: Colors.white,
-                          ),
-                        ),
-                      ],
-                    ),
+                  child: Padding(
+                    padding: EdgeInsets.only(bottom: 4),
+                    child: MatchBadge(),
                   ),
                 ),
               PostCard(

@@ -141,14 +141,16 @@ void main() {
     late AppDatabase db;
     late PoetryMatchService service;
 
-    Future<void> insertPoem(String id, String poetId) async {
+    Future<void> insertPoem(String id, String poetId,
+        {bool reply = false, int createdAtMs = t0}) async {
       await db.into(db.poems).insert(PoemsCompanion.insert(
             id: id,
             poetId: poetId,
             title: 'عنوان $id',
             content: 'محتوى $id',
-            createdAt: t0,
-            updatedAt: t0,
+            tags: Value(reply ? '["مجاراة"]' : '[]'),
+            createdAt: createdAtMs,
+            updatedAt: createdAtMs,
           ));
     }
 
@@ -240,6 +242,63 @@ void main() {
 
       expect((await service.repliesToMyPoems('author2')).length, 1);
       expect(await service.repliesToMyPoems('poet1'), isEmpty);
+    });
+
+    test('recentReplyPoemIds/countReplyPoems — ساحة المجاراة', () async {
+      await insertPoem('replyA', 'poet9', reply: true, createdAtMs: t0 + 3000);
+      await insertPoem('replyB', 'poet9', reply: true, createdAtMs: t0 + 4000);
+      await insertPoem('plainC', 'poet9');
+
+      expect(await service.countReplyPoems(), 2);
+      final ids = await service.recentReplyPoemIds(limit: 10);
+      expect(ids.first, 'replyB'); // الأحدث أولًا
+      expect(ids.toSet(), {'replyA', 'replyB'});
+      expect(ids, isNot(contains('plainC')));
+
+      final page = await service.recentReplyPoemIds(limit: 1, offset: 1);
+      expect(page.length, 1);
+
+      expect(await service.repliesThisWeekCount(), 0); // t0 قديم (2025) — يُتوقع الأكثر بعد now
+    });
+
+    test('repliesThisWeekCount — جوابيات الأسبوع الحالي', () async {
+      final nowMs = DateTime.now().millisecondsSinceEpoch;
+      await insertPoem('recentReply', 'poet9',
+          reply: true, createdAtMs: nowMs - 3600 * 1000);
+      expect(await service.repliesThisWeekCount(), 1);
+    });
+
+    test('recentReplyPoemIds — فلتر النوع والترتيب بالإعجابات', () async {
+      await db.into(db.poems).insert(PoemsCompanion.insert(
+            id: 'replyLike',
+            poetId: 'poet9',
+            title: 't',
+            content: 'c',
+            poemType: const Value('classical'),
+            tags: const Value('["مجاراة"]'),
+            likesCount: const Value(50),
+            createdAt: t0 + 1000,
+            updatedAt: t0 + 1000,
+          ));
+      await db.into(db.poems).insert(PoemsCompanion.insert(
+            id: 'replyFree',
+            poetId: 'poet9',
+            title: 't',
+            content: 'c',
+            poemType: const Value('free'),
+            tags: const Value('["مجاراة"]'),
+            likesCount: const Value(5),
+            createdAt: t0 + 2000,
+            updatedAt: t0 + 2000,
+          ));
+
+      expect(await service.countReplyPoems(poemType: 'classical'), 1);
+      final classical =
+          await service.recentReplyPoemIds(poemType: 'classical');
+      expect(classical, ['replyLike']);
+
+      final liked = await service.recentReplyPoemIds(sort: 'likes');
+      expect(liked.first, 'replyLike');
     });
 
     test('replyIdsAmong — دفعة البحث', () async {

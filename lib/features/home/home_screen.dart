@@ -19,6 +19,9 @@ import '../create_poem/create_poem_screen.dart';
 import '../poem_details/poem_details_screen.dart';
 import '../settings/settings_screen.dart';
 import '../poetry_archive/poetry_archive_screen.dart';
+import '../poetry_matching/poetry_match_arena_screen.dart';
+import '../poetry_matching/widgets/match_badge.dart';
+import '../../core/services/poetry_match_service.dart';
 import '../../core/widgets/post_card.dart';
 import 'widgets/home_filters.dart';
 import '../../core/widgets/app_navigation_bar.dart';
@@ -38,6 +41,10 @@ class _EnhancedHomeScreenState extends State<EnhancedHomeScreen>
   int _selectedIndex = 0;
   late Stream<int> _unreadCountStream;
   final List<bool> _filterSelection = [true, false, false, false, false];
+
+  /// شارات «مجاراة شعرية» في الرئيسية — دفعة IN واحدة لكل دفعة تظهر.
+  Set<String> _feedReplyIds = {};
+  String? _feedReplyIdsSignature;
 
   late PoemsRepository _poemsRepo;
   List<PoemModel> _poems = [];
@@ -282,6 +289,7 @@ class _EnhancedHomeScreenState extends State<EnhancedHomeScreen>
                 }
 
                 final poems = snapshot.data ?? [];
+                _scheduleFeedReplyIdsLoad(poems);
 
                 if (poems.isEmpty) {
                   return SliverFillRemaining(
@@ -296,15 +304,30 @@ class _EnhancedHomeScreenState extends State<EnhancedHomeScreen>
                     delegate: SliverChildBuilderDelegate(
                       (context, index) {
                         final poem = poems[index];
+                        final isReply = _feedReplyIds.contains(poem.id);
                         return FadeInUp(
                           duration: const Duration(milliseconds: 400),
                           delay: Duration(milliseconds: (index * 60).clamp(0, 300)),
                           child: Container(
                             margin: const EdgeInsets.only(bottom: 16),
-                            child: PostCard(
-                              key: ValueKey(poem.id),
-                              poem: poem,
-                              onTap: () => _handleEnhancedPoemTap(poem),
+                            child: Column(
+                              mainAxisSize: MainAxisSize.min,
+                              crossAxisAlignment: CrossAxisAlignment.stretch,
+                              children: [
+                                if (isReply)
+                                  const Align(
+                                    alignment: AlignmentDirectional.centerStart,
+                                    child: Padding(
+                                      padding: EdgeInsets.only(bottom: 4),
+                                      child: MatchBadge(),
+                                    ),
+                                  ),
+                                PostCard(
+                                  key: ValueKey(poem.id),
+                                  poem: poem,
+                                  onTap: () => _handleEnhancedPoemTap(poem),
+                                ),
+                              ],
                             ),
                           ),
                         );
@@ -388,15 +411,32 @@ class _EnhancedHomeScreenState extends State<EnhancedHomeScreen>
             sliver: SliverList(
               delegate: SliverChildBuilderDelegate(
                 (context, index) {
+                  _scheduleFeedReplyIdsLoad(_poems);
+                  final poem = _poems[index];
+                  final isReply = _feedReplyIds.contains(poem.id);
                   return FadeInUp(
                     duration: const Duration(milliseconds: 400),
                     delay: Duration(milliseconds: (index * 60).clamp(0, 300)),
                     child: Container(
                       margin: const EdgeInsets.only(bottom: 16),
-                      child: PostCard(
-                        key: ValueKey(_poems[index].id),
-                        poem: _poems[index],
-                        onTap: () => _handleEnhancedPoemTap(_poems[index]),
+                      child: Column(
+                        mainAxisSize: MainAxisSize.min,
+                        crossAxisAlignment: CrossAxisAlignment.stretch,
+                        children: [
+                          if (isReply)
+                            const Align(
+                              alignment: AlignmentDirectional.centerStart,
+                              child: Padding(
+                                padding: EdgeInsets.only(bottom: 4),
+                                child: MatchBadge(),
+                              ),
+                            ),
+                          PostCard(
+                            key: ValueKey(poem.id),
+                            poem: poem,
+                            onTap: () => _handleEnhancedPoemTap(poem),
+                          ),
+                        ],
                       ),
                     ),
                   );
@@ -407,6 +447,20 @@ class _EnhancedHomeScreenState extends State<EnhancedHomeScreen>
           ),
       ],
     );
+  }
+
+  /// تحميل معرّفات الجوابيات ضمن الدفعة الظاهرة — استعلام IN واحد.
+  void _scheduleFeedReplyIdsLoad(List<PoemModel> poems) {
+    if (poems.isEmpty) return;
+    final ids = poems.map((p) => p.id).toList()..sort();
+    final signature = ids.join(',');
+    if (_feedReplyIdsSignature == signature) return;
+    _feedReplyIdsSignature = signature;
+    WidgetsBinding.instance.addPostFrameCallback((_) async {
+      final found = await PoetryMatchService.instance.replyIdsAmong(ids);
+      if (!mounted) return;
+      setState(() => _feedReplyIds = found);
+    });
   }
 
   void _onFilterSelected(int index) {
@@ -984,6 +1038,13 @@ class _EnhancedHomeScreenState extends State<EnhancedHomeScreen>
         Navigator.push(
           context,
           MaterialPageRoute(builder: (_) => const PoetryArchiveScreen()),
+        );
+      },
+      onOpenArena: () {
+        Navigator.pop(context);
+        Navigator.push(
+          context,
+          MaterialPageRoute(builder: (_) => const PoetryMatchArenaScreen()),
         );
       },
       onSignOut: _handleSignOut,

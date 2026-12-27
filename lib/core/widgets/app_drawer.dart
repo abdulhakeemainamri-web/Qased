@@ -25,6 +25,7 @@ class AppDrawer extends StatelessWidget {
     required this.onWritePoetry,
     required this.onOpenSettings,
     required this.onOpenArchive,
+    required this.onOpenArena,
     required this.onSignOut,
   });
 
@@ -45,6 +46,9 @@ class AppDrawer extends StatelessWidget {
 
   /// فتح شاشة أرشيف الملاحظات الشعرية.
   final VoidCallback onOpenArchive;
+
+  /// فتح «ساحة المجاراة» (استكشاف المجاريات على الجهاز).
+  final VoidCallback onOpenArena;
 
   /// تسجيل الخروج — التأكيد يُدار في المُستدعي (Behavior محفوظ حرفيًا).
   final VoidCallback onSignOut;
@@ -99,6 +103,13 @@ class AppDrawer extends StatelessWidget {
               icon: Icons.menu_book_rounded,
               label: 'أرشيف الملاحظات',
               onTap: onOpenArchive,
+            ),
+            _item(
+              context,
+              icon: Icons.diversity_3_rounded,
+              label: 'ساحة المجاراة',
+              trailing: 'كل المجاريات المتزامنة',
+              onTap: onOpenArena,
             ),
             _sectionLabel(context, 'التطبيق'),
             _item(

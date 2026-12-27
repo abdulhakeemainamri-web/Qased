@@ -8,6 +8,7 @@ import '../../../core/models/poetry_match_model.dart';
 import '../../../core/services/poetry_match_service.dart';
 import '../../../core/theme/app_semantic_colors.dart';
 import '../../poem_details/poem_details_screen.dart';
+import '../poetry_match_all_screen.dart';
 
 /// قسم «المجاريات الشعرية» في الملف الشخصي:
 /// - «مجارَياتي»: أحدث مجاريات صاحب الملف (الكل يرى — المجاريات قصائد عامة).
@@ -130,6 +131,26 @@ class _PoetryMatchProfileSectionState extends State<PoetryMatchProfileSection> {
                         fontWeight: FontWeight.bold,
                         color: context.primaryText,
                       ),
+                    ),
+                    const Spacer(),
+                    TextButton(
+                      onPressed: () {
+                        Navigator.push(
+                          context,
+                          MaterialPageRoute(
+                            builder: (_) => PoetryMatchAllScreen(
+                              profileUserId: widget.profileUserId,
+                              isCurrentUser: widget.isCurrentUser,
+                            ),
+                          ),
+                        );
+                      },
+                      style: TextButton.styleFrom(
+                        foregroundColor: context.brandTextColor,
+                        padding: const EdgeInsets.symmetric(horizontal: 8),
+                        minimumSize: const Size(0, 36),
+                      ),
+                      child: const Text('عرض الكل'),
                     ),
                   ],
                 ),

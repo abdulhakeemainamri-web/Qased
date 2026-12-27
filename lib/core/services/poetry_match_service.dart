@@ -184,6 +184,68 @@ class PoetryMatchService {
     }
   }
 
+  // ==================== «ساحة المجاراة» (محمولة عبر الوسم) ====================
+  //
+  // كل مجاريات «تُكتب بوسم مجاراة» (`tags` عمود JSON على poems) — والوسم
+  // يزامن مع القصيدة نفسها فيصلك حتى ما جُوري على جهاز آخر.
+  // الإغناء (نوع المجاراة/الأصل) ما زال يربط محليًا فقط عبر poetic_replies.
+
+  static const String _replyTagLike = '%مجاراة%';
+
+  /// معرّفات الجوابيات (القصائد الموسومة «مجاراة») مرتبة ومُرقّمة.
+  /// [poemType] اختياري: 'classical' | 'free' | 'prose' — null = الكل.
+  /// [sort]: 'createdAt' (الافتراضي) | 'likes'.
+  Future<List<String>> recentReplyPoemIds({
+    int limit = 20,
+    int offset = 0,
+    String? poemType,
+    String sort = 'createdAt',
+  }) async {
+    try {
+      final order = sort == 'likes'
+          ? 'likes_count DESC, created_at DESC'
+          : 'created_at DESC';
+      final typeClause = poemType == null ? '' : 'AND poem_type = ?';
+      final vars = <Variable>[Variable.withString(_replyTagLike)];
+      if (poemType != null) vars.add(Variable.withString(poemType));
+      vars.add(Variable.withInt(limit));
+      vars.add(Variable.withInt(offset));
+      final rows = await _db.customSelect(
+        'SELECT id FROM poems '
+        'WHERE tags LIKE ? AND is_deleted = 0 $typeClause '
+        'ORDER BY $order LIMIT ? OFFSET ?',
+        variables: vars,
+      ).get();
+      return rows.map((r) => '${r.data['id']}').toList();
+    } catch (e) {
+      AppLogger.info('⚠️ recentReplyPoemIds failed: $e');
+      return const [];
+    }
+  }
+
+  /// عدد كل الجوابيات المعروفة على الجهاز (لعنوان الساحة).
+  Future<int> countReplyPoems({String? poemType}) async {
+    final typeClause = poemType == null ? '' : ' AND poem_type = ?';
+    final vars = <Variable>[Variable.withString(_replyTagLike)];
+    if (poemType != null) vars.add(Variable.withString(poemType));
+    return _count(
+      'SELECT COUNT(*) AS c FROM poems WHERE tags LIKE ? AND is_deleted = 0$typeClause',
+      vars,
+    );
+  }
+
+  /// جوابيات هذا الأسبوع (آخر ٧ أيام) على الجهاز.
+  Future<int> repliesThisWeekCount() async {
+    final since = DateTime.now()
+        .subtract(const Duration(days: 7))
+        .millisecondsSinceEpoch;
+    return _count(
+      'SELECT COUNT(*) AS c FROM poems '
+      'WHERE tags LIKE ? AND is_deleted = 0 AND created_at > ?',
+      [Variable.withString(_replyTagLike), Variable.withInt(since)],
+    );
+  }
+
   /// حذف رباط المجاراة لقصيدة (عند حذف القصيدة نفسها).
   /// لا يحذف أي بيانات للقصيدة — القصيدة تُدار من جداول poems كالمعتاد.
   Future<void> unlinkReply(String poemId) async {
