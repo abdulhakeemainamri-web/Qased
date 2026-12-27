@@ -109,7 +109,7 @@ class _PoetryMatchComposerScreenState extends State<PoetryMatchComposerScreen> {
       );
 
   Future<void> _saveDraft({bool silent = false}) async {
-    if (_autosaving) return;
+    if (_autosaving || _isPublishing) return; // لا مسودات أثناء/بعد النشر
     final user = context.read<AuthProvider>().currentUser;
     if (user == null) {
       if (!silent) _showError('يجب تسجيل الدخول أولًا لحفظ المسودة');
@@ -201,6 +201,7 @@ class _PoetryMatchComposerScreenState extends State<PoetryMatchComposerScreen> {
 
   Future<void> _publish() async {
     if (_isPublishing) return; // منع تكرار النشر
+    _autosaveDebounce?.cancel(); // لا تُعد إنشاء المسودة بعد مسحها عند النشر
     final user = context.read<AuthProvider>().currentUser;
     if (user == null) {
       _showError('يجب تسجيل الدخول أولًا للنشر');

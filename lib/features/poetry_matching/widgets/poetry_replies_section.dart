@@ -225,10 +225,13 @@ class _ReplyTile extends StatelessWidget {
   final Future<PoemModel?> Function(String id) onLoadPoem;
   final ValueChanged<PoemModel> onOpen;
 
+  /// يُنشأ مرة واحدة — لا future جديد مع كل rebuild (كان يسبب قراءات متكررة).
+  late final Future<PoemModel?> _poemFuture = onLoadPoem(poemId);
+
   @override
   Widget build(BuildContext context) {
     return FutureBuilder<PoemModel?>(
-      future: onLoadPoem(poemId),
+      future: _poemFuture,
       builder: (context, snapshot) {
         if (snapshot.connectionState == ConnectionState.waiting) {
           return const Padding(
