@@ -5,6 +5,7 @@ import 'package:provider/provider.dart';
 import '../../core/theme/app_semantic_colors.dart';
 import '../../core/services/notification_service.dart';
 import '../../core/providers/auth_provider.dart';
+import 'package:qased/core/widgets/user_avatar.dart';
 import 'package:qased/core/services/app_logger.dart';
 
 class NotificationsScreen extends StatefulWidget {
@@ -297,9 +298,11 @@ class _NotificationsScreenState extends State<NotificationsScreen> {
                 Stack(
                   children: [
                     if (notification.imageUrl != null)
-                      CircleAvatar(
+                      UserAvatar(
                         radius: 28,
-                        backgroundImage: NetworkImage(notification.imageUrl!),
+                        imageRef: notification.imageUrl,
+                        name: notification.title,
+                        userId: notification.userId,
                       )
                     else
                       CircleAvatar(

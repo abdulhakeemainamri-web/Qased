@@ -1,3 +1,5 @@
+
+import 'package:qased/core/widgets/user_avatar.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:animate_do/animate_do.dart';
@@ -589,10 +591,11 @@ class _SearchScreenState extends State<SearchScreen>
             ),
             child: ListTile(
               contentPadding: const EdgeInsets.all(12),
-              leading: CircleAvatar(
+              leading: UserAvatar(
                 radius: 30,
-                backgroundColor: context.semanticColors.surfaceSubtle,
-                backgroundImage: NetworkImage(poet.getValidAvatarUrl()),
+                imageRef: poet.getValidAvatarUrl(),
+                name: poet.name,
+                userId: poet.id,
               ),
               title: Text(
                 poet.name,

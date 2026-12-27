@@ -350,6 +350,26 @@ class SocialLocalDataSource extends BaseLocalDataSource {
     return row != null;
   }
 
+  /// عدد المتابعين الحقيقي من جدول follows (مصدر محلي فعلي).
+  Future<int> followersCountOf(String userId) async {
+    final count = db.follows.id.count();
+    final q = db.selectOnly(db.follows)
+      ..addColumns([count])
+      ..where(db.follows.followingId.equals(userId));
+    final row = await q.getSingle();
+    return row.read(count) ?? 0;
+  }
+
+  /// عدد المتابَعين الحقيقي من جدول follows (مصدر محلي فعلي).
+  Future<int> followingCountOf(String userId) async {
+    final count = db.follows.id.count();
+    final q = db.selectOnly(db.follows)
+      ..addColumns([count])
+      ..where(db.follows.followerId.equals(userId));
+    final row = await q.getSingle();
+    return row.read(count) ?? 0;
+  }
+
   Future<void> follow(String followerId, String followingId) async {
     await db.transaction(() async {
       final exists = await (db.select(db.follows)

@@ -136,6 +136,14 @@ class SocialRepository extends BaseRepository {
     return local.isFollowing(uid, followingId);
   }
 
+  /// عدد المتابعين الحقيقي (صفوف follows المحلية).
+  Future<int> followersCount(String userId) =>
+      local.followersCountOf(userId);
+
+  /// عدد المتابَعين الحقيقي (صفوف follows المحلية).
+  Future<int> followingCount(String userId) =>
+      local.followingCountOf(userId);
+
   Future<void> follow(String followingId) async {
     final uid = currentUserId;
     if (uid == null) return;

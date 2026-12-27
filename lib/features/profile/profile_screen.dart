@@ -1,3 +1,5 @@
+
+import 'package:qased/core/widgets/user_avatar.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:animate_do/animate_do.dart';
@@ -8,9 +10,9 @@ import '../../core/models/poem_model.dart';
 import '../../core/models/poem_source.dart';
 import '../../core/data/di/service_locator.dart';
 import '../../core/services/offline_data_service.dart';
+import 'package:qased/core/services/app_logger.dart';
 import '../../core/providers/auth_provider.dart';
 import '../../core/widgets/offline_indicator.dart';
-import '../../core/utils/image_helper.dart';
 import '../../core/widgets/post_card.dart';
 import '../poem_details/poem_details_screen.dart';
 import 'edit_profile_screen.dart';
@@ -28,32 +30,138 @@ class _ProfileScreenState extends State<ProfileScreen>
     with SingleTickerProviderStateMixin {
   late TabController _tabController;
   bool isFollowing = false;
+  bool _followLoaded = false;
   bool isCurrentUser = true;
   late OfflineDataService _offlineData;
   UserModel? user;
-  List<PoemModel> userPoems = [];
   List<PoemModel> savedPoems = [];
   List<PoemModel> likedPoems = [];
+  Stream<UserModel>? _userStreamMemo;
+  String? _userStreamMemoFor;
+  Stream<List<PoemModel>>? _poetPoemsStream;
+  bool _savedLikedLoaded = false;
+  bool _poetPullDone = false;
+  bool _loadingSavedLiked = false;
+  // إحصاءات حقيقية محسوبة من قاعدة البيانات (لا أعمدة denormalized واقفة)
+  int? _statPoems;
+  int? _statFollowers;
+  int? _statFollowing;
+  bool _statsLoading = false;
+  bool _statsLoaded = false;
 
   @override
   void initState() {
     super.initState();
-    _tabController = TabController(length: 3, vsync: this);
-    // (لا توجد خدمات Firestore مباشرة — القراءة عبر المستودع)
     _offlineData = OfflineDataService();
     isCurrentUser = widget.userId == null;
+    // المالك يرى ثلاث تبويبات (القصائد/المحفوظات/الإعجابات)؛ الزائر يرى القصائد فقط
+    _tabController = TabController(
+        length: isCurrentUser ? 3 : 1, vsync: this);
+    _tabController.addListener(_onTabChanged);
+  }
+
+  void _onTabChanged() {
+    // المحفوظات/الإعجابات — تبويبا المالك فقط: يُحمَّلان عند أول وصول إليهما
+    if (!_tabController.indexIsChanging) return;
+    if (isCurrentUser && (_tabController.index == 1 || _tabController.index == 2)) {
+      _loadSavedAndLiked();
+    }
+  }
+
+  /// إحصاءات محسوبة من قاعدة البيانات فعلياً:
+  /// - القصائد: COUNT من جدول poems (countByPoet)
+  /// - المتابعون/المتابَعون: COUNT من جدول follows (محلي) مع الأخذ بالأعلى
+  ///   بين القيمة المحلية وعمود الخادم المنسوخ (غير المتزامن قد يزيد)
+  Future<void> _loadRealStats(String userId, {bool force = false}) async {
+    if (_statsLoading) return;
+    if (_statsLoaded && !force) return; // بلا حلقة setState ↔ build
+    _statsLoading = true;
+    try {
+      final poemsRepo = ServiceLocator.instance.poemsRepository;
+      final social = ServiceLocator.instance.socialRepository;
+      final poems = await poemsRepo.countByPoet(userId);
+      final followers = await social.followersCount(userId);
+      final following = await social.followingCount(userId);
+      if (!mounted) return;
+      setState(() {
+        _statPoems = poems;
+        _statFollowers =
+            followers > (user?.followersCount ?? 0) ? followers : user?.followersCount;
+        _statFollowing =
+            following > (user?.followingCount ?? 0) ? following : user?.followingCount;
+        _statsLoaded = true;
+      });
+    } catch (e) {
+      AppLogger.info('⚠️ Profile stats load failed: $e');
+    } finally {
+      _statsLoading = false;
+    }
+  }
+
+  /// تعبئة تبويبَي المحفوظات والإعجابات من SQLite — بلا بيانات شكلية.
+  Future<void> _loadSavedAndLiked() async {
+    if (_loadingSavedLiked) return;
+    setState(() => _loadingSavedLiked = true);
+    try {
+      final repo = ServiceLocator.instance.poemsRepository;
+      final saved = await repo.getSavedPoems();
+      final liked = await repo.getLikedPoems();
+      if (!mounted) return;
+      setState(() {
+        savedPoems = saved;
+        likedPoems = liked;
+        _savedLikedLoaded = true;
+      });
+    } catch (e) {
+      if (mounted) {
+        setState(() => _savedLikedLoaded = true); // يظهر الفارغ — لا كذب
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text('تعذر تحميل المحفوظات: $e')),
+        );
+      }
+    } finally {
+      if (mounted) setState(() => _loadingSavedLiked = false);
+    }
+  }
+
+  /// تحميل حالة المتابعة الفعلية من القاعدة — كانت تبقى false مهما كانت.
+  Future<void> _loadFollowState(String targetUserId) async {
+    if (_followLoaded || isCurrentUser) return;
+    try {
+      final social = ServiceLocator.instance.socialRepository;
+      final uid = context.read<AuthProvider>().currentUser?.id;
+      if (uid == null) return;
+      social.currentUserId = uid;
+      final following = await social.isFollowing(targetUserId);
+      if (!mounted) return;
+      setState(() {
+        isFollowing = following;
+        _followLoaded = true;
+      });
+    } catch (_) {
+      if (mounted) setState(() => _followLoaded = true);
+    }
   }
 
 
 
-  /// تدفق بيانات المستخدم: سحب من السحابة عند التوفر ثم بث محلي مستمر
-  Stream<UserModel> _userStream(String userId) async* {
+  /// تدفق بيانات المستخدم: سحب من السحابة عند التوفر ثم بث محلي مستمر.
+  /// يُبنى مرة واحدة لكل معرّف (memoized) — كان يُنشأ في build فيعيد
+  /// StreamBuilder الاشتراك، ومعه refreshUser (طلب سحابي) مع كل setState.
+  Stream<UserModel> _userStreamFor(String userId) {
+    if (_userStreamMemoFor == userId && _userStreamMemo != null) {
+      return _userStreamMemo!;
+    }
     final repo = ServiceLocator.instance.usersRepository;
-    await repo.refreshUser(userId); // best-effort pull
-    yield* repo
-        .watchUser(userId)
-        .where((u) => u != null)
-        .cast<UserModel>();
+    _userStreamMemoFor = userId;
+    _userStreamMemo = () async* {
+      await repo.refreshUser(userId); // best-effort pull
+      yield* repo
+          .watchUser(userId)
+          .where((u) => u != null)
+          .cast<UserModel>();
+    }();
+    return _userStreamMemo!;
   }
 
   Future<void> _toggleFollow() async {
@@ -78,12 +186,12 @@ class _ProfileScreenState extends State<ProfileScreen>
         await social.follow(user!.id);
       }
 
+      final following = await social.isFollowing(user!.id);
       if (mounted) {
-        setState(() {
-          isFollowing = !isFollowing;
-          user!.followersCount += isFollowing ? 1 : -1;
-        });
+        setState(() => isFollowing = following);
       }
+      // إعادة حساب إحصاءات المتابعة الحقيقية من جدول follows
+      await _loadRealStats(user!.id, force: true);
 
       HapticFeedback.lightImpact();
     } catch (e) {
@@ -97,6 +205,7 @@ class _ProfileScreenState extends State<ProfileScreen>
 
   @override
   void dispose() {
+    _tabController.removeListener(_onTabChanged);
     _tabController.dispose();
     super.dispose();
   }
@@ -136,7 +245,7 @@ class _ProfileScreenState extends State<ProfileScreen>
     }
 
     return StreamBuilder<UserModel>(
-      stream: _userStream(userId),
+      stream: _userStreamFor(userId),
       builder: (context, snapshot) {
         if (snapshot.connectionState == ConnectionState.waiting) {
           return const Scaffold(
@@ -248,7 +357,28 @@ class _ProfileScreenState extends State<ProfileScreen>
   }
 
   Widget _buildProfileContent(BuildContext context) {
-    
+    // تهيئة المسار البياني مرة واحدة (idempotent):
+    // بث قصائد الشاعر من SQLite + سحب سحابي best-effort + حالة المتابعة
+    final profileUserId = user!.id;
+    _poetPoemsStream ??=
+        ServiceLocator.instance.poemsRepository
+            .watchPoetPoems(profileUserId, limit: 50);
+    _loadFollowState(profileUserId);
+    if (isCurrentUser && !_savedLikedLoaded && !_loadingSavedLiked) {
+      // المالك: تُعبأ المحفوظات والإعجابات من SQLite عند الفتح
+      WidgetsBinding.instance
+          .addPostFrameCallback((_) => _loadSavedAndLiked());
+    }
+    if (!_poetPullDone) {
+      _poetPullDone = true;
+      // سحب سحابي best-effort مرة واحدة عند الفتح
+      ServiceLocator.instance
+          .poemsRepository
+          .refreshPoetPoems(profileUserId, limit: 50)
+          .catchError((_) {});
+    }
+    _loadRealStats(profileUserId);
+
     return Directionality(
       textDirection: TextDirection.rtl,
       child: Scaffold(
@@ -319,10 +449,11 @@ class _ProfileScreenState extends State<ProfileScreen>
                                   ),
                                 ],
                               ),
-                              child: CircleAvatar(
+                              child: UserAvatar(
                                 radius: 60,
-                                backgroundColor: context.avatarBackgroundColor,
-                                backgroundImage: ImageHelper.getImageProvider(user!.getValidAvatarUrl()),
+                                imageRef: user!.getValidAvatarUrl(),
+                                name: user!.name,
+                                userId: user!.id,
                               ),
                             ),
                           ),
@@ -395,11 +526,14 @@ class _ProfileScreenState extends State<ProfileScreen>
                       child: Row(
                         mainAxisAlignment: MainAxisAlignment.spaceAround,
                         children: [
-                          _buildStatItem('القصائد', user!.poemsCount, context),
+                          _buildStatItem(
+                              'القصائد', _statPoems ?? user!.poemsCount, context),
                           _buildDivider(context),
-                          _buildStatItem('المتابعون', user!.followersCount, context),
+                          _buildStatItem('المتابعون',
+                              _statFollowers ?? user!.followersCount, context),
                           _buildDivider(context),
-                          _buildStatItem('المتابَعون', user!.followingCount, context),
+                          _buildStatItem('المتابَعون',
+                              _statFollowing ?? user!.followingCount, context),
                         ],
                       ),
                     );
@@ -647,11 +781,13 @@ class _ProfileScreenState extends State<ProfileScreen>
                   dividerColor: context.borderSubtleColor,
                   indicatorColor: context.brandTextColor,
                   indicatorWeight: 3,
-                  tabs: const [
-                    Tab(text: 'القصائد'),
-                    Tab(text: 'المحفوظات'),
-                    Tab(text: 'الإعجابات'),
-                  ],
+                  tabs: isCurrentUser
+                      ? const [
+                          Tab(text: 'القصائد'),
+                          Tab(text: 'المحفوظات'),
+                          Tab(text: 'الإعجابات'),
+                        ]
+                      : const [Tab(text: 'القصائد')],
                 ),
               ),
             ),
@@ -663,16 +799,32 @@ class _ProfileScreenState extends State<ProfileScreen>
                 child: TabBarView(
                   controller: _tabController,
                   children: [
-                    // قصائد المستخدم
-                    _buildPoemsList(userPoems),
+                    // قصائد المستخدم — بث مباشر من SQLite (تحديث تلقائي بعد النشر)
+                    StreamBuilder<List<PoemModel>>(
+                      stream: _poetPoemsStream,
+                      builder: (context, snap) {
+                        final poems = snap.data ?? const <PoemModel>[];
+                        return _buildPoemsList(poems);
+                      },
+                    ),
 
-                    // المحفوظات
-                    _buildEmptyState(
-                        'لا توجد قصائد محفوظة', Icons.bookmark_border),
+                    // المحفوظات — المالك فقط، من SQLite
+                    if (isCurrentUser)
+                      _loadingSavedLiked && !_savedLikedLoaded
+                          ? const Center(child: CircularProgressIndicator())
+                          : savedPoems.isEmpty
+                              ? _buildEmptyState('لا توجد قصائد محفوظة',
+                                  Icons.bookmark_border)
+                              : _buildPoemsList(savedPoems),
 
-                    // الإعجابات
-                    _buildEmptyState(
-                        'لا توجد قصائد مُعجب بها', Icons.favorite_border),
+                    // الإعجابات — المالك فقط، من SQLite
+                    if (isCurrentUser)
+                      _loadingSavedLiked && !_savedLikedLoaded
+                          ? const Center(child: CircularProgressIndicator())
+                          : likedPoems.isEmpty
+                              ? _buildEmptyState('لا توجد قصائد مُعجب بها',
+                                  Icons.favorite_border)
+                              : _buildPoemsList(likedPoems),
                   ],
                 ),
               ),

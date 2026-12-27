@@ -10,12 +10,12 @@ import '../providers/interactions_provider.dart';
 import '../theme/app_semantic_colors.dart';
 import '../services/poem_management_service.dart';
 import '../services/share_service.dart';
-import '../utils/image_helper.dart';
 import '../../features/poem_details/poem_details_screen.dart';
 import 'app_card.dart';
 import 'audio_player_widget.dart';
 import 'post_media_gallery.dart';
 import 'video_player_widget.dart';
+import 'user_avatar.dart';
 
 /// بطاقة منشور موحّدة (إعادة تصميم البطاقات v2).
 ///
@@ -187,15 +187,11 @@ class _PostCardState extends State<PostCard> {
         border: Border.all(color: semantic.borderSubtle),
       ),
       child: ClipOval(
-        child: CircleAvatar(
+        child: UserAvatar(
           radius: 22,
-          backgroundColor: semantic.surfaceSubtle,
-          backgroundImage: ImageHelper.getImageProvider(poem.poetImage),
-          child: Icon(
-            Icons.person_outline,
-            size: 22,
-            color: semantic.iconSecondary,
-          ),
+          imageRef: poem.poetImage,
+          name: poem.poetName,
+          userId: poem.poetId,
         ),
       ),
     );

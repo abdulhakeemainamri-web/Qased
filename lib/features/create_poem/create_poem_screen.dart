@@ -10,6 +10,7 @@ import '../../core/theme/app_semantic_colors.dart';
 import '../../core/data/di/service_locator.dart';
 import '../../core/data/datasources/local/drafts_local_data_source.dart';
 import '../../core/services/media_limits.dart';
+import '../../core/services/media_storage_service.dart';
 import '../../core/services/storage_upload_service.dart';
 import '../../core/services/video_selection_service.dart';
 import '../../core/services/audio_recording_service.dart';
@@ -179,7 +180,11 @@ class _CreatePoemScreenState extends State<CreatePoemScreen> {
           }
           continue;
         }
-        if (mounted) setState(() => _imageFiles.add(file));
+        // نسخة دائمة فوراً: مسار المنتقي المؤقت قد يُمسح بإغلاق التطبيق
+        // قبل الرفع — المسودة والرفع المؤجل يستخدمان الدائم فقط.
+        final durable = await MediaStorageService.instance
+            .importFile(file, kind: 'image');
+        if (mounted) setState(() => _imageFiles.add(durable));
       }
     } catch (e) {
       _logger.error('❌ Error picking images', e);
@@ -504,9 +509,13 @@ class _CreatePoemScreenState extends State<CreatePoemScreen> {
     _showVideoSourceDialog();
   }
 
-  void _confirmVideoSelection(File videoFile, String sizeInMB) {
+  Future<void> _confirmVideoSelection(File videoFile, String sizeInMB) async {
+    // نسخة دائمة قبل أي ضغط/رفع — مسار الكاميرا/المعرض المؤقت لا يُعتمد.
+    final durable = await MediaStorageService.instance
+        .importFile(videoFile, kind: 'video');
+    if (!mounted) return;
     setState(() {
-      _selectedVideoFile = videoFile;
+      _selectedVideoFile = durable;
       hasVideo = true;
       _uploadedVideoUrl = null;
       _videoUploadProgress = 0.0;
@@ -711,7 +720,12 @@ class _CreatePoemScreenState extends State<CreatePoemScreen> {
         if (cancelToken.isCancelled) {
           throw const StorageUploadCancelledException();
         }
-        final file = _compressedVideoFile ?? _selectedVideoFile!;
+        // مخرج الضغط في كاش الحزمة قد يُمسح — نسخة دائمة قبل الرفع/الإدراج.
+        final file = await MediaStorageService.instance.importFile(
+          _compressedVideoFile ?? _selectedVideoFile!,
+          kind: 'video',
+          poemId: poemId,
+        );
         stage('رفع الفيديو…', 0.58);
         try {
           final ext = MediaLimits.extensionOf(file.path);
@@ -754,7 +768,11 @@ class _CreatePoemScreenState extends State<CreatePoemScreen> {
         if (cancelToken.isCancelled) {
           throw const StorageUploadCancelledException();
         }
-        final file = File(_recordedAudio!.filePath);
+        final file = await MediaStorageService.instance.importFile(
+          File(_recordedAudio!.filePath),
+          kind: 'audio',
+          poemId: poemId,
+        );
         stage('رفع التسجيل الصوتي…', 0.9);
         try {
           final ext = MediaLimits.extensionOf(file.path);

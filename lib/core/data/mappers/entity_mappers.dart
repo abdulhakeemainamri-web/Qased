@@ -23,6 +23,11 @@ int? dtToMs(DateTime? d) => d?.millisecondsSinceEpoch;
 int dtToMsNow(DateTime d) => d.millisecondsSinceEpoch;
 DateTime msToDt(int ms) => DateTime.fromMillisecondsSinceEpoch(ms);
 
+/// رابط سحابي فقط لعمود `*_url` المحلي: المسارات المحلية الدائمة
+/// للعرض/التشغيل دون اتصال تبقى في `poem_media.localPath` وحدها.
+String? remoteUrlOrNull(String? v) =>
+    (v != null && v.startsWith('http')) ? v : null;
+
 String listToJson(List<String> items) => jsonEncode(items);
 List<String> jsonToList(String? raw) {
   if (raw == null || raw.isEmpty) return const [];
@@ -48,9 +53,9 @@ extension PoemModelMapper on PoemModel {
       poemType: Value(poemTypeToDb(poemType)),
       visibility: const Value('public'),
       mediaType: Value(_mediaTypeOf(this)),
-      audioUrl: Value(audioUrl),
+      audioUrl: Value(remoteUrlOrNull(audioUrl)),
       backgroundMusic: Value(backgroundMusic),
-      videoUrl: Value(videoUrl),
+      videoUrl: Value(remoteUrlOrNull(videoUrl)),
       tags: Value(listToJson(tags)),
       likesCount: Value(likesCount),
       commentsCount: Value(commentsCount),

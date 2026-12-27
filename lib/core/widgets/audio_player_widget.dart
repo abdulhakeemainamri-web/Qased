@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:audioplayers/audioplayers.dart';
 import 'package:flutter/material.dart';
 import 'package:qased/core/services/app_logger.dart';
+import 'package:qased/core/services/media_storage_service.dart';
 import 'package:qased/core/theme/app_semantic_colors.dart';
 
 /// مشغّل صوتي مدمج لبطاقات المنشورات وصفحة التفاصيل.
@@ -106,7 +107,13 @@ class _AudioPlayerWidgetState extends State<AudioPlayerWidget> {
       if (_isPlaying) {
         await _player.pause();
       } else if (!_started || _position >= _duration) {
-        await _player.play(UrlSource(widget.audioUrl));
+        // مصدر محلي دائم عند غياب الرابط السحابي (دون اتصال)،
+        // ورابط شبكة عند توفره — يُختار حسب طبيعة المرجع فعلياً.
+        await _player.play(MediaStorageService.isRemoteRef(widget.audioUrl)
+            ? UrlSource(widget.audioUrl)
+            : DeviceFileSource(
+                MediaStorageService.stripFileScheme(widget.audioUrl),
+              ));
       } else {
         await _player.resume();
       }

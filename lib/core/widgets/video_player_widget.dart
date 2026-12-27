@@ -1,6 +1,9 @@
+import 'dart:io';
+
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:qased/core/services/app_logger.dart';
+import 'package:qased/core/services/media_storage_service.dart';
 import 'package:qased/core/theme/app_semantic_colors.dart';
 import 'package:video_player/video_player.dart';
 
@@ -47,8 +50,13 @@ class _VideoPlayerWidgetState extends State<VideoPlayerWidget> {
   }
 
   Future<void> _createAndInitialize({bool autoplay = false}) async {
-    final controller =
-        VideoPlayerController.networkUrl(Uri.parse(widget.videoUrl));
+    // اختيار المصدر حسب حالة الملف: رابط سحابي عند توفره، وإلا الملف
+    // المحلي الدائم (يعمل دون اتصال) — لا اعتماد على الشبكة وحدهما.
+    final controller = MediaStorageService.isRemoteRef(widget.videoUrl)
+        ? VideoPlayerController.networkUrl(Uri.parse(widget.videoUrl))
+        : VideoPlayerController.file(
+            File(MediaStorageService.stripFileScheme(widget.videoUrl)),
+          );
     controller.addListener(_onVideoStateChanged);
     setState(() {
       _controller = controller;

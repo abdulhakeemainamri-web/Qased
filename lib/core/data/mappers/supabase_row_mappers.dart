@@ -55,25 +55,35 @@ bool _toBool(Object? v, [bool fallback = false]) =>
 
 String? _toStrOrNull(Object? v) => v == null ? null : '$v';
 
+/// روابط سحابية فقط تصل PostgreSQL: المسارات المحلية الدائمة (عرض/
+/// تشغيل دون اتصال) تُصفّى هنا حتى لا تُحفظ مسارات جهاز في السحابة.
+String? _remoteOrNull(String? v) =>
+    (v != null && v.startsWith('http')) ? v : null;
+
+List<String> _remoteList(List<String> items) =>
+    items.where((u) => u.startsWith('http')).toList();
+
 // ==================== القصائد ====================
 
 /// صف جاهز للإدراج/التحديث في `poems`.
 Map<String, dynamic> poemToRow(PoemModel p) {
-  final hasVideo = p.videoUrl != null && p.videoUrl!.isNotEmpty;
-  final hasAudio = p.audioUrl != null && p.audioUrl!.isNotEmpty;
+  final remoteVideo = _remoteOrNull(p.videoUrl);
+  final remoteAudio = _remoteOrNull(p.audioUrl);
+  final hasVideo = remoteVideo != null;
+  final hasAudio = remoteAudio != null;
   return <String, dynamic>{
     'id': p.id,
     'poet_id': p.poetId,
     'poet_name': p.poetName,
-    'poet_image': p.poetImage,
+    'poet_image': _remoteOrNull(p.poetImage),
     'title': p.title,
     'content': p.content,
     'poem_type': p.poemType.name,
     'media_type': hasVideo ? 'video' : (hasAudio ? 'audio' : 'none'),
-    'audio_url': p.audioUrl,
+    'audio_url': remoteAudio,
     'background_music': p.backgroundMusic,
-    'video_url': p.videoUrl,
-    'images': _encodeList(p.images), // يحتاج ترحيل 0005
+    'video_url': remoteVideo,
+    'images': _encodeList(_remoteList(p.images)), // يحتاج ترحيل 0005
     'tags': _encodeList(p.tags),
     'likes_count': p.likesCount,
     'comments_count': p.commentsCount,
@@ -92,9 +102,9 @@ Map<String, dynamic> poemUpdateFields(PoemModel p) => <String, dynamic>{
       'title': p.title,
       'content': p.content,
       'tags': _encodeList(p.tags),
-      'audio_url': p.audioUrl,
-      'video_url': p.videoUrl,
-      'images': _encodeList(p.images), // يحتاج ترحيل 0005
+      'audio_url': _remoteOrNull(p.audioUrl),
+      'video_url': _remoteOrNull(p.videoUrl),
+      'images': _encodeList(_remoteList(p.images)), // يحتاج ترحيل 0005
       'background_music': p.backgroundMusic,
       'updated_at': DateTime.now().millisecondsSinceEpoch,
       'sync_status': 'synced',
@@ -141,8 +151,8 @@ Map<String, dynamic> userToRow(UserModel u) => <String, dynamic>{
       'id': u.id,
       'name': u.name,
       'email': u.email,
-      'avatar': u.avatar,
-      'profile_image': u.profileImage,
+      'avatar': _remoteOrNull(u.avatar) ?? '',
+      'profile_image': _remoteOrNull(u.profileImage),
       'user_type': u.userType.name,
       'bio': u.bio,
       'country': u.country,
@@ -161,17 +171,24 @@ Map<String, dynamic> userToRow(UserModel u) => <String, dynamic>{
     };
 
 /// عمليات `updateUser` — بيانات الملف الشخصي فقط.
-Map<String, dynamic> userUpdateFields(UserModel u) => <String, dynamic>{
-      'name': u.name,
-      'bio': u.bio,
-      'avatar': u.avatar,
-      'profile_image': u.profileImage,
-      'poetic_schools': _encodeList(u.poeticSchools),
-      'awards': u.awards == null ? null : jsonEncode(u.awards),
-      'country': u.country,
-      'updated_at': DateTime.now().millisecondsSinceEpoch,
-      'sync_status': 'synced',
-    };
+/// صورة محلية معلّقة (لم تُرفع بعد) لا تُرسل: يُحذف الحقلان من
+/// الحمولة فيبقى رابط السحابة السابق سليماً حتى تكتمل المزامنة.
+Map<String, dynamic> userUpdateFields(UserModel u) {
+  final fields = <String, dynamic>{
+    'name': u.name,
+    'bio': u.bio,
+    'avatar': _remoteOrNull(u.avatar),
+    'profile_image': _remoteOrNull(u.profileImage),
+    'poetic_schools': _encodeList(u.poeticSchools),
+    'awards': u.awards == null ? null : jsonEncode(u.awards),
+    'country': u.country,
+    'updated_at': DateTime.now().millisecondsSinceEpoch,
+    'sync_status': 'synced',
+  };
+  if (fields['avatar'] == null) fields.remove('avatar');
+  if (fields['profile_image'] == null) fields.remove('profile_image');
+  return fields;
+}
 
 UserModel userFromRow(Map<String, dynamic> row) => UserModel(
       id: '${row['id']}',

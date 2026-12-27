@@ -11,6 +11,7 @@ import 'package:qased/core/providers/auth_provider.dart';
 import 'package:qased/core/services/app_logger.dart';
 import 'package:qased/core/services/audio_recording_service.dart';
 import 'package:qased/core/services/media_limits.dart';
+import 'package:qased/core/services/media_storage_service.dart';
 import 'package:qased/core/services/storage_upload_service.dart';
 import 'package:qased/core/services/video_compression_service.dart';
 import 'package:qased/core/services/video_selection_service.dart';
@@ -111,7 +112,13 @@ class _EditPoemScreenState extends State<EditPoemScreen> {
         _snack(validation.errors.join('\n'));
         continue;
       }
-      if (mounted) setState(() => _newImageFiles.add(file));
+      // نسخة دائمة: الرفع المؤجل عند الفشل يحتاج مساراً ينجو من إغلاق التطبيق.
+      final durable = await MediaStorageService.instance.importFile(
+        file,
+        kind: 'image',
+        poemId: widget.poem.id,
+      );
+      if (mounted) setState(() => _newImageFiles.add(durable));
     }
   }
 
@@ -154,8 +161,14 @@ class _EditPoemScreenState extends State<EditPoemScreen> {
         _snack(validation.errors.join('\n'));
         return;
       }
+      final durableVideo = await MediaStorageService.instance.importFile(
+        result.videoFile,
+        kind: 'video',
+        poemId: widget.poem.id,
+      );
+      if (!mounted) return;
       setState(() {
-        _newVideoFile = result.videoFile;
+        _newVideoFile = durableVideo;
         _compressedVideoFile = null;
         _videoRemoved = false;
         _compressionProgress = 0;
@@ -266,7 +279,11 @@ class _EditPoemScreenState extends State<EditPoemScreen> {
       String? finalVideo =
           _videoRemoved ? null : widget.poem.videoUrl;
       if (_newVideoFile != null && !_videoRemoved) {
-        final file = _compressedVideoFile ?? _newVideoFile!;
+        final file = await MediaStorageService.instance.importFile(
+          _compressedVideoFile ?? _newVideoFile!,
+          kind: 'video',
+          poemId: poemId,
+        );
         final ext = MediaLimits.extensionOf(file.path);
         try {
           finalVideo = await storage.upload(
@@ -289,7 +306,11 @@ class _EditPoemScreenState extends State<EditPoemScreen> {
       String? finalAudio =
           _audioRemoved ? null : widget.poem.audioUrl;
       if (_newAudioFile != null && !_audioRemoved) {
-        final file = _newAudioFile!;
+        final file = await MediaStorageService.instance.importFile(
+          _newAudioFile!,
+          kind: 'audio',
+          poemId: poemId,
+        );
         final ext = MediaLimits.extensionOf(file.path);
         try {
           finalAudio = await storage.upload(
@@ -504,14 +525,25 @@ class _EditPoemScreenState extends State<EditPoemScreen> {
                   ClipRRect(
                     borderRadius: BorderRadius.circular(10),
                     child: item is String
-                        ? CachedNetworkImage(
-                            imageUrl: item,
-                            fit: BoxFit.cover,
-                            errorWidget: (c, u, e) => Container(
-                              color: semantic.surfaceSubtle,
-                              child: const Icon(Icons.broken_image_outlined),
-                            ),
-                          )
+                        ? (MediaStorageService.isRemoteRef(item)
+                            ? CachedNetworkImage(
+                                imageUrl: item,
+                                fit: BoxFit.cover,
+                                errorWidget: (c, u, e) => Container(
+                                  color: semantic.surfaceSubtle,
+                                  child:
+                                      const Icon(Icons.broken_image_outlined),
+                                ),
+                              )
+                            : Image.file(
+                                File(MediaStorageService.stripFileScheme(item)),
+                                fit: BoxFit.cover,
+                                errorBuilder: (c, e, s) => Container(
+                                  color: semantic.surfaceSubtle,
+                                  child:
+                                      const Icon(Icons.broken_image_outlined),
+                                ),
+                              ))
                         : Image.file(item as File, fit: BoxFit.cover),
                   ),
                   PositionedDirectional(

@@ -1,5 +1,8 @@
+import 'dart:io';
+
 import 'package:cached_network_image/cached_network_image.dart';
 import 'package:flutter/material.dart';
+import 'package:qased/core/services/media_storage_service.dart';
 import 'package:qased/core/theme/app_semantic_colors.dart';
 
 /// معرض صور المنشور: تخطيط مختلف حسب العدد بدل قالب واحد قسري.
@@ -89,28 +92,7 @@ class PostMediaGallery extends StatelessWidget {
             child: Stack(
               fit: StackFit.expand,
               children: [
-                CachedNetworkImage(
-                  imageUrl: images[index],
-                  fit: BoxFit.cover,
-                  placeholder: (context, url) => Container(
-                    color: semantic.shimmerBase,
-                    child: const Center(
-                      child: SizedBox(
-                        width: 22,
-                        height: 22,
-                        child: CircularProgressIndicator(strokeWidth: 2),
-                      ),
-                    ),
-                  ),
-                  errorWidget: (context, url, error) => Container(
-                    color: semantic.surfaceSubtle,
-                    child: Icon(
-                      Icons.broken_image_outlined,
-                      color: semantic.iconSecondary,
-                      size: 32,
-                    ),
-                  ),
-                ),
+                _MediaImage(ref: images[index], fit: BoxFit.cover),
                 if (badge != null)
                   Container(
                     color: semantic.mediaScrim.withValues(alpha: 0.55),
@@ -195,23 +177,56 @@ class _GalleryViewerState extends State<_GalleryViewer> {
             minScale: 1,
             maxScale: 4,
             child: Center(
-              child: CachedNetworkImage(
-                imageUrl: widget.images[index],
-                fit: BoxFit.contain,
-                placeholder: (context, url) => Center(
-                  child: CircularProgressIndicator(
-                      color: semantic.mediaAccent),
-                ),
-                errorWidget: (context, url, error) => Icon(
-                  Icons.broken_image_outlined,
-                  color: semantic.mediaForeground.withValues(alpha: 0.6),
-                  size: 48,
-                ),
-              ),
+              child: _MediaImage(ref: widget.images[index], fit: BoxFit.contain),
             ),
           );
         },
       ),
+    );
+  }
+}
+
+/// صورة منشور واحدة بمصدر محلول حسب طبيعة المرجع:
+/// رابط شبكة ← كاش شبكة؛ مسار محلي دائم ← ملف (يعمل دون اتصال)؛
+/// ملف مفقود/تالف ← حالة خطأ واضحة بدل صورة مكسورة صامتة.
+class _MediaImage extends StatelessWidget {
+  final String ref;
+  final BoxFit fit;
+
+  const _MediaImage({required this.ref, required this.fit});
+
+  @override
+  Widget build(BuildContext context) {
+    final semantic = context.semanticColors;
+    final error = Container(
+      color: semantic.surfaceSubtle,
+      child: Icon(
+        Icons.broken_image_outlined,
+        color: semantic.iconSecondary,
+        size: 40,
+      ),
+    );
+    if (MediaStorageService.classifyRef(ref) == MediaRefKind.localFile) {
+      return Image.file(
+        File(MediaStorageService.stripFileScheme(ref.trim())),
+        fit: fit,
+        errorBuilder: (context, error, stackTrace) => error,
+      );
+    }
+    return CachedNetworkImage(
+      imageUrl: ref,
+      fit: fit,
+      placeholder: (context, url) => Container(
+        color: semantic.shimmerBase,
+        child: const Center(
+          child: SizedBox(
+            width: 22,
+            height: 22,
+            child: CircularProgressIndicator(strokeWidth: 2),
+          ),
+        ),
+      ),
+      errorWidget: (context, url, err) => error,
     );
   }
 }

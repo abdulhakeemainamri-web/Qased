@@ -1,4 +1,7 @@
+
+import 'package:qased/core/widgets/user_avatar.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:animate_do/animate_do.dart';
 import 'package:timeago/timeago.dart' as timeago;
 import 'package:provider/provider.dart';
@@ -6,12 +9,14 @@ import '../../core/theme/app_semantic_colors.dart';
 import '../../core/models/poem_model.dart';
 import '../../core/models/poem_source.dart';
 import '../../core/models/comment_model.dart';
+import '../../core/data/di/service_locator.dart';
 import '../../core/providers/auth_provider.dart';
 import '../../core/providers/interactions_provider.dart';
 import '../../core/widgets/offline_indicator.dart';
 import '../../core/services/poem_management_service.dart';
 import '../../core/services/share_service.dart';
 import '../../core/widgets/audio_player_widget.dart';
+import '../../core/widgets/post_media_gallery.dart';
 import '../../core/widgets/video_player_widget.dart';
 import 'package:qased/core/services/app_logger.dart';
 
@@ -26,11 +31,14 @@ class PoemDetailsScreen extends StatefulWidget {
 
 class _PoemDetailsScreenState extends State<PoemDetailsScreen> {
   final TextEditingController _commentController = TextEditingController();
+  final FocusNode _commentFocus = FocusNode();
   late ScrollController _scrollController;
   bool isLiked = false;
   bool isSaved = false;
   bool _isLikeLoading = false;
   bool _isLoadingComments = true;
+  bool _isFollowingPoet = false;
+  bool _followBusy = false;
 
   late List<CommentModel> comments;
 
@@ -56,6 +64,7 @@ class _PoemDetailsScreenState extends State<PoemDetailsScreen> {
   bool get hasVideo => widget.poem.hasVideo;
   String? get videoUrl => widget.poem.videoUrl;
   String? get audioUrl => widget.poem.audioUrl;
+  List<String> get images => widget.poem.images;
 
   @override
   void initState() {
@@ -74,7 +83,58 @@ class _PoemDetailsScreenState extends State<PoemDetailsScreen> {
       _loadCounts();
       _loadComments();
       _recordView();
+      _loadPoetFollowState();
     });
+  }
+
+  /// حالة متابعة صاحب القصيدة من قاعدة البيانات — لا افتراضاً.
+  Future<void> _loadPoetFollowState() async {
+    final currentUserId = context.read<AuthProvider>().currentUser?.id;
+    if (currentUserId == null || currentUserId == _poemModel.poetId) return;
+    try {
+      final social = ServiceLocator.instance.socialRepository
+        ..currentUserId = currentUserId;
+      final following = await social.isFollowing(_poemModel.poetId);
+      if (!mounted) return;
+      setState(() => _isFollowingPoet = following);
+    } catch (e) {
+      AppLogger.info('⚠️ Follow state load failed: $e');
+    }
+  }
+
+  Future<void> _toggleFollowPoet() async {
+    if (_followBusy) return;
+    final authProvider = context.read<AuthProvider>();
+    final currentUserId = authProvider.currentUser?.id;
+    if (currentUserId == null) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('يجب تسجيل الدخول أولاً')),
+      );
+      return;
+    }
+    setState(() => _followBusy = true);
+    try {
+      final social = ServiceLocator.instance.socialRepository
+        ..currentUserId = currentUserId;
+      if (_isFollowingPoet) {
+        await social.unfollow(_poemModel.poetId);
+      } else {
+        await social.follow(_poemModel.poetId);
+      }
+      final following = await social.isFollowing(_poemModel.poetId);
+      if (!mounted) return;
+      setState(() {
+        _isFollowingPoet = following;
+        _followBusy = false;
+      });
+      HapticFeedback.lightImpact();
+    } catch (e) {
+      if (!mounted) return;
+      setState(() => _followBusy = false);
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text('تعذر تحديث المتابعة: $e')),
+      );
+    }
   }
 
   Future<void> _loadCounts() async {
@@ -127,6 +187,7 @@ class _PoemDetailsScreenState extends State<PoemDetailsScreen> {
   @override
   void dispose() {
     _commentController.dispose();
+    _commentFocus.dispose();
     _scrollController.dispose();
     super.dispose();
   }
@@ -351,14 +412,11 @@ class _PoemDetailsScreenState extends State<PoemDetailsScreen> {
                     children: [
                       const SizedBox(height: 40),
                       FadeInDown(
-                        child: CircleAvatar(
+                        child: UserAvatar(
                           radius: 40,
-                          backgroundColor: context.avatarBackgroundColor,
-                          backgroundImage: NetworkImage(authorAvatar),
-                          onBackgroundImageError: (exception, stackTrace) {
-                            AppLogger.info(
-                                '⚠️ Failed to load author avatar: $exception');
-                          },
+                          imageRef: authorAvatar.isEmpty ? null : authorAvatar,
+                          name: authorName,
+                          userId: _poemModel.poetId,
                         ),
                       ),
                       const SizedBox(height: 12),
@@ -383,6 +441,43 @@ class _PoemDetailsScreenState extends State<PoemDetailsScreen> {
                           ),
                         ),
                       ),
+                      if (!_isOwnerPost)
+                        FadeInDown(
+                          delay: const Duration(milliseconds: 400),
+                          child: Padding(
+                            padding: const EdgeInsets.only(top: 8),
+                            child: TextButton.icon(
+                              onPressed: _followBusy ? null : _toggleFollowPoet,
+                              style: TextButton.styleFrom(
+                                foregroundColor: context.brandOnGradientColor,
+                                backgroundColor: context.brandOnGradientColor
+                                    .withValues(alpha: 0.18),
+                                padding: const EdgeInsets.symmetric(
+                                    horizontal: 16, vertical: 4),
+                                shape: RoundedRectangleBorder(
+                                  borderRadius: BorderRadius.circular(20),
+                                ),
+                              ),
+                              icon: Icon(
+                                _isFollowingPoet
+                                    ? Icons.person_remove_outlined
+                                    : Icons.person_add_outlined,
+                                size: 18,
+                              ),
+                              label: Text(
+                                _followBusy
+                                    ? '...'
+                                    : (_isFollowingPoet
+                                        ? 'إلغاء المتابعة'
+                                        : 'متابعة الشاعر'),
+                                style: const TextStyle(
+                                  fontFamily: 'Cairo',
+                                  fontWeight: FontWeight.w600,
+                                ),
+                              ),
+                            ),
+                          ),
+                        ),
                     ],
                   ),
                 ),
@@ -481,7 +576,7 @@ class _PoemDetailsScreenState extends State<PoemDetailsScreen> {
                       ),
                     ),
 
-                  // مشغل الفيديو (إذا كان متوفراً)
+                  // مشغل الفيديو (إذا كان متوفراً) — محلي دون اتصال أو سحابي
                   if (hasVideo && videoUrl != null && videoUrl!.isNotEmpty)
                     FadeInUp(
                       delay: const Duration(milliseconds: 150),
@@ -494,6 +589,41 @@ class _PoemDetailsScreenState extends State<PoemDetailsScreen> {
                         child: VideoPlayerWidget(
                           videoUrl: videoUrl!,
                           lazy: false,
+                        ),
+                      ),
+                    ),
+
+                  // معرض الصور — يعمل من ملفات محلية دون إنترنت عبر PostMediaGallery
+                  if (images.isNotEmpty)
+                    FadeInUp(
+                      delay: const Duration(milliseconds: 175),
+                      child: Padding(
+                        padding: const EdgeInsets.symmetric(
+                            horizontal: 16, vertical: 4),
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Padding(
+                              padding: const EdgeInsets.only(bottom: 8),
+                              child: Row(
+                                children: [
+                                  Icon(Icons.photo_library_outlined,
+                                      size: 18, color: context.brandTextColor),
+                                  const SizedBox(width: 6),
+                                  Text(
+                                    'معرض الصور (${images.length})',
+                                    style: TextStyle(
+                                      fontFamily: 'Cairo',
+                                      fontWeight: FontWeight.w700,
+                                      fontSize: 14,
+                                      color: context.brandTextColor,
+                                    ),
+                                  ),
+                                ],
+                              ),
+                            ),
+                            PostMediaGallery(images: images),
+                          ],
                         ),
                       ),
                     ),
@@ -589,7 +719,8 @@ class _PoemDetailsScreenState extends State<PoemDetailsScreen> {
                                     ? commentsCount
                                     : this.commentsCount),
                                 color: context.commentColor,
-                                onTap: () {},
+                                // يركّز حقل التعليق في الشريط السفلي بدل سكوت شكلي
+                                onTap: () => _commentFocus.requestFocus(),
                               ),
                               _buildActionButton(
                                 icon: Icons.share_outlined,
@@ -750,8 +881,7 @@ class _PoemDetailsScreenState extends State<PoemDetailsScreen> {
         ),
         bottomSheet: Builder(builder: (context) {
           final authProvider = context.read<AuthProvider>();
-          final userAvatar = authProvider.currentUser?.getValidAvatarUrl() ??
-              'https://i.pravatar.cc/150?img=10';
+          final userAvatar = authProvider.currentUser?.getValidAvatarUrl() ?? '';
 
           return Container(
             padding: const EdgeInsets.all(12),
@@ -768,18 +898,17 @@ class _PoemDetailsScreenState extends State<PoemDetailsScreen> {
             child: SafeArea(
               child: Row(
                 children: [
-                  CircleAvatar(
+                  UserAvatar(
                     radius: 20,
-                    backgroundColor: Theme.of(context)
-                        .colorScheme
-                        .secondary
-                        .withValues(alpha: 0.3),
-                    backgroundImage: NetworkImage(userAvatar),
+                    imageRef: userAvatar.isEmpty ? null : userAvatar,
+                    name: authProvider.currentUser?.name ?? '',
+                    userId: authProvider.currentUser?.id,
                   ),
                   const SizedBox(width: 12),
                   Expanded(
                     child: TextField(
                       controller: _commentController,
+                      focusNode: _commentFocus,
                       style: TextStyle(
                         color: context.primaryText,
                       ),
@@ -893,10 +1022,11 @@ class _PoemDetailsScreenState extends State<PoemDetailsScreen> {
           child: Row(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              CircleAvatar(
+              UserAvatar(
                 radius: 20,
-                backgroundColor: context.avatarBackgroundColor,
-                backgroundImage: NetworkImage(comment.getValidAvatarUrl()),
+                imageRef: comment.getValidAvatarUrl(),
+                name: comment.userName,
+                userId: comment.userId,
               ),
               const SizedBox(width: 12),
               Expanded(

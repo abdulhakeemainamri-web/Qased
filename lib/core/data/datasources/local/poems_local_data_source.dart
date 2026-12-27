@@ -5,6 +5,7 @@ import 'package:qased/core/database/database_constants.dart';
 import 'package:qased/core/data/datasources/local/base_local_data_source.dart';
 import 'package:qased/core/data/mappers/entity_mappers.dart';
 import 'package:qased/core/models/poem_model.dart';
+import 'package:qased/core/services/media_storage_service.dart';
 
 /// مصدر البيانات المحلية للقصائد (SQLite/Drift) — المصدر التشغيلي للقراءة.
 ///
@@ -79,6 +80,43 @@ class PoemsLocalDataSource extends BaseLocalDataSource {
           ..limit(limit))
         .get();
     return _withFlags(rows, currentUserId);
+  }
+
+  /// القصائد المحفوظة للمستخدم الحالي — محلي بالكامل (دون إنترنت).
+  Future<List<PoemModel>> getSavedPoems(String userId,
+      {int limit = 50, String? currentUserId}) async {
+    final saved = await (db.select(db.savedPoems)
+          ..where((s) => s.userId.equals(userId))
+          ..orderBy([(s) => OrderingTerm.desc(s.createdAt)])
+          ..limit(limit))
+        .get();
+    if (saved.isEmpty) return [];
+    return _poemsByIds(saved.map((s) => s.poemId).toList(), currentUserId);
+  }
+
+  /// القصائد المُعجب بها للمستخدم الحالي — محلي بالكامل (دون إنترنت).
+  Future<List<PoemModel>> getLikedPoems(String userId,
+      {int limit = 50, String? currentUserId}) async {
+    final liked = await (db.select(db.likes)
+          ..where((l) => l.userId.equals(userId))
+          ..orderBy([(l) => OrderingTerm.desc(l.createdAt)])
+          ..limit(limit))
+        .get();
+    if (liked.isEmpty) return [];
+    return _poemsByIds(liked.map((l) => l.poemId).toList(), currentUserId);
+  }
+
+  /// جلب قصائد بالمعرفات بترتيب القائمة المعطاة مع إخفاء المحذوف منطقيًا.
+  Future<List<PoemModel>> _poemsByIds(
+      List<String> ids, String? currentUserId) async {
+    if (ids.isEmpty) return [];
+    final rows = await (db.select(db.poems)
+          ..where((p) => p.id.isIn(ids) & p.isDeleted.equals(false)))
+        .get();
+    final byId = {for (final r in rows) r.id: r};
+    final ordered =
+        ids.map((id) => byId[id]).whereType<PoemEntity>().toList();
+    return _withFlags(ordered, currentUserId);
   }
 
   /// بحث محلي (يعمل دون إنترنت)
@@ -293,7 +331,9 @@ class PoemsLocalDataSource extends BaseLocalDataSource {
   // مسارات القراءة أعلاه. ترتيب createdAt المتزايد يحفظ ترتيب القائمة،
   // والخادم يبقى مصدر الروابطَ النهائي عبر ترحيل 0005.
 
-  /// روابط الصور المرفوعة لكل قصيدة بالترتيب المحفوظ
+  /// مراجع صور كل قصيدة بالترتيب المحفوظ: رابط سحابي مرفوع أولاً،
+  /// وإلا المسار المحلي الدائم إن وُجد الملف فعلياً (عرض دون اتصال) —
+  /// صف بملف مفقود لا يُدرج أبداً فيُستبعد من العرض بصمت آمن.
   Future<Map<String, List<String>>> _imagesByPoem(
       Iterable<String> ids) async {
     final idList = ids.toList();
@@ -302,28 +342,119 @@ class PoemsLocalDataSource extends BaseLocalDataSource {
           ..where((m) =>
               m.poemId.isIn(idList) &
               m.mediaType.equals('image') &
-              m.uploadStatus.equals('uploaded') &
-              m.remoteUrl.isNotNull())
+              ((m.uploadStatus.equals('uploaded') &
+                      m.remoteUrl.isNotNull()) |
+                  m.localPath.isNotNull()))
           ..orderBy([(m) => OrderingTerm.asc(m.createdAt)]))
         .get();
     final map = <String, List<String>>{};
     for (final row in rows) {
-      final url = row.remoteUrl;
-      if (url == null || url.isEmpty) continue;
+      String? ref;
+      final remote = row.remoteUrl;
+      if (remote != null && remote.isNotEmpty) {
+        ref = remote;
+      } else {
+        final local = row.localPath;
+        if (local != null &&
+            local.isNotEmpty &&
+            await MediaStorageService.localRefExists(local)) {
+          ref = MediaStorageService.stripFileScheme(local);
+        }
+      }
+      if (ref == null) continue;
       final list = map[row.poemId] ??= <String>[];
-      if (!list.contains(url)) list.add(url);
+      if (!list.contains(ref)) list.add(ref);
     }
     return map;
   }
 
-  /// دمج روابط الصور المخزنة في poem_media داخل النماذج المقروءة
+  /// دمج وسائط القراءة كلها داخل النماذج: صور + فيديو/صوت محلي + حداثة
+  /// بيانات الشاعر (صورة/اسم) من صف المستخدم المحلي.
   Future<List<PoemModel>> _applyImages(List<PoemModel> models) async {
     if (models.isEmpty) return models;
     final byPoem = await _imagesByPoem(models.map((m) => m.id));
-    return models.map((m) {
+    var merged = models.map((m) {
       final imgs = byPoem[m.id];
       if (imgs == null || imgs.isEmpty) return m;
       return m.copyWith(images: imgs);
+    }).toList();
+    merged = await _applyLocalSingletons(merged);
+    merged = await _applyPoetFreshness(merged);
+    return merged;
+  }
+
+  /// فيديو/صوت عند غياب الرابط السحابي في صف القصيدة: يُستكمل من صفوف
+  /// poem_media (رابط مرفوع مؤجل أولاً، وإلا ملف محلي موجود) فيعمل
+  /// المشغّل دون اتصال. المسارات المحلية في النموذج للعرض فقط — حواجز
+  /// http-only في المحولات تمنع وصولها للسحابة أو عمود روابط القصيدة.
+  Future<List<PoemModel>> _applyLocalSingletons(
+      List<PoemModel> models) async {
+    bool hasRemoteVideo(PoemModel m) =>
+        m.videoUrl?.startsWith('http') ?? false;
+    bool hasRemoteAudio(PoemModel m) =>
+        m.audioUrl?.startsWith('http') ?? false;
+    final ids = <String>{
+      for (final m in models)
+        if (!hasRemoteVideo(m) || !hasRemoteAudio(m)) m.id,
+    }.toList();
+    if (ids.isEmpty) return models;
+    final rows = await (db.select(db.poemMedia)
+          ..where((m) =>
+              m.poemId.isIn(ids) &
+              m.mediaType.isIn(['video', 'audio', 'music']))
+          ..orderBy([(m) => OrderingTerm.asc(m.createdAt)]))
+        .get();
+    final best = <String, Map<String, String>>{};
+    for (final row in rows) {
+      final kind = row.mediaType == 'video' ? 'video' : 'audio';
+      String? ref;
+      final remote = row.remoteUrl;
+      if (remote != null && remote.startsWith('http')) {
+        ref = remote;
+      } else if (row.localPath != null &&
+          await MediaStorageService.localRefExists(row.localPath)) {
+        ref = MediaStorageService.stripFileScheme(row.localPath!);
+      }
+      if (ref == null) continue;
+      final per = best[row.poemId] ??= <String, String>{};
+      final existing = per[kind];
+      if (existing == null ||
+          (ref.startsWith('http') && !existing.startsWith('http'))) {
+        per[kind] = ref;
+      }
+    }
+    if (best.isEmpty) return models;
+    return models.map((m) {
+      final per = best[m.id];
+      if (per == null) return m;
+      return m.copyWith(
+        videoUrl: hasRemoteVideo(m) ? m.videoUrl : (per['video'] ?? m.videoUrl),
+        audioUrl: hasRemoteAudio(m) ? m.audioUrl : (per['audio'] ?? m.audioUrl),
+      );
+    }).toList();
+  }
+
+  /// حداثة الشاعر: `poetImage/poetName` في صف القصيدة denormalized وقد
+  /// تقادما بعد تعديل الملف الشخصي — يُستكملان من صف المستخدم المحلي
+  /// (profileImage ثم avatar) في كل قراءة دون لمس صف القصيدة.
+  Future<List<PoemModel>> _applyPoetFreshness(
+      List<PoemModel> models) async {
+    final poetIds = models.map((m) => m.poetId).toSet().toList();
+    if (poetIds.isEmpty) return models;
+    final users =
+        await (db.select(db.users)..where((u) => u.id.isIn(poetIds))).get();
+    if (users.isEmpty) return models;
+    final byId = {for (final u in users) u.id: u};
+    return models.map((m) {
+      final u = byId[m.poetId];
+      if (u == null) return m;
+      final img = (u.profileImage != null && u.profileImage!.trim().isNotEmpty)
+          ? u.profileImage!.trim()
+          : u.avatar.trim();
+      return m.copyWith(
+        poetImage: img.isNotEmpty ? img : m.poetImage,
+        poetName: u.name.trim().isNotEmpty ? u.name : m.poetName,
+      );
     }).toList();
   }
 

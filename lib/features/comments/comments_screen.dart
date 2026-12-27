@@ -1,3 +1,5 @@
+
+import 'package:qased/core/widgets/user_avatar.dart';
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 import 'package:timeago/timeago.dart' as timeago;
@@ -265,10 +267,11 @@ class _CommentsScreenState extends State<CommentsScreen> {
           // رأس التعليق (صورة واسم المستخدم)
           Row(
             children: [
-              CircleAvatar(
+              UserAvatar(
                 radius: 24,
-                backgroundColor: context.avatarBackgroundColor,
-                backgroundImage: NetworkImage(comment.getValidAvatarUrl()),
+                imageRef: comment.getValidAvatarUrl(),
+                name: comment.userName,
+                userId: comment.userId,
               ),
               const SizedBox(width: 12),
               Expanded(
