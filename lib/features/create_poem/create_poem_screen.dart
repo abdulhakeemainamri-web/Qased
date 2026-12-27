@@ -138,7 +138,7 @@ class _CreatePoemScreenState extends State<CreatePoemScreen> {
         final thumb = await ImageThumbnailService.instance
             .generateThumbnail(file, poemId: poemId);
         if (thumb == null) continue;
-        await locator.mediaUploadManager.enqueue(
+        await ServiceLocator.instance.mediaUploadManager.enqueue(
           poemId: poemId,
           localPath: thumb.path,
           mediaType: 'thumbnail',
