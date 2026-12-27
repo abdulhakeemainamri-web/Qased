@@ -81,8 +81,9 @@ class ImageHelper {
       );
     }
 
+    // classifyRef == network ⇒ imageUrl غير null وغير فارغ (متحقق منه أعلاه)
     return CachedNetworkImage(
-      imageUrl: imageUrl,
+      imageUrl: imageUrl!,
       width: width,
       height: height,
       fit: fit,

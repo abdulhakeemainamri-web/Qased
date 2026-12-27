@@ -210,7 +210,7 @@ class _MediaImage extends StatelessWidget {
       return Image.file(
         File(MediaStorageService.stripFileScheme(ref.trim())),
         fit: fit,
-        errorBuilder: (context, error, stackTrace) => error,
+        errorBuilder: (context, err, stackTrace) => error,
       );
     }
     return CachedNetworkImage(
