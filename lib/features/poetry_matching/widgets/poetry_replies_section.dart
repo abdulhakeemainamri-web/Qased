@@ -214,7 +214,7 @@ class _PoetryRepliesSectionState extends State<PoetryRepliesSection> {
 
 /// صف مجاراة واحد — يقرأ النص من SQLite كالمعتاد (لا نسخ للنصوص).
 class _ReplyTile extends StatelessWidget {
-  const _ReplyTile({
+  _ReplyTile({
     super.key,
     required this.poemId,
     required this.onLoadPoem,

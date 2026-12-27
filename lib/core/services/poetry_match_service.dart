@@ -10,7 +10,7 @@ import 'app_logger.dart';
 /// كل الدوال تُرجع null/أو قائمة فارغة عند الفشل مع تسجيل الخطأ بدل الرمي،
 /// لأن غياب الرباط ليس قاتلاً: الجوابية تبقى قصيدة عادية قابلة للعرض.
 class PoetryMatchService {
-  PoetryMatchService._();
+  PoetryMatchService._() : _testDb = null;
 
   /// للإنتاج — singleton على قاعدة التطبيق.
   static final PoetryMatchService instance = PoetryMatchService._();

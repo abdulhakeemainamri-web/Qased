@@ -685,7 +685,7 @@ class _SearchScreenState extends State<SearchScreen>
       child: Row(
         children: [
           FilterChip(
-            label: Text('مجاريات فقط (${loadedReplies})'),
+            label: Text('مجاريات فقط ($loadedReplies)'),
             avatar: const Icon(Icons.auto_awesome, size: 15),
             selected: _repliesOnly,
             onSelected: (v) => setState(() => _repliesOnly = v),
