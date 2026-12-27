@@ -40,6 +40,11 @@ class VideoCompressionService {
   static final VideoCompressionService _instance =
       VideoCompressionService._internal();
 
+  /// معدل الإطارات المفروض للمخرج الذهبي للنشر (قرار F23 — موثق لا تخمين):
+  /// 30 إطارًا كافية للتلاوة الشعرية/الفيديو العادي وتُبقي الحجم مضبوطًا.
+  /// **ينتظر فحص سلوك video_compress 3.1.4 على الجهاز** قبل حذفه والاعتماد على مصدر الفيديو.
+  static const int _targetFrameRate = 30;
+
   factory VideoCompressionService() {
     return _instance;
   }
@@ -73,7 +78,7 @@ class VideoCompressionService {
           quality: _getCompressionQuality(quality),
           deleteOrigin: false,
           includeAudio: true,
-          frameRate: 30,
+          frameRate: _targetFrameRate,
         );
       } finally {
         progressSub.unsubscribe();

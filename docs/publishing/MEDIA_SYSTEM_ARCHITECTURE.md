@@ -89,9 +89,12 @@ Remote: Supabase Storage (bucket poems-media, خاص) + Supabase*Remote
 - على Supabase: `{uid}/media/{image|video|audio|thumbnail}/{poemId}/{poemId}_img{i}_name`، `{uid}/videos|images|audios/{poemId}/...` (المسارات الفعلية في الكود — متغايرة حسب الاستدعاء التاريخي؛ التوحيد الكامل تحت `{uid}/media/` اختياري وليس شرطًا للسلامة لأن المسار جزء fi المستخدم).
 - **لا تداخل بين مستأجرين أبدًا** (uid جزء صريح من كل مسار).
 
+## 6.5 مصغرات الصور (ج3)
+`ImageThumbnailService` ( isolate عبر `compute` ): JPEG ≈480px / جودة 75؛ تُولَّد بعد الحفظ المحلي وتُرفع لاحقًا كصفوف `mediaType='thumbnail'` — لا كلفة زمن إنشاء، ولا تلوث لمسارات المعرض (`_imagesByPoem` يختار mediaType='image' فقط).
+
 ## 7. الذاكرة والموارد
 - لا ثنائي في القاعدة — المسارات فقط.
-- Image decode واحدة لكل صورة في البطاقات (+ ImageStream للأبعاد، ثم `CachedNetworkImage` — يفصل مقدار الـcache مرة أخرى)؛ معروف كتحسين مستقبلي (F16/F21).
+- Image decode واحدة لكل صورة في البطاقات (+ ImageStream للأبعاد، ثم `CachedNetworkImage` — يفصل مقدار الـcache مرة أخرى)؛ المصغرات تُولَّد الآن (F16، ج3) والخطوة المتبقية هي تمريرها للمعرض بدل الصورة الكاملة (F16-display، F21).
 - المشغلات: lazy (الخلاصة) / فورية (التفاصيل)؛ إلغاء كامل في dispose.
 - ضغط الفيديو عبر `video_compress` بمسار دائم للأصلي؛ `deleteOrigin: false` (الأصل آمن)؛ التقدم عبر `compressProgress$` (إلغاء الاشتراك في dispose) — FPS مفروض 30 (قيد موثق F23، ينتظر فحص سلوك الإصدار على الجهاز).
 - صوت واحد فقط يعمل في أي لحظة عبر `MediaPlaybackManager` (المشغّلات lazy في الخلاصة — تشغيل بطاقة يصمت كل المشغّلين الآخرين).
@@ -99,6 +102,6 @@ Remote: Supabase Storage (bucket poems-media, خاص) + Supabase*Remote
 ## 8. مسار التعزيز القادم (موثق، غير منفذ)
 1. ترحيل drift حقيقي (build_runner على الجهاز): `poem_media.width/height` (nullable) + مزامنة خادم تعكسها.
 2. `contentHash` (SHA-256) عند enqueue + دمج رفع نفس الملف مرتين.
-3. توليد thumbnails صور (480px) وربطها بصف `thumbnail`.
+3. ~~توليد thumbnails صور (480px)~~ **(مُنفذ ج3)** — ما تبقى: تمرير المصغرات للمعرض + ربط display.
 4. TUS أو حد `attachmentSize` للملفات الضخمة (>500MB) — حالياً الرفض الواضح في `MediaLimits` أفضل من رفع نصف ملف.
 5. واجهة «إعادة محاولة الوسائط الفاشلة» للمالك (المسار الخلفي `retryAll()` موجود).

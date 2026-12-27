@@ -42,6 +42,7 @@ dependencies:
   
   # Image Handling
   image_picker: ^1.1.2
+  image: ^4.6.0 # فكّ/تغيير حجم/ترميز — نسخ مصغرة للصور (كانت مرجعًا متعديًا، النسخة مقفلة)
   flutter_cache_manager: ^3.4.0
   path_provider: ^2.1.5
   

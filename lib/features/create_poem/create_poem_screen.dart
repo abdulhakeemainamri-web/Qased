@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:animate_do/animate_do.dart';
 import 'package:provider/provider.dart';
 import 'package:uuid/uuid.dart';
+import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 import 'package:dio/dio.dart';
@@ -15,6 +16,7 @@ import '../../core/services/storage_upload_service.dart';
 import '../../core/services/video_selection_service.dart';
 import '../../core/services/audio_recording_service.dart';
 import '../../core/services/video_compression_service.dart';
+import '../../core/services/image_thumbnail_service.dart';
 import '../../core/models/poem_model.dart';
 import '../../core/providers/auth_provider.dart';
 import '../../core/widgets/theme_extensions.dart';
@@ -113,6 +115,39 @@ class _CreatePoemScreenState extends State<CreatePoemScreen> {
     _contentController.dispose();
     _tagsController.dispose();
     super.dispose();
+  }
+
+  /// نسخة دائمة من ملف قبل تسجيل رفع مؤجل — مسار المنتقي قد يُمسح
+  /// من الكاش قبل الإقلاع التالي فتفشل كل إعادات المحاولة بصمت.
+  Future<File> _durableCopy(File file, String poemId, String kind) async {
+    try {
+      return await MediaStorageService.instance
+          .importFile(file, kind: kind, poemId: poemId);
+    } catch (e) {
+      _logger.info('⚠️ durable copy failed ($kind): $e — using original path');
+      return file;
+    }
+  }
+
+  /// مصغرات الصور — تُولَّد في isolate منفصل بعد حفظ القصيدة محليًا
+  /// وتُسجَّل في طابور الرفع كـ'thumbnail' (SHA-256 يمنع التكرار).
+  /// نار-وانسى: لا تحجب مسار النشر؛ الفشل صامت ومقصود.
+  Future<void> _generatePhotoThumbnailsInBackground(String poemId) async {
+    for (final file in _imageFiles) {
+      try {
+        final thumb = await ImageThumbnailService.instance
+            .generateThumbnail(file, poemId: poemId);
+        if (thumb == null) continue;
+        await locator.mediaUploadManager.enqueue(
+          poemId: poemId,
+          localPath: thumb.path,
+          mediaType: 'thumbnail',
+          fileSize: await thumb.length(),
+        );
+      } catch (e) {
+        _logger.info('⚠️ Photo thumbnail failed for ${file.path}: $e');
+      }
+    }
   }
 
   /// صورة مصغرة دائمة للفيديو (نفس الملف المحلي بعد نسخة durable) —
@@ -711,6 +746,9 @@ class _CreatePoemScreenState extends State<CreatePoemScreen> {
       );
       await locator.poemsRepository.createPoem(basePoem);
 
+      // مصغرات الصور في الخلفية (لا تحجب الحفظ/الرفع)
+      unawaited(_generatePhotoThumbnailsInBackground(poemId).catchError((_) {}));
+
       // 2) الصور — رفع مباشر بتقدم حقيقي؛ الفشل يُرحَّل لمدير الرفع
       for (var i = 0; i < _imageFiles.length; i++) {
         if (cancelToken.isCancelled) {
@@ -736,11 +774,12 @@ class _CreatePoemScreenState extends State<CreatePoemScreen> {
           rethrow;
         } catch (e) {
           failures.add('صورة');
+          final durable = await _durableCopy(file, poemId, 'image');
           await locator.mediaUploadManager.enqueue(
             poemId: poemId,
-            localPath: file.path,
+            localPath: durable.path,
             mediaType: 'image',
-            fileSize: await file.length(),
+            fileSize: await durable.length(),
           );
         }
       }
@@ -868,11 +907,12 @@ class _CreatePoemScreenState extends State<CreatePoemScreen> {
       try {
         for (var i = 0; i < _imageFiles.length; i++) {
           if (!uploadedImageIndexes.contains(i)) {
+            final durable = await _durableCopy(_imageFiles[i], poemId, 'image');
             await locator.mediaUploadManager.enqueue(
               poemId: poemId,
-              localPath: _imageFiles[i].path,
+              localPath: durable.path,
               mediaType: 'image',
-              fileSize: await _imageFiles[i].length(),
+              fileSize: await durable.length(),
             );
           }
         }
