@@ -56,6 +56,18 @@ class PoemsRepository extends BaseRepository {
 
   Future<int> countByPoet(String poetId) => local.countByPoet(poetId);
 
+  /// إدراج صف thumbnail مرفوع لوسائط قصيدة (فيديو) — تفويض للمحلي.
+  Future<void> attachThumbnailRow({
+    required String poemId,
+    required String localPath,
+    required String remoteUrl,
+  }) =>
+      local.attachThumbnailRow(
+        poemId: poemId,
+        localPath: localPath,
+        remoteUrl: remoteUrl,
+      );
+
   /// القصائد المحفوظة للمستخدم الحالي — محلي بالكامل (دون إنترنت).
   Future<List<PoemModel>> getSavedPoems({int limit = 50}) async {
     final uid = currentUserId;

@@ -458,6 +458,27 @@ class PoemsLocalDataSource extends BaseLocalDataSource {
     }).toList();
   }
 
+  /// إدراج صف `thumbnail` مرفوع لوسائط قصيدة — يربط الصورة المصغرة
+  /// بالقصيدة (لدورة الحذف/الاستعادة وللكشف المحلي دون اتصال). لا يُستدعى
+  /// إلا بعد نجاح رفع المصغر إلى التخزين السحابي.
+  Future<void> attachThumbnailRow({
+    required String poemId,
+    required String localPath,
+    required String remoteUrl,
+  }) async {
+    final now = DateTime.now().millisecondsSinceEpoch;
+    await db.into(db.poemMedia).insert(PoemMediaCompanion.insert(
+          id: BaseLocalDataSource.newId(),
+          poemId: poemId,
+          localPath: Value(localPath),
+          remoteUrl: Value(remoteUrl),
+          mediaType: 'thumbnail',
+          uploadStatus: const Value('uploaded'),
+          createdAt: now,
+          updatedAt: now,
+        ));
+  }
+
   /// مطابقة صفوف الصور المرفوعة مع poem.images (داخل معاملة الكتابة):
   /// حذف صفوف أُزيلت من القائمة، إدراج الجديدة، وإعادة ختم ترتيب الباقية
   /// بترتيب القائمة. صفوف pending/failed لا تُمَسّ (رفع مؤجل جارٍ — عند

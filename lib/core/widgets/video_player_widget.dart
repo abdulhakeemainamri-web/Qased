@@ -6,6 +6,7 @@ import 'package:qased/core/services/app_logger.dart';
 import 'package:qased/core/services/media_storage_service.dart';
 import 'package:qased/core/theme/app_semantic_colors.dart';
 import 'package:video_player/video_player.dart';
+import 'package:qased/core/services/media_playback_manager.dart';
 
 /// مشغّل فيديو مدمج لبطاقات المنشورات وصفحة التفاصيل.
 ///
@@ -31,6 +32,7 @@ class VideoPlayerWidget extends StatefulWidget {
 }
 
 class _VideoPlayerWidgetState extends State<VideoPlayerWidget> {
+  final String _playerId = MediaPlaybackManager.instance.newPlayerId();
   VideoPlayerController? _controller;
   bool _isInitialized = false;
   bool _isPlaying = false;
@@ -44,8 +46,19 @@ class _VideoPlayerWidgetState extends State<VideoPlayerWidget> {
   @override
   void initState() {
     super.initState();
+    // ربط مع المدير: مشغّل آخر يُشغَّل ⇒ يُطلب إيقاف هذا المشغّل
+    MediaPlaybackManager.instance.register(_playerId, _pauseIfActive);
     if (!widget.lazy) {
       _createAndInitialize();
+    }
+  }
+
+  /// إيقاف من قِبل المدير (دون setState — المستمع يحدث الحالة)
+  void _pauseIfActive() {
+    final controller = _controller;
+    if (controller == null) return;
+    if (_isInitialized && controller.value.isPlaying) {
+      controller.pause();
     }
   }
 
@@ -70,7 +83,10 @@ class _VideoPlayerWidgetState extends State<VideoPlayerWidget> {
         _isInitialized = true;
         _isStarting = false;
       });
-      if (autoplay) await controller.play();
+      if (autoplay) {
+        MediaPlaybackManager.instance.activate(_playerId);
+        await controller.play();
+      }
     } catch (e) {
       AppLogger.info('Video initialization error: $e');
       if (mounted) {
@@ -110,6 +126,7 @@ class _VideoPlayerWidgetState extends State<VideoPlayerWidget> {
 
   @override
   void dispose() {
+    MediaPlaybackManager.instance.unregister(_playerId);
     _controller?.removeListener(_onVideoStateChanged);
     _controller?.dispose();
     super.dispose();
@@ -124,8 +141,10 @@ class _VideoPlayerWidgetState extends State<VideoPlayerWidget> {
     try {
       HapticFeedback.mediumImpact();
       if (_isPlaying) {
+        MediaPlaybackManager.instance.deactivate(_playerId);
         await controller.pause();
       } else {
+        MediaPlaybackManager.instance.activate(_playerId);
         await controller.play();
       }
     } catch (e) {
@@ -473,6 +492,7 @@ class _VideoPlayerWidgetState extends State<VideoPlayerWidget> {
       MaterialPageRoute(
         builder: (context) => FullScreenVideoPlayer(
           controller: controller,
+          playerId: _playerId,
           onExit: () => Navigator.pop(context),
         ),
         fullscreenDialog: true,
@@ -484,11 +504,13 @@ class _VideoPlayerWidgetState extends State<VideoPlayerWidget> {
 class FullScreenVideoPlayer extends StatefulWidget {
   final VideoPlayerController controller;
   final VoidCallback onExit;
+  final String? playerId;
 
   const FullScreenVideoPlayer({
     super.key,
     required this.controller,
     required this.onExit,
+    this.playerId,
   });
 
   @override
@@ -589,6 +611,10 @@ class _FullScreenVideoPlayerState extends State<FullScreenVideoPlayer> {
                             shape: const CircleBorder(),
                             child: InkWell(
                               onTap: () async {
+                                final id = widget.playerId;
+                                if (id != null) {
+                                  MediaPlaybackManager.instance.activate(id);
+                                }
                                 await controller.play();
                                 if (mounted) setState(() {});
                               },

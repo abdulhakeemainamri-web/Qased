@@ -604,6 +604,12 @@ class _ProfileScreenState extends State<ProfileScreen>
                 ),
               ),
 
+            // وسائط بانتظار الاستكمال — تظهر للمالك فقط عند وجود ملفات معلّقة أو فاشلة
+            if (isCurrentUser)
+              const SliverToBoxAdapter(
+                child: _PendingMediaRetryCard(),
+              ),
+
             if (user!.bio.isNotEmpty)
               SliverToBoxAdapter(
                 child: FadeInUp(
@@ -962,5 +968,142 @@ class _SliverAppBarDelegate extends SliverPersistentHeaderDelegate {
   @override
   bool shouldRebuild(_SliverAppBarDelegate oldDelegate) {
     return false;
+  }
+}
+
+
+/// بطاقة «استكمال رفع الوسائط» للمالك: تعرض عدد الملفات المعلّقة
+/// والفاشلة في طابور `poem_media` وتتيح إعادة المحاولة فورًا.
+/// تظهر فقط عند وجود شيء تحتاج الانتباه؛ غير ذلك لا تشغل مساحة.
+class _PendingMediaRetryCard extends StatefulWidget {
+  const _PendingMediaRetryCard();
+
+  @override
+  State<_PendingMediaRetryCard> createState() =>
+      _PendingMediaRetryCardState();
+}
+
+class _PendingMediaRetryCardState extends State<_PendingMediaRetryCard> {
+  bool _loading = true;
+  bool _retrying = false;
+  int _pending = 0;
+  int _uploading = 0;
+  int _failed = 0;
+
+  @override
+  void initState() {
+    super.initState();
+    _reload();
+  }
+
+  Future<void> _reload() async {
+    try {
+      final summary = await ServiceLocator.instance.mediaUploadManager
+          .queueSummary();
+      if (!mounted) return;
+      setState(() {
+        _pending = summary['pending'] ?? 0;
+        _uploading = summary['uploading'] ?? 0;
+        _failed = summary['failed'] ?? 0;
+        _loading = false;
+      });
+    } catch (_) {
+      if (mounted) setState(() => _loading = false);
+    }
+  }
+
+  Future<void> _retryNow() async {
+    setState(() => _retrying = true);
+    final messenger = ScaffoldMessenger.of(context);
+    try {
+      await ServiceLocator.instance.mediaUploadManager.retryAll();
+      await _reload();
+      messenger.showSnackBar(
+        const SnackBar(
+          content: Text(
+              'اكتملت محاولة الرفع — أي ملف تعذر سيُعاد في الدفعة القادمة'),
+        ),
+      );
+    } catch (e) {
+      messenger.showSnackBar(
+        SnackBar(content: Text('تعذرت إعادة المحاولة: $e')),
+      );
+    } finally {
+      if (mounted) setState(() => _retrying = false);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    if (_loading) {
+      return const SizedBox(
+        height: 2,
+        child: LinearProgressIndicator(minHeight: 2),
+      );
+    }
+    final total = _pending + _uploading + _failed;
+    if (total == 0) return const SizedBox.shrink();
+
+    return Container(
+      margin: const EdgeInsets.symmetric(horizontal: 16, vertical: 4),
+      padding: const EdgeInsets.all(14),
+      decoration: BoxDecoration(
+        color: context.cardBackground,
+        borderRadius: BorderRadius.circular(16),
+        border: Border.all(color: context.semanticColors.borderSubtle),
+        boxShadow: [context.cardShadow],
+      ),
+      child: Row(
+        children: [
+          Icon(Icons.cloud_sync_outlined,
+              color: context.brandTextColor, size: 28),
+          const SizedBox(width: 12),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  'استكمال رفع الوسائط',
+                  style: TextStyle(
+                    fontWeight: FontWeight.bold,
+                    fontSize: 13.5,
+                    color: context.primaryText,
+                  ),
+                ),
+                const SizedBox(height: 4),
+                Text(
+                  [
+                    if (_uploading > 0) 'قيد الرفع الآن: $_uploading',
+                    if (_pending > 0) 'بانتظار: $_pending',
+                    if (_failed > 0) 'تعذر رفعها: $_failed',
+                  ].join('  •  '),
+                  style: TextStyle(
+                    fontSize: 12,
+                    color: context.secondaryText,
+                  ),
+                ),
+              ],
+            ),
+          ),
+          const SizedBox(width: 8),
+          FilledButton.tonalIcon(
+            onPressed: _retrying ? null : _retryNow,
+            icon: _retrying
+                ? const SizedBox(
+                    width: 16,
+                    height: 16,
+                    child: CircularProgressIndicator(strokeWidth: 2),
+                  )
+                : const Icon(Icons.refresh, size: 18),
+            label: Text(_retrying ? 'جارٍ…' : 'إعادة المحاولة'),
+            style: FilledButton.styleFrom(
+              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+              minimumSize: const Size(0, 40),
+              tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+            ),
+          ),
+        ],
+      ),
+    );
   }
 }

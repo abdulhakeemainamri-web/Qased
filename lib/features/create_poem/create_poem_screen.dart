@@ -84,6 +84,23 @@ class _CreatePoemScreenState extends State<CreatePoemScreen> {
     super.initState();
     WidgetsBinding.instance.addPostFrameCallback((_) => _restoreDraft());
     _audioRecordingService = AudioRecordingService();
+    // بلوغ 30 دقيقة ⇒ إيقاف تلقائي + حفظ + إشعار بدل تسجيل لا نهائي صامت
+    _audioRecordingService.onAutoStopped = (recording) {
+      if (!mounted) return;
+      setState(() {
+        _recordedAudio = recording;
+        hasRecordedAudio = true;
+        hasAudio = true;
+        isRecording = false;
+        _uploadedAudioUrl = null;
+      });
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text(
+              'بلغتَ الحد الأقصى للتسجيل (30 دقيقة) — أُوقف التسجيل وحُفظ تلقائيًا'),
+        ),
+      );
+    };
     _videoSelectionService = VideoSelectionService();
     _videoCompressionService = VideoCompressionService();
   }
@@ -96,6 +113,21 @@ class _CreatePoemScreenState extends State<CreatePoemScreen> {
     _contentController.dispose();
     _tagsController.dispose();
     super.dispose();
+  }
+
+  /// صورة مصغرة دائمة للفيديو (نفس الملف المحلي بعد نسخة durable) —
+  /// يُرجع المسار أو null عند الفشل دون مقاطعة النشر.
+  Future<String?> _prepareVideoThumbnail(String videoPath, String poemId) async {
+    try {
+      final thumb =
+          await _videoCompressionService.generateThumbnail(File(videoPath));
+      if (thumb == null) return null;
+      final durable = await MediaStorageService.instance
+          .importFile(thumb, kind: 'thumbnail', poemId: poemId);
+      return durable.path;
+    } catch (_) {
+      return null;
+    }
   }
 
   String _formatVideoSize(int bytes) {
@@ -735,14 +767,20 @@ class _CreatePoemScreenState extends State<CreatePoemScreen> {
             onProgress: (p) => stage('رفع الفيديو…', 0.58 + 0.3 * p),
           );
           try {
-            final thumb =
-                await _videoCompressionService.generateThumbnail(file);
-            if (thumb != null && !cancelToken.isCancelled) {
-              await storage.upload(
-                file: thumb,
+            final durableThumbPath = await _prepareVideoThumbnail(file.path, poemId);
+            if (durableThumbPath != null && !cancelToken.isCancelled) {
+              final thumbUrl = await storage.upload(
+                file: File(durableThumbPath),
                 folder: 'media/thumbnail/$poemId',
                 stableName: '${poemId}_thumb.jpg',
                 cancelToken: cancelToken,
+              );
+              // ربط المصغر بالقصيدة محليًا: صف poem_media(thumbnail)
+              // فتصفير الحذف/الاستعادة يعمل ويبقى مرجعًا محليًا
+              await locator.poemsRepository.attachThumbnailRow(
+                poemId: poemId,
+                localPath: durableThumbPath,
+                remoteUrl: thumbUrl,
               );
             }
           } catch (_) {
@@ -752,11 +790,13 @@ class _CreatePoemScreenState extends State<CreatePoemScreen> {
           rethrow;
         } catch (e) {
           failures.add('الفيديو');
+          final thumbPath = await _prepareVideoThumbnail(file.path, poemId);
           await locator.mediaUploadManager.enqueue(
             poemId: poemId,
             localPath: file.path,
             mediaType: 'video',
             fileSize: await file.length(),
+            thumbnailPath: thumbPath,
           );
         }
       }
@@ -838,11 +878,13 @@ class _CreatePoemScreenState extends State<CreatePoemScreen> {
         }
         if (hasVideo && _selectedVideoFile != null && videoUrl == null) {
           final file = _compressedVideoFile ?? _selectedVideoFile!;
+          final thumbPath = await _prepareVideoThumbnail(file.path, poemId);
           await locator.mediaUploadManager.enqueue(
             poemId: poemId,
             localPath: file.path,
             mediaType: 'video',
             fileSize: await file.length(),
+            thumbnailPath: thumbPath,
           );
         }
         if (hasAudio && _recordedAudio != null && audioUrl == null) {

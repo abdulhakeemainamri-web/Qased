@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 
+import 'package:crypto/crypto.dart';
 import 'package:drift/drift.dart';
 import 'package:qased/core/database/app_database.dart';
 import 'package:qased/core/database/database_constants.dart';
@@ -71,14 +72,40 @@ class MediaUploadManager {
 
   /// تسجيل رفع مؤجل — صف واحد لكل (قصيدة، نوع، مسار محلي) بانتظار الرفع.
   /// (المسار في مفتاح الإلغاء حتى لا تبتلع صورٌ متعددةٌ لنفس القصيدة بعضها.)
+  ///
+  /// يُحسب SHA-256 للملف عند التسجيل ([contentHash]) ويُمنع رفع ملف
+  /// متطابق المحتوى لنفس القصيدة مرتين (idempotent فعلي) — وهذا يتطلب
+  /// حزمة `crypto` (موجودة أصلًا في القفل كتِبعية متعدية؛ أصبحت مباشرة).
+  /// [thumbnailPath] مسار نسخة مصغرة دائمة (فيديو) — تُخزَّن على صف الفيديو
+  /// لتُعاد استخدامها لاحقًا (ملصق offline / ترحيل مستقبلي لعمود poster).
   Future<void> enqueue({
     required String poemId,
     required String localPath,
     required String mediaType,
     int? fileSize,
     int? duration,
+    String? thumbnailPath,
   }) async {
     final now = DateTime.now().millisecondsSinceEpoch;
+    String? contentHash;
+    try {
+      contentHash = await _sha256File(localPath);
+    } catch (e) {
+      AppLogger.info('⚠️ contentHash failed for $localPath: $e');
+    }
+    if (contentHash != null) {
+      final dupe = await (db.select(db.poemMedia)
+            ..where((m) =>
+                m.poemId.equals(poemId) &
+                m.contentHash.equals(contentHash!) &
+                m.uploadStatus.equals('uploaded')))
+          .getSingleOrNull();
+      if (dupe != null) {
+        AppLogger.info(
+            '⏭️ Same file already uploaded for poem $poemId — skipping enqueue');
+        return;
+      }
+    }
     await db.transaction(() async {
       // استبدال أي رفع سابق غير مكتمل لنفس (القصيدة، النوع، الملف)
       await (db.delete(db.poemMedia)
@@ -95,11 +122,26 @@ class MediaUploadManager {
             mediaType: mediaType,
             fileSize: Value(fileSize),
             duration: Value(duration),
+            contentHash: Value(contentHash),
+            thumbnailPath: Value(thumbnailPath),
             createdAt: now,
             updatedAt: now,
           ));
     });
     AppLogger.info('📎 Media queued for upload: $localPath ($mediaType)');
+  }
+
+  /// ملخص الطابور حسب الحالة (للوحة «استكمال الرفع» في الملف الشخصي).
+  Future<Map<String, int>> queueSummary() async {
+    final rows = await (db.select(db.poemMedia)
+          ..where((m) =>
+              m.uploadStatus.isIn(['pending', 'uploading', 'failed'])))
+        .get();
+    final counts = <String, int>{};
+    for (final row in rows) {
+      counts[row.uploadStatus] = (counts[row.uploadStatus] ?? 0) + 1;
+    }
+    return counts;
   }
 
   /// معالجة قائمة الانتظار — تعيد عدد الملفات التي بلغت حالة نهائية
@@ -287,4 +329,10 @@ class MediaUploadManager {
     ));
     return drain();
   }
+}
+
+/// SHA-256 للملف مع ثبات الذاكرة (تدفق مجزأ — مناسب لملفات ضخمة).
+Future<String> _sha256File(String path) async {
+  final digest = await sha256.bind(File(path).openRead()).first;
+  return digest.toString();
 }

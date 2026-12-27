@@ -63,10 +63,11 @@
 ## 4. مكوّنات الطبقات (الحالة الحالية)
 
 ```
-UI: CreatePoemScreen ─→ publish/cancel/draft
+UI: CreatePoemScreen ─→ publish/cancel/draft · ProfileScreen (لوحة استكمال الرفع)
     │
-BLL: ServiceLocator (init gating), MediaUploadManager (claims+retry),
-    │   SyncManager (sync_queue), PoemsRepository.createPoem/updatePoem
+BLL: ServiceLocator (init gating), MediaUploadManager (claims+retry+SHA-256 dedupe+queueSummary),
+    │   SyncManager (sync_queue), PoemsRepository.createPoem/updatePoem/attachThumbnailRow,
+    │   MediaPlaybackManager (IDs فريدة لكل مشغّل — صوت واحد على الشاشة)
 Connectivity: ConnectivityProvider/Service (stream on connectivity)
 Local: AppDatabase (drift) → poems / poem_media / drafts / sync_queue
     │   MediaStorageService (durable import)
@@ -92,7 +93,8 @@ Remote: Supabase Storage (bucket poems-media, خاص) + Supabase*Remote
 - لا ثنائي في القاعدة — المسارات فقط.
 - Image decode واحدة لكل صورة في البطاقات (+ ImageStream للأبعاد، ثم `CachedNetworkImage` — يفصل مقدار الـcache مرة أخرى)؛ معروف كتحسين مستقبلي (F16/F21).
 - المشغلات: lazy (الخلاصة) / فورية (التفاصيل)؛ إلغاء كامل في dispose.
-- ضغط الفيديو عبر `video_compress` بمسار اتصالات مؤقت؛ `deleteOrigin: false` (الأصل آمن)، `compressProgress$` قابل للإلغاء، نسبة FPS مفروضة 30 (قيد موثق F23 — يحتاج فحص الإصدار على الجهاز).
+- ضغط الفيديو عبر `video_compress` بمسار دائم للأصلي؛ `deleteOrigin: false` (الأصل آمن)؛ التقدم عبر `compressProgress$` (إلغاء الاشتراك في dispose) — FPS مفروض 30 (قيد موثق F23، ينتظر فحص سلوك الإصدار على الجهاز).
+- صوت واحد فقط يعمل في أي لحظة عبر `MediaPlaybackManager` (المشغّلات lazy في الخلاصة — تشغيل بطاقة يصمت كل المشغّلين الآخرين).
 
 ## 8. مسار التعزيز القادم (موثق، غير منفذ)
 1. ترحيل drift حقيقي (build_runner على الجهاز): `poem_media.width/height` (nullable) + مزامنة خادم تعكسها.

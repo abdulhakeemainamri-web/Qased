@@ -31,8 +31,8 @@
 
 | # | المشكلة | الموقع | الأولوية | الخطة |
 |---|---|---|---|---|
-| F14 | `poem_media.thumbnailPath` موجود schemaً لكنه لا يُكتب أبدًا؛ صورة مصغرة الفيديو تُرفع ولا يُربط pathها بصف الفيديو | `create_poem_screen.dart` (رفع thumb بلا صف) + `app_database` | P2 | إدخال صف `mediaType='thumbnail'` مرتبط بـ`poem_id` بحالة uploaded أو كتابة `thumbnailPath` في صف الفيديو — يتطلب تمرير thumbnail من getFileThumbnail (المتوفر اليوم File دائم عبر importFile) |
-| F15 | `poem_media.contentHash` (فهرس موجود) لا يُحسب أبدًا — منع التكرار يعتمد على الاستبدال الثابت فقط | `media_upload_manager.enqueue` | P3 | SHA-256 للملف عند enqueue (dart:io+crypto متوفرة)؛ رفع نفس الملف مرتين لنفس القصيدة يُدمج |
+| F14 | ~~`poem_media.thumbnailPath` لا يُكتب أبدًا~~ **(مُنفذ)**: صف `thumbnail` (uploaded) يُربط بالقصيدة عند الرفع المباشر الناجح ويحمله `thumbnailPath` في صف الفيديو المؤجل | `create_poem_screen.dart` + `poems_local_data_source.attachThumbnailRow` | P2 ✅ | عرض الملصق في البطاقات يبقى follow-up (يتطلب ربط model↔row في الخلاصة) |
+| F15 | ~~`poem_media.contentHash` لا يُحسب~~ **(مُنفذ)**: SHA-256 تدفقي (حزمة crypto أصبحت مباشرة ^3.0.7) عند enqueue + تخطي رفع مكرر لنفس القصيدة | `media_upload_manager.enqueue` | P3 ✅ | — |
 | F16 | لا توجد نسخ مصغرة (thumbnails photos)؛ الخلاصة تعرض الصورة ≤2048px كاملة (مصرف شبكة) | `post_media_gallery`/`CachedNetworkImage` | P2 | عند ضغط صور الفيديو مع توفر SDK محلي: توليد thumbnail 480px يُخزن ويُربط (F14) — **بدون build_runner/Drift regeneration لا يُنصح بإضافة عمود جديد** |
 | F17 | HEIC/HEIF غير مقبولة؛ GIF مرفوضة صراحة (السياسة محددة في `MediaLimits.imageFormats`)؛ الرسالة للمستخدم موجودة لكن لا تحويل فعلي (لا `golang`/`heic` محلي) | `MediaLimits`/throw | P3 | إبقاء المنع مع الرسالة (مقبول)؛ التحويل يتطلب مكتبة جديدة = قرار مالك مع تقييم |
 | F18 | WebP مشتق: `image_picker` يعيد WebP كـWebP؛ لا تحويل إلى JPEG | — | P3 | مسار مقبول كما هو (mime صحيح) |
@@ -41,8 +41,9 @@
 | F21 | أبعاد الصور لا تُسجَّل دائمًا — تمت المعالجة مؤقتًا بكاش `ImageStream` (F5)؛ الثبات عبر الجلسات غير مضمون | `post_media_gallery` | P3 | عند ترحيل DB الموثّق: عمودان `width/height` nullable + mapper |
 | F22 | لا EXIF orientation handling على مستوى التخزين — `image_picker` يعالج الاتجاه للغالبية، أما ملفات من مصادر أخرى (مسودات) فقد تدور | `MediaStorageService.importFile` | P3 | يوثّق؛ التحقق عمليًا على الجهاز |
 | F23 | `VideoCompress.frameRate: 30` مفروض في الضغط — قد يخفض FPS أعلى؛ الحزمة الافتراضية (دون المعامل) تُبقي مصدر الفيديو | `video_compression_service.dart` | P3 | حذف المعامل بعد فحص سلوك الإصدار 3.1.4 على الجهاز (API verifier) |
-| F24 | إدارة وسائط متعددة رفعًا جزئيًا: الحالة تُحفظ لكل صف، لكن **لا توجد واجهة «ملفات فاشلة + إعادة» بعد النشر** — للمستخدم رسالة واحدة فقط («ستُرفع تلقائيًا»)؛ معالجة عبر `retryAll()` يدوي بلا UI | `create_poem_screen.dart` | P2 | شاشة/زر داخل الملف الشخصي للمالك: قائمة وسائط `failed` + زر Retry (موجود backend) |
-| F25 | مسجل الصوت (`record`): لا تسعير لحد أقصى فعلي في واجهة التسجيل (الحد عند الرفع فقط) | `voice_recording_dialog` | P3 | إضافة موقوت التسجيل + إيقاف عند 1800 ث |
+| F24 | ~~لا توجد واجهة «ملفات فاشلة + إعادة»~~ **(مُنفذ)**: بطاقة «استكمال رفع الوسائط» في الملف الشخصي للمالك (تظهر عند وجود معلّق/فاشل/قيد رفع) + عدّاد + زر «إعادة المحاولة» يستدعي `retryAll()` | `profile_screen.dart` (`_PendingMediaRetryCard`) + `MediaUploadManager.queueSummary` | P2 ✅ | — |
+| F25 | ~~لا حد أقصى فعلي للتسجيل~~ **(مُنفذ)**: `AudioRecordingService` يوقف التسجيل تلقائيًا عند **1800 ثانية** عبر `onAutoStopped` (يُبلَّغ الشاشة: حفظ + إشعار عربي) | `audio_recording_service.dart` + `create_poem_screen.dart` initState | P3 ✅ | — |
+| F26 | (MediaPlaybackManager — **مُنفذ**) مشغّلا الفيديو/الصوت يسجّلان/يفعّلان عبر `media_playback_manager.dart`: تشغيل أي مشغّل يوقف كل الباقي (لا تداخل صوتي بين بطاقتين) | `media_playback_manager.dart` + الاثنان `*_player_widget.dart` | P2 ✅ | — |
 
 ## القرارات المنعقدة هذا التيرم
 - لا تغييرات DB ولا حزم جديدة — كل التحسينات ضمن الموجود (image_picker quality، video_compress، ImageStream) حفاظًا على قابلية البناء المحلي.
@@ -51,6 +52,6 @@
 
 ## أولويات التنفيذ المقترحة (للجهاز)
 1. F20 (الهجرتين) — يفتح المسار الإنتاجي كله.
-2. F14 (خريطة thumbnail ← poem_media) + F24 (واجهة retry).
+2. ~~F14/F24/F25/F26~~ — مُنفذة في جولة `d2e3fda..` (انظر FINAL).
 3. F16 (نسخ مصغرة) مع ترحيل drift حقيقي بعد `flutter pub get` + `build_runner` على الجهاز.
-4. التحقق من T1–T16 / R-suite.
+4. التحقق من T1–T35 / R-suite.
