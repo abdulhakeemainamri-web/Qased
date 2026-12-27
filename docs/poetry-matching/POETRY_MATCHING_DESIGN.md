@@ -96,7 +96,7 @@ CREATE INDEX IF NOT EXISTS idx_pr_poet ON poetic_replies(poet_id);
 - «من هي الجوابية؟»: `EXISTS(SELECT 1 FROM poetic_replies WHERE poem_id = ?)`.
 - «كم جوابية للأصل؟»: `COUNT(*) WHERE original_poem_id = ?`.
 - «هذا ردي لقصيدة ل»: join poems لقراءة الأصل (إن وُجد وغير محذوف) + fallback رسالة لغير المتاح.
-- الربط سحابيًا: ملف جديد `supabase/migrations/20261227000006_poetic_replies.sql` (CREATE TABLE شعرة_replies + سياسات مماثلة والعضوية عبر poems) — **يكتبه المالك** (README محدّث).
+- الربط سحابيًا: ملف `supabase/migrations/20261227000006_poetic_replies.sql` — **أُعدّه الوكيل بالكامل** (جدول `poetic_replies` + 4 سياسات RLS + trigger «مجاراة جديدة» server-authored بنوع `system`)، ويطبّقه المالك عبر README.
 
 ## 6. صلاحيات (على مستوى الواقع)
 - إنشاء جوابية: أي مستخدم مُسجَّل يكتب قصائدًا — لا صلاحية خاصة.
