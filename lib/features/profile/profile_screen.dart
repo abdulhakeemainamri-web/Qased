@@ -16,6 +16,7 @@ import '../../core/widgets/offline_indicator.dart';
 import '../../core/widgets/post_card.dart';
 import '../poem_details/poem_details_screen.dart';
 import 'edit_profile_screen.dart';
+import '../poetry_matching/widgets/poetry_profile_matches_section.dart';
 
 class ProfileScreen extends StatefulWidget {
   final String? userId; // null = الملف الشخصي الحالي
@@ -773,6 +774,14 @@ class _ProfileScreenState extends State<ProfileScreen>
                   ),
                 ),
               ),
+
+            const SliverToBoxAdapter(child: SizedBox(height: 16)),
+
+            // المجاريات الشعرية — «مجارَياتي» + «قصائدي التي جُوريت» (للمالك)
+            PoetryMatchProfileSection(
+              profileUserId: user!.id,
+              isCurrentUser: isCurrentUser,
+            ),
 
             const SliverToBoxAdapter(child: SizedBox(height: 16)),
 

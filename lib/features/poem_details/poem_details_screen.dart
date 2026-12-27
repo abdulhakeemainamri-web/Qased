@@ -19,6 +19,11 @@ import '../../core/widgets/audio_player_widget.dart';
 import '../../core/widgets/post_media_gallery.dart';
 import '../../core/widgets/video_player_widget.dart';
 import 'package:qased/core/services/app_logger.dart';
+import '../../core/models/poetry_match_model.dart';
+import '../../core/services/poetry_match_service.dart';
+import '../poetry_matching/poetry_match_composer_screen.dart';
+import '../poetry_matching/widgets/original_poem_reference_card.dart';
+import '../poetry_matching/widgets/poetry_replies_section.dart';
 
 class PoemDetailsScreen extends StatefulWidget {
   final PoemSource poem;
@@ -39,6 +44,14 @@ class _PoemDetailsScreenState extends State<PoemDetailsScreen> {
   bool _isLoadingComments = true;
   bool _isFollowingPoet = false;
   bool _followBusy = false;
+
+  /// رباط هذه القصيدة كمجاراة لأصل آخر (إن وُجد) — يُحمَّل من SQLite محليًا.
+  PoeticReply? _linkedReply;
+  PoemModel? _linkedOriginal;
+  bool _linkLoaded = false;
+
+  /// يُمرَّر كمفتاح للقسم لإعادة تحميل المجاريات بعد العودة من الإنشاء.
+  int _matchReloadToken = 0;
 
   late List<CommentModel> comments;
 
@@ -84,6 +97,7 @@ class _PoemDetailsScreenState extends State<PoemDetailsScreen> {
       _loadComments();
       _recordView();
       _loadPoetFollowState();
+      _loadLinkedReply();
     });
   }
 
@@ -135,6 +149,61 @@ class _PoemDetailsScreenState extends State<PoemDetailsScreen> {
         SnackBar(content: Text('تعذر تحديث المتابعة: $e')),
       );
     }
+  }
+
+  /// قراءة رباط المجاراة لهذه القصيدة (إن وُجد) + القصيدة الأساس نفسها.
+  Future<void> _loadLinkedReply() async {
+    try {
+      final reply = await PoetryMatchService.instance.replyFor(poemId);
+      PoemModel? original;
+      if (reply != null) {
+        original =
+            await ServiceLocator.instance.poemsRepository.getPoem(reply.originalPoemId);
+      }
+      if (!mounted) return;
+      setState(() {
+        _linkedReply = reply;
+        _linkedOriginal = original;
+        _linkLoaded = true;
+      });
+    } catch (e) {
+      AppLogger.info('⚠️ Linked reply load failed: $e');
+      if (mounted) setState(() => _linkLoaded = true);
+    }
+  }
+
+  /// فتح شاشة الإنشاء مربوطة بهذه القصيدة كقصيدة أساس.
+  Future<void> _openMatchComposer() async {
+    final user = context.read<AuthProvider>().currentUser;
+    if (user == null) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('يجب تسجيل الدخول أولًا للمجاراة')),
+      );
+      return;
+    }
+    final published = await Navigator.push<bool>(
+      context,
+      MaterialPageRoute(
+        builder: (_) =>
+            PoetryMatchComposerScreen(originalPoem: widget.poem),
+      ),
+    );
+    if (published == true && mounted) {
+      setState(() => _matchReloadToken++);
+    }
+  }
+
+  /// فتح القصيدة الأساس (لمستخدمي بطاقة المرجع).
+  void _openLinkedOriginal() {
+    final original = _linkedOriginal;
+    if (original == null) return;
+    Navigator.push(
+      context,
+      MaterialPageRoute(
+        builder: (_) =>
+            PoemDetailsScreen(poem: PoemModelSource(original)),
+      ),
+    );
   }
 
   Future<void> _loadCounts() async {
@@ -364,8 +433,13 @@ class _PoemDetailsScreenState extends State<PoemDetailsScreen> {
                         final deleted =
                             await PoemManagementService.confirmAndDelete(
                                 context, _poemModel);
-                        if (deleted && context.mounted) {
-                          Navigator.pop(context);
+                        if (deleted) {
+                          // احترم استقلالية الجوابية: احذف الرباط فقط لا القصيدة الأصلية
+                          await PoetryMatchService.instance
+                              .unlinkReply(_poemModel.id);
+                          if (context.mounted) {
+                            Navigator.pop(context);
+                          }
                         }
                       }
                     },
@@ -491,6 +565,39 @@ class _PoemDetailsScreenState extends State<PoemDetailsScreen> {
               ),
             ),
 
+            // بطاقة «هذه مجاراة لـ» — تظهر فقط إن كان هذه القصيدة جوابية
+            if (_linkLoaded && _linkedReply != null)
+              SliverToBoxAdapter(
+                child: _linkedOriginal != null
+                    ? InkWell(
+                        onTap: _openLinkedOriginal,
+                        child: OriginalPoemReferenceCard(
+                          originalPoem: PoemModelSource(_linkedOriginal!),
+                          titleOverride: 'هذه مجاراة لـ',
+                        ),
+                      )
+                    : Padding(
+                        padding: const EdgeInsets.fromLTRB(16, 4, 16, 0),
+                        child: Row(
+                          children: [
+                            Icon(Icons.link_off,
+                                size: 16,
+                                color: context.semanticColors.textSecondary),
+                            const SizedBox(width: 6),
+                            Expanded(
+                              child: Text(
+                                'القصيدة الأساس غير متاحة على هذا الجهاز',
+                                style: TextStyle(
+                                  fontSize: 12,
+                                  color: context.semanticColors.textSecondary,
+                                ),
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+              ),
+
             // محتوى القصيدة
             SliverToBoxAdapter(
               child: Column(
@@ -538,6 +645,12 @@ class _PoemDetailsScreenState extends State<PoemDetailsScreen> {
                                 context.brandTextColor,
                                 Icons.category_outlined,
                               ),
+                              if (_linkLoaded && _linkedReply != null)
+                                _buildChip(
+                                  'مجاراة شعرية',
+                                  context.brandTextColor,
+                                  Icons.auto_awesome,
+                                ),
                               if (hasAudio)
                                 _buildChip(
                                   'تسجيل صوتي',
@@ -743,6 +856,47 @@ class _PoemDetailsScreenState extends State<PoemDetailsScreen> {
                         },
                       ),
                     ),
+                  ),
+
+                  // زر «جارِ هذه القصيدة» — مرتبط بالسياق؛
+                  // العمق = 1 في هذا الإصدار (لا مجاراة-لمجاراة)
+                  if (!(_linkLoaded && _linkedReply != null))
+                  FadeInUp(
+                    delay: const Duration(milliseconds: 425),
+                    child: Padding(
+                      padding: const EdgeInsets.fromLTRB(16, 4, 16, 0),
+                      child: Container(
+                        decoration: BoxDecoration(
+                          borderRadius: BorderRadius.circular(14),
+                          border: Border.all(
+                            color: context.brandTextColor.withValues(alpha: 0.4),
+                          ),
+                        ),
+                        child: TextButton.icon(
+                          onPressed: _openMatchComposer,
+                          style: TextButton.styleFrom(
+                            foregroundColor: context.brandTextColor,
+                            minimumSize: const Size.fromHeight(48),
+                            textStyle: const TextStyle(
+                              fontFamily: 'Cairo',
+                              fontWeight: FontWeight.w700,
+                              fontSize: 15,
+                            ),
+                          ),
+                          icon: const Icon(Icons.auto_awesome, size: 20),
+                          label: const Text('جارِ هذه القصيدة'),
+                        ),
+                      ),
+                    ),
+                  ),
+
+                  // قسم «مجاريات هذه القصيدة» — الأحدث أولًا؛
+                  // مخفي إن كانت هذه القصيدة نفسها جوابية (العمق = 1)
+                  if (!(_linkLoaded && _linkedReply != null))
+                  PoetryRepliesSection(
+                    key: ValueKey('replies_$_matchReloadToken'),
+                    originalPoemId: poemId,
+                    onCompose: _openMatchComposer,
                   ),
 
                   const SizedBox(height: 8),

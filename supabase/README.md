@@ -12,6 +12,7 @@
 | 0003 | `20261219000003_bump_counter.sql` | دوال العدادات (يعتمد على poems من 0001) |
 | 0004 | `20261219000004_storage_policies.sql` | دلو `poems-media` الخاص + سياسات جديدة تشير إلى جداول موجودة (`poems` في شرط SELECT) — **يجب بعد 0001** |
 | 0005 | `20261219000005_poem_images.sql` | عمود `images` في `poems` — يعمي على RLS الموجودة فلا يكسرها |
+| 0006 | `20261227000006_poetic_replies.sql` | رباط «المجاراة ← الأساس» خادميًا + RLS + trigger إشعار «مجاراة جديدة» (server-authored، النوع `system`) — **يعتمد على `poems` و`notifications` من 0001؛ يجب بعد 0002** |
 
 ## خطوات التنفيذ (يدويًا عبر SQL Editor أو CLI)
 
@@ -22,8 +23,36 @@ Dashboard ← مشروعك ← SQL Editor ← الصق محتوى كل ملف ب
   3. 20261219000003_bump_counter.sql
   4. 20261219000004_storage_policies.sql
   5. 20261219000005_poem_images.sql
+  6. 20261227000006_poetic_replies.sql
 أو عبر CLI (من جذر المشروع):  supabase link --project-ref <ref> && supabase db push
 ```
+
+## 0006 — «المجاراة الشعرية» (اختياري لكن موصى به)
+
+تُنشئ جدول `poetic_replies` خادميًا (poem_id → PK) يُستخدم لاحقًا لمزامنة الرباط بين الأجهزة،
+وتضيف trigger يُنشئ إشعار `system` «مجاراة جديدة» لصاحب القصيدة الأساس — يُحلّ محل
+القيد الحالي: الإشعارات server-authored ولا مسار عميل-لعميل لها.
+
+التحقق بعد التطبيق:
+
+```sql
+-- الجدول موجود مع FK + RLS
+SELECT conname FROM pg_constraint WHERE conrelid = 'public.poetic_replies'::regclass;
+SELECT policyname FROM pg_policies WHERE schemaname='public' AND tablename='poetic_replies';
+-- متوقع 4 سياسات: select / insert_own / update_own / delete_own
+
+-- الـtrigger ووظيفته موجودان
+SELECT tgname FROM pg_trigger WHERE tgname = 'poetic_replies_notify';
+```
+
+ملاحظات مراجعة بيد المالك (لا تُطبَّق تلقائيًا):
+- في `20261219000002_rls_policies.sql` سياسة `notifications_all_own` تقارن `text = uuid`؛
+  صياغة 0006 تستخدم `auth.uid()::text` صراحةً. يُستحسن مراجعة 0002 وتطبيق نفس الصبّ
+  (`auth.uid()::text = recipient_id`) عند أول تعديل له — خارج نطاق هذه الهجرة.
+- trigger الإشعار لا يُطلق إن كان صاحب الأصل هو كاتب المجاراة (لا إشعار لذاته) — مقصود.
+- رجوع 0006 آمن: `DROP TRIGGER poetic_replies_notify ON poetic_replies;` ثم
+  `DROP FUNCTION notify_poetic_reply();` ثم `DROP TABLE poetic_replies;` — لا يمس poems/notifications.
+
 
 ## التحقق بعد التطبيق (إلزامي قبل تفعيل Supabase في التطبيق)
 

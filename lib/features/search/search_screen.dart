@@ -9,6 +9,7 @@ import '../../core/providers/search_provider.dart';
 import '../../core/providers/connectivity_provider.dart';
 import '../../core/models/poem_source.dart';
 import '../../core/widgets/post_card.dart';
+import '../../core/services/poetry_match_service.dart';
 import '../poem_details/poem_details_screen.dart';
 
 class SearchScreen extends StatefulWidget {
@@ -24,6 +25,11 @@ class _SearchScreenState extends State<SearchScreen>
   late ScrollController _poemsScrollController;
   final TextEditingController _searchController = TextEditingController();
   late FocusNode _searchFocusNode;
+
+  /// شارة «مجاراة شعرية» — دفعة IN واحدة من SQLite للنتائج المحمّلة.
+  Set<String> _replyIds = {};
+  String? _replyIdsSignature;
+  bool _repliesOnly = false;
 
   @override
   void initState() {
@@ -648,20 +654,115 @@ class _SearchScreenState extends State<SearchScreen>
     );
   }
 
+  int loadedRepliesEmpty(SearchProvider searchProvider) => searchProvider.poems
+      .where((p) => _replyIds.contains(p.id))
+      .length;
+
+  /// يحمّل معرّفات القصائد الجوابية ضمن النتائج المحمّلة — استعلام واحد.
+  void _scheduleReplyIdsLoad(List<dynamic> poems) {
+    if (poems.isEmpty) {
+      if (_replyIds.isNotEmpty || _replyIdsSignature != '') {
+        // لا عمليات تحميل — فقط نظّف الإشارة
+        _replyIds = {};
+        _replyIdsSignature = '';
+      }
+      return;
+    }
+    final ids = poems.map((p) => p.id as String).toList()..sort();
+    final signature = ids.join(',');
+    if (_replyIdsSignature == signature) return;
+    _replyIdsSignature = signature;
+    WidgetsBinding.instance.addPostFrameCallback((_) async {
+      final found = await PoetryMatchService.instance.replyIdsAmong(ids);
+      if (!mounted) return;
+      setState(() => _replyIds = found);
+    });
+  }
+
+  Widget _buildRepliesOnlyChip(BuildContext context, int loadedReplies) {
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(16, 8, 16, 0),
+      child: Row(
+        children: [
+          FilterChip(
+            label: Text('مجاريات فقط (${loadedReplies})'),
+            avatar: const Icon(Icons.auto_awesome, size: 15),
+            selected: _repliesOnly,
+            onSelected: (v) => setState(() => _repliesOnly = v),
+            selectedColor: context.brandContainerColor,
+            labelStyle: TextStyle(
+              fontSize: 12,
+              color: _repliesOnly
+                  ? context.onBrandContainerColor
+                  : context.secondaryText,
+            ),
+          ),
+          if (_repliesOnly) ...[
+            const SizedBox(width: 8),
+            Expanded(
+              child: Text(
+                'من النتائج المحمّلة فقط',
+                overflow: TextOverflow.ellipsis,
+                style: TextStyle(
+                  fontSize: 10.5,
+                  color: context.secondaryText,
+                ),
+              ),
+            ),
+          ],
+        ],
+      ),
+    );
+  }
+
   Widget _buildPoemsList(
       BuildContext context, SearchProvider searchProvider) {
+    _scheduleReplyIdsLoad(searchProvider.poems);
+    final visible = _repliesOnly
+        ? searchProvider.poems
+            .where((p) => _replyIds.contains(p.id))
+            .toList()
+        : searchProvider.poems;
     if (searchProvider.poems.isEmpty) {
       return _buildEmptyState(
           'لم يتم العثور على قصائد', Icons.article_outlined);
     }
+    if (_repliesOnly && visible.isEmpty) {
+      return Column(
+        children: [
+          _buildRepliesOnlyChip(context, loadedRepliesEmpty(searchProvider)),
+          const Expanded(
+            child: Center(
+              child: Padding(
+                padding: EdgeInsets.all(24),
+                child: Text(
+                  'لا توجد مجاريات ضمن النتائج المحمّلة — حمّل المزيد أو غيّر البحث',
+                  textAlign: TextAlign.center,
+                  style: TextStyle(fontSize: 14),
+                ),
+              ),
+            ),
+          ),
+        ],
+      );
+    }
 
-    return ListView.builder(
+    final loadedReplies = searchProvider.poems
+        .where((p) => _replyIds.contains(p.id))
+        .length;
+    final paginationCount =
+        (!_repliesOnly && searchProvider.hasMorePoems) ? 1 : 0;
+
+    return Column(
+      children: [
+        _buildRepliesOnlyChip(context, loadedReplies),
+        Expanded(
+          child: ListView.builder(
       controller: _poemsScrollController,
       padding: const EdgeInsets.all(16),
-      itemCount: searchProvider.poems.length + 
-                 (searchProvider.hasMorePoems ? 1 : 0),
+      itemCount: visible.length + paginationCount,
       itemBuilder: (context, index) {
-        if (index == searchProvider.poems.length) {
+        if (index == visible.length) {
           return Consumer<SearchProvider>(
             builder: (context, provider, _) => Padding(
               padding: const EdgeInsets.symmetric(vertical: 24),
@@ -691,26 +792,65 @@ class _SearchScreenState extends State<SearchScreen>
           );
         }
 
-        final poem = searchProvider.poems[index];
+        final poem = visible[index];
+        final isReply = _replyIds.contains(poem.id);
         return FadeInUp(
           delay: Duration(milliseconds: (index * 60).clamp(0, 300)),
           duration: const Duration(milliseconds: 400),
-          child: PostCard(
-            key: ValueKey(poem.id),
-            poem: poem,
-            onTap: () {
-              HapticFeedback.lightImpact();
-              Navigator.push(
-                context,
-                MaterialPageRoute(
-                  builder: (context) =>
-                      PoemDetailsScreen(poem: PoemModelSource(poem)),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              if (isReply)
+                Align(
+                  alignment: AlignmentDirectional.centerStart,
+                  child: Container(
+                    margin: const EdgeInsets.only(bottom: 4),
+                    padding: const EdgeInsets.symmetric(
+                        horizontal: 10, vertical: 3),
+                    decoration: BoxDecoration(
+                      gradient: context.brandGradient,
+                      borderRadius: BorderRadius.circular(20),
+                    ),
+                    child: const Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Icon(Icons.auto_awesome,
+                            size: 12, color: Colors.white),
+                        SizedBox(width: 4),
+                        Text(
+                          'مجاراة شعرية',
+                          style: TextStyle(
+                            fontSize: 11,
+                            fontWeight: FontWeight.w700,
+                            color: Colors.white,
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
                 ),
-              );
-            },
+              PostCard(
+                key: ValueKey(poem.id),
+                poem: poem,
+                onTap: () {
+                  HapticFeedback.lightImpact();
+                  Navigator.push(
+                    context,
+                    MaterialPageRoute(
+                      builder: (context) =>
+                          PoemDetailsScreen(poem: PoemModelSource(poem)),
+                    ),
+                  );
+                },
+              ),
+            ],
           ),
         );
       },
+          ),
+        ),
+      ],
     );
   }
 

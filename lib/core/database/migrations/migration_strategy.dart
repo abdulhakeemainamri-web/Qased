@@ -29,6 +29,35 @@ class QasedMigration {
           // حماية سلامة البيانات على كل اتصال
           await db.customStatement('PRAGMA foreign_keys = ON');
           await db.customStatement('PRAGMA synchronous = NORMAL');
+          // جدول المجاراة الشعرية — خام (raw SQL) بقرار موثق:
+          // يعمل دون توليد app_database.g.dart (لا build_runner في البيئة)،
+          // لا يغيّر schema_version، وIF NOT EXISTS يجعله idempotent.
+          await db.customStatement('''
+            CREATE TABLE IF NOT EXISTS poetic_replies (
+              poem_id TEXT PRIMARY KEY REFERENCES poems(id) ON DELETE CASCADE,
+              original_poem_id TEXT NOT NULL REFERENCES poems(id) ON DELETE CASCADE,
+              original_author_id TEXT NOT NULL,
+              poet_id TEXT NOT NULL,
+              match_kind TEXT NOT NULL DEFAULT 'free'
+                CHECK (match_kind IN ('weight_rhyme','weight','rhyme','topic','free')),
+              meter TEXT,
+              rhyme TEXT,
+              rhyme_letter TEXT,
+              analysis_status TEXT NOT NULL DEFAULT 'not_run'
+                CHECK (analysis_status IN ('not_run','compared','inconclusive')),
+              analysis_result TEXT,
+              created_at INTEGER NOT NULL,
+              updated_at INTEGER NOT NULL
+            )
+          ''');
+          await db.customStatement(
+            'CREATE INDEX IF NOT EXISTS idx_poetic_replies_original '
+            'ON poetic_replies(original_poem_id)',
+          );
+          await db.customStatement(
+            'CREATE INDEX IF NOT EXISTS idx_poetic_replies_poet '
+            'ON poetic_replies(poet_id)',
+          );
         },
       );
 
