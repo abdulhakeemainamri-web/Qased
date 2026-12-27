@@ -167,6 +167,7 @@ class _CreatePoemScreenState extends State<CreatePoemScreen> {
     try {
       final picked = await ImagePicker().pickMultiImage(
         maxWidth: 2048,
+        imageQuality: 82,
         limit: remaining,
       );
       for (final xFile in picked) {
@@ -562,11 +563,8 @@ class _CreatePoemScreenState extends State<CreatePoemScreen> {
       final result = await _videoCompressionService.compressVideo(
         _selectedVideoFile!,
         quality: CompressionQuality.medium,
-        onProgress: (progress) {
-          if (mounted) {
-            setState(() {});
-          }
-        },
+        // التقدم الحقيقي يُعرض داخل VideoCompressionDialog من
+        // VideoCompress.compressProgress$ (لا setState هنا لكل tick)
       );
 
       if (result != null && mounted) {

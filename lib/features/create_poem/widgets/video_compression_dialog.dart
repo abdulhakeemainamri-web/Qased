@@ -1,4 +1,6 @@
 import 'package:flutter/material.dart';
+import 'package:video_compress/video_compress.dart';
+
 import '../../../core/theme/app_semantic_colors.dart';
 import '../../../core/services/video_compression_service.dart';
 
@@ -19,8 +21,10 @@ class VideoCompressionDialog extends StatefulWidget {
 class _VideoCompressionDialogState extends State<VideoCompressionDialog>
     with SingleTickerProviderStateMixin {
   late AnimationController _animationController;
-  final double _progress = 0.0;
+  double _progress = 0.0;
   bool _isCancelled = false;
+  // نفس نمط الخدمة: نوع الاشتراك كما تعرّفه video_compress (subscribe → unsubscribe)
+  dynamic _progressSub;
 
   @override
   void initState() {
@@ -29,10 +33,16 @@ class _VideoCompressionDialogState extends State<VideoCompressionDialog>
       duration: const Duration(milliseconds: 1500),
       vsync: this,
     )..repeat();
+
+    // تقدّم حقيقي من الحزمة نفسها — بدل شريط متجمّد على 0%
+    _progressSub = VideoCompress.compressProgress$.subscribe((p) {
+      if (mounted) setState(() => _progress = p / 100);
+    });
   }
 
   @override
   void dispose() {
+    _progressSub?.unsubscribe();
     _animationController.dispose();
     super.dispose();
   }

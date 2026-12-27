@@ -147,9 +147,11 @@ class _VideoPlayerWidgetState extends State<VideoPlayerWidget> {
     if (ratio.isNaN || ratio.isInfinite || ratio <= 0) {
       return _placeholderRatio;
     }
-    // تقييد النسبة بين 1:1 (عمودي) و 16:9 (أفقي) حتى لا تنتفخ البطاقة
-    // بفيديو شديد الطول ولا تنكمش بفيديو بانورامي.
-    return ratio.clamp(1.0, _placeholderRatio);
+    // تقييد النسبة بين 9:16 (عمودي) و 16:9 (أفقي): قبل كانت القيود
+    // تفرض ≥ 1.0 فتتعرض الفيديوهات العمودية للتمدّد — تشويه ممنوع.
+    // الحدود تحبس القصوى فقط دون distortion؛ AspectRatio يطابق الحاوية
+    // بالضبط نسبة الفيديو، فلا قصّ ولا تمدّد.
+    return ratio.clamp(9 / 16, _placeholderRatio);
   }
 
   Widget _playButton(BuildContext context, {double size = 64}) {

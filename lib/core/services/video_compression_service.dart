@@ -87,6 +87,22 @@ class VideoCompressionService {
       final compressedFile = File(mediaInfo.path!);
       final compressedSize = await compressedFile.length();
 
+      // تراجع تلقائي: لو لم يتحقق توفير فعلي للحجم، يُستخدم الملف الأصلي
+      // ويُلغى مخرج الكاش — فلا ندفع كلفة جودة أدنى بلا فائدة تخزينية.
+      if (compressedSize >= originalSize) {
+        _logger.info(
+            'ℹ️ Compressed output not smaller (${_formatBytes(compressedSize)} ≥ ${_formatBytes(originalSize)}) — keeping original');
+        try {
+          await compressedFile.delete();
+        } catch (_) {}
+        return CompressionResult(
+          compressedFile: videoFile,
+          originalSizeBytes: originalSize,
+          compressedSizeBytes: originalSize,
+          duration: mediaInfo.duration?.toString() ?? '00:00',
+        );
+      }
+
       _logger.info(
         '✅ Compression completed: ${_formatBytes(compressedSize)} '
         '(${((1 - (compressedSize / originalSize)) * 100).toStringAsFixed(1)}% reduction)',
