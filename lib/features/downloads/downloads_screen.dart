@@ -2,8 +2,10 @@ import 'package:flutter/material.dart';
 
 import '../../core/services/video_download_service.dart';
 import '../../core/theme/app_semantic_colors.dart';
+import '../../core/services/video_compression_service.dart';
 import '../../core/widgets/video_player_widget.dart';
 import '../../core/widgets/empty_state.dart';
+import 'dart:io';
 
 /// شاشة «التنزيلات»: الجارية / المكتملة / الفاشلة — إجراءات حقيقية
 /// (إلغاء/إعادة/حذف/تشغيل الملف المحلي). لا بيانات وهمية ولا شاشات
@@ -271,11 +273,9 @@ class _DownloadsScreenState extends State<DownloadsScreen> {
                 maxLines: 1, overflow: TextOverflow.ellipsis),
           ),
           body: Center(
-            child: VideoPlayerWidget(
-              videoUrl: path,
-              lazy: false,
-              maxHeight: null,
-            ),
+            // نسبة العرض تُقرأ من الملف نفسه (getMediaInfo: أبعاد +
+            // orientation مصححة) — بلا نسبة مخزنة في سجل التنزيل.
+            child: _ProbedLocalVideoPlayer(path: path),
           ),
         ),
       ),
@@ -329,5 +329,51 @@ class _DownloadsScreenState extends State<DownloadsScreen> {
     if (confirmed == true) {
       await _service.clearCompleted();
     }
+  }
+}
+
+
+/// مشغّل ملف محلي يقرأ نسبة أبعاده الفعلية مرة واحدة من الملف
+/// (أبعاد مصححة بالدوران — نفس مصدر editor/meta) بدل 16/9 placeholder
+/// ثم نسبة المشغّل الخام التي قد تحمل أبعادًا غير مصححة.
+class _ProbedLocalVideoPlayer extends StatefulWidget {
+  final String path;
+  const _ProbedLocalVideoPlayer({required this.path});
+
+  @override
+  State<_ProbedLocalVideoPlayer> createState() =>
+      _ProbedLocalVideoPlayerState();
+}
+
+class _ProbedLocalVideoPlayerState extends State<_ProbedLocalVideoPlayer> {
+  double? _ratio;
+
+  @override
+  void initState() {
+    super.initState();
+    _probe();
+  }
+
+  Future<void> _probe() async {
+    try {
+      final info = await VideoCompressionService()
+          .getMediaInfo(File(widget.path));
+      final ar = info?.effectiveAspectRatio;
+      if (ar != null && ar.isFinite && ar > 0 && mounted) {
+        setState(() => _ratio = ar);
+      }
+    } catch (_) {
+      // تبقى النسبة null ⇒ placeholder ثم نسبة المشغّل بعد التهيئة
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return VideoPlayerWidget(
+      videoUrl: widget.path,
+      lazy: false,
+      maxHeight: null,
+      aspectRatio: _ratio,
+    );
   }
 }

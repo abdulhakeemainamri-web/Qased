@@ -596,16 +596,32 @@ class _VideoPlayerWidgetState extends State<VideoPlayerWidget>
     return h > 0 ? '$h:$m:$s' : '$m:$s';
   }
 
+  /// مصدر النسبة — بالأولوية: المخزّنة (فعالة بعد الضغط/الاتجاه) ← قياس
+  /// البوستر (بكسلات الغلاف المقصوص بنسبة الفيديو) ← نسبة المشغّل (قد
+  /// تكون أبعادًا خامًا غير مصححة بالدوران على بعض المنصات) ← 16/9.
+  /// الاعتماد على المشغّل أولًا كان يقلب الحاوية عند بدء التشغيل
+  /// ويشوّه الفيديوهات المسجلة بدوران (كل منشور جديد يملك النسبة
+  /// المخزنة — فلا يحدث قلب أصلًا).
+  /// حارس منطق صحي: أي نسبة خارج [0.25، 4.5] تعتبر معطوبة (بيانات/قياس
+  /// فاسد) — نسقط إلى المصدر التالي بدل قشرة سخيفة.
+  bool _saneRatio(double? r) =>
+      r != null && r.isFinite && r >= 0.25 && r <= 4.5;
+
   double get _displayRatio {
+    // 1) المخزّنة (فعالة بعد الضغط/الاتجاه): تُعتمد دائمًا — المنشورات
+    //    الجديدة تملكها، فتكون الحاوية مستقرة تمامًا قبل التهيئة وبعدها.
+    if (_saneRatio(widget.aspectRatio)) return widget.aspectRatio!;
+    // 2) بعد التهيئة: فيديو المشغّل هو المحتوى المعروض فعلًا على الشاشة —
+    //    حاويته يجب أن تطابقه (غلاف قديم مغاير النسبة لا يُثبت القشرة).
     final controller = _controller;
     if (controller != null && _isInitialized) {
       final ratio = controller.value.aspectRatio;
-      if (!ratio.isNaN && !ratio.isInfinite && ratio > 0) return ratio;
+      if (_saneRatio(ratio)) return ratio;
     }
-    final stored = widget.aspectRatio;
-    if (stored != null && stored.isFinite && stored > 0) return stored;
-    final poster = _posterRatio;
-    if (poster != null && poster.isFinite && poster > 0) return poster;
+    // 3) قبل التهيئة فقط: قياس البوستر تقدير أفضل من 16/9 الافتراضي —
+    //    يُستبدل فور التهيئة بالمصدر 2 أعلاه (قفزة وحيدة قصوى للأغلفة
+    //    القديمة المخالفة للنسبة).
+    if (_saneRatio(_posterRatio)) return _posterRatio!;
     return _placeholderRatio;
   }
 
@@ -653,9 +669,7 @@ class _VideoPlayerWidgetState extends State<VideoPlayerWidget>
   /// حاوية تحافظ على نسبة الفيديو دائمًا مع سقف ارتفاع اختيار [maxHeight]:
   /// لا BoxFit قسري ولا قصّ — عند تجاوز السقف يضيق العرض بنسبة ثابتة.
   Widget _shell({required Widget child, double ratio = _placeholderRatio}) {
-    final semanticRatio = (ratio.isNaN || ratio.isInfinite || ratio <= 0)
-        ? _placeholderRatio
-        : ratio;
+    final semanticRatio = _saneRatio(ratio) ? ratio : _placeholderRatio;
     return LayoutBuilder(
       builder: (context, constraints) {
         final maxWidth = constraints.maxWidth;
@@ -1122,6 +1136,7 @@ class _VideoPlayerWidgetState extends State<VideoPlayerWidget>
         builder: (context) => FullScreenVideoPlayer(
           controller: controller,
           playerId: _playerId,
+          preferredAspectRatio: _displayRatio,
           onExit: () => Navigator.pop(context),
         ),
         fullscreenDialog: true,
@@ -1135,9 +1150,14 @@ class FullScreenVideoPlayer extends StatefulWidget {
   final VoidCallback onExit;
   final String? playerId;
 
+  /// النسبة المحسومة من المشغّل المصدر (مخزنة/مقيسة) — لا نعيد اشتقاقها
+  /// هنا من controller (قد تكون خامًا غير مصححة بالدوران).
+  final double preferredAspectRatio;
+
   const FullScreenVideoPlayer({
     super.key,
     required this.controller,
+    required this.preferredAspectRatio,
     required this.onExit,
     this.playerId,
   });
@@ -1353,8 +1373,10 @@ class _FullScreenVideoPlayerState extends State<FullScreenVideoPlayer>
                 // أو تمدد)؛ المقاسات تُشتق من الشاشة بعكس احترافي.
                 Builder(builder: (context) {
                   final size = MediaQuery.sizeOf(context);
-                  final raw = controller.value.aspectRatio;
-                  final ratio = (raw.isFinite && raw > 0) ? raw : 16 / 9;
+                  final ratio = (widget.preferredAspectRatio.isFinite &&
+                          widget.preferredAspectRatio > 0)
+                      ? widget.preferredAspectRatio
+                      : 16 / 9;
                   final fit = fitWithin(
                     sourceAspect: ratio,
                     maxWidth: size.width,
