@@ -92,3 +92,10 @@
 - **التقارير الستة المطلوبة:** `MEDIA_DIMENSIONS_ROOT_CAUSE_REPORT.md`، `VIDEO_THUMBNAIL_EXTRACTION_REPORT.md`، `VIDEO_COVER_CROPPING_REPORT.md`، `MEDIA_PREVIEW_FIX_REPORT.md`، `PROFILE_MEDIA_RENDERING_REPORT.md`، `MEDIA_SYSTEM_INTEGRATION_TESTS.md`.
 - **لم يُشغَّل Dart/Flutter** — يلزم: `flutter analyze` ثم `flutter test test/publishing` ثم بروتوكول الجهاز (P1..P13 في MEDIA_SYSTEM_INTEGRATION_TESTS.md).
 - الترحيلان 0007/0008 **لا تزالان غير مطبقتين**.
+
+## 1هـ) جولة «المراجعة الشاملة والتصليب» (2026-12-28) — حرجة ومُصلحة + معلّقة على جهاز
+- **F1 حرجة — مزامنة القصائد تموت بـ PGRST204** عند غياب 0005/0008: أُضيف fallback في `supabase_remote_data_sources.dart` (إعادة محاولة واحدة بلا أعمدة الوسائط الاختيارية) — القصيدة تصل، والتدهور موثّق في `VIDEO_SYSTEM_FULL_REVIEW_AND_HARDENING.md`.
+- **F2**: ملء الشاشة لم يعد `AspectRatio` غير مقيّد — `SizedBox` عبر `fitWithin` مقيد بالشاشة + نسبة آمنة.
+- **F3**: قياس بوستر عبر `CachedNetworkImageProvider` (كاش واحد).
+- **F4–F8** موثقة (أغلفة قديمة، 0008، نسبة التنزيلات، 0007) — انظر `VIDEO_SYSTEM_FULL_REVIEW_AND_HARDENING.md` §4 للخطة وما يحتاج المستخدم (T1..T8).
+- **لم يُشغَّل Dart/Flutter** — الاعتماد على جولة ويندوز.

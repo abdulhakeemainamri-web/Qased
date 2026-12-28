@@ -140,7 +140,9 @@ class _VideoPlayerWidgetState extends State<VideoPlayerWidget>
     if (MediaStorageService.classifyRef(ref) == MediaRefKind.localFile) {
       provider = FileImage(File(MediaStorageService.stripFileScheme(ref)));
     } else {
-      provider = NetworkImage(ref); // قياس فقط — العرض عبر CachedNetworkImage
+      // CachedNetworkImageProvider — القياس يمر من نفس كاش العرض،
+      // فلا تنزيل مزدوج ولا صورتان مخزنتان لنفس البوستر.
+      provider = CachedNetworkImageProvider(ref);
     }
     final stream = provider.resolve(const ImageConfiguration());
     _posterListener = ImageStreamListener(
@@ -1346,13 +1348,24 @@ class _FullScreenVideoPlayerState extends State<FullScreenVideoPlayer>
             return Stack(
               alignment: Alignment.center,
               children: [
-                // النسبة الحقيقية دائمًا — لا BoxFit يشوّه المحتوى
-                Center(
-                  child: AspectRatio(
-                    aspectRatio: controller.value.aspectRatio,
+                // النسبة الحقيقية دائمًا — بلا AspectRatio غير مقيد:
+                // فيديو عمودي كان سينفجر ارتفاعه خارج الشاشة (overflow
+                // أو تمدد)؛ المقاسات تُشتق من الشاشة بعكس احترافي.
+                Builder(builder: (context) {
+                  final size = MediaQuery.sizeOf(context);
+                  final raw = controller.value.aspectRatio;
+                  final ratio = (raw.isFinite && raw > 0) ? raw : 16 / 9;
+                  final fit = fitWithin(
+                    sourceAspect: ratio,
+                    maxWidth: size.width,
+                    maxHeight: size.height,
+                  );
+                  return SizedBox(
+                    width: fit.width,
+                    height: fit.height,
                     child: VideoPlayer(controller),
-                  ),
-                ),
+                  );
+                }),
                 // مناطق نقر مزدوج: يمين للتقديم ويسار للإرجاع (RTL-agnostic)
                 Positioned.fill(
                   child: Row(

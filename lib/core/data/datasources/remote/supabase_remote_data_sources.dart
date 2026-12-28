@@ -6,7 +6,62 @@ import 'package:qased/core/models/comment_model.dart';
 import 'package:qased/core/models/poem_model.dart';
 import 'package:qased/core/models/poetry_note_model.dart';
 import 'package:qased/core/models/user_model.dart';
+import 'package:qased/core/services/app_logger.dart';
 import 'package:qased/core/services/supabase_service.dart';
+
+/// الأعمدة الاختيارية التي تتطلب migrations قد لا تكون مطبقة على الخادم
+/// بعد (0005 صور، 0008 وسائط الفيديو). عند غياب العمود عن مخطط الخادم
+/// يرمي PostgREST خطأ «عمود غير موجود» (PGRST204 / 42703) — وليس فشلًا
+/// عابرًا. بدل أن تسقط كل مزامنة قصيدة إلى الأبد، نعيد المحاولة **مرة**
+/// بدون هذه الأعمدة (تدهور رشيق: تصل القصيدة، وتُفقد فقط بيانات الوسائط
+/// التفصيلية على الخادم — تبقى محليًا وتعود مع أي سحب بعد تطبيق الترحيل).
+/// لا يدّعي هذا الكود أن الترحيل مطبّق — بل لا يفترض شيئًا.
+const _kOptionalMediaColumns = <String>[
+  'video_aspect_ratio',
+  'video_width',
+  'video_height',
+  'video_duration_ms',
+  'video_thumbnail',
+  'images',
+];
+
+bool _isMissingColumnError(Object error) {
+  final msg = error.toString().toLowerCase();
+  final hintsMissing = msg.contains('pgrst204') ||
+      msg.contains('42703') ||
+      (msg.contains('column') &&
+          (msg.contains('schema') || msg.contains('could not find')));
+  if (!hintsMissing) return false;
+  // نقصر التحويل: يجب أن يذكر الخطأ أحد أعمدة الوسائط الاختيارية
+  return _kOptionalMediaColumns.any(msg.contains) ||
+      msg.contains('poems');
+}
+
+Map<String, dynamic> _stripOptionalMediaColumns(Map<String, dynamic> row) {
+  final out = Map<String, dynamic>.from(row);
+  for (final c in _kOptionalMediaColumns) {
+    out.remove(c);
+  }
+  return out;
+}
+
+/// تنفيذ مصار البوابة البعيدة مع إعادة محاولة واحدة بلا أعمدة الوسائط
+/// عند خطأ «عمود غير موجود». يعيد true إن نجحت المحاولة المختزلة.
+Future<T> _withOptionalMediaFallback<T>(
+  Future<T> Function(Map<String, dynamic> payload) send,
+  Map<String, dynamic> payload, {
+  required String op,
+}) async {
+  try {
+    return await send(payload);
+  } catch (e) {
+    if (!_isMissingColumnError(e)) rethrow;
+    final reduced = _stripOptionalMediaColumns(payload);
+    AppLogger.info(
+        '⚠️ Remote $op: خادم بلا أعمدة وسائط اختيارية — تُعيد المحاولة بدونها (تظهر بعد تطبيق 0005/0008)');
+    return await send(reduced);
+  }
+}
 
 /// تنفيذ المصادر البعيدة فوق Supabase (PostgreSQL) — نفس واجهات
 /// `remote_data_sources.dart` تمامًا: لا تغيير في المستودعات أو الشاشات.
@@ -90,10 +145,15 @@ class SupabasePoemsRemote extends _SupabaseRemoteBase
   Future<void> createPoem(PoemModel poem) async {
     // إدراج idempotent (ON CONFLICT DO NOTHING): إعادة المحاولة لا تعيد
     // الإنشاء ولا ترفع العدّاد مرتين — يُعاد فقط ما أُدرج فعليًا للتو
-    final inserted = await _c
-        .from('poems')
-        .upsert(poemToRow(poem), onConflict: 'id', ignoreDuplicates: true)
-        .select('id');
+    final row = poemToRow(poem);
+    final inserted = await _withOptionalMediaFallback(
+      (payload) async => _c
+          .from('poems')
+          .upsert(payload, onConflict: 'id', ignoreDuplicates: true)
+          .select('id'),
+      row,
+      op: 'createPoem',
+    );
     if (inserted.isNotEmpty) {
       await _bump('user_poems', poem.poetId, 1);
     }
@@ -101,11 +161,16 @@ class SupabasePoemsRemote extends _SupabaseRemoteBase
 
   @override
   Future<void> updatePoem(PoemModel poem) async {
-    await _c
-        .from('poems')
-        .update(poemUpdateFields(poem))
-        .eq('id', poem.id)
-        .eq('is_deleted', false);
+    final fields = poemUpdateFields(poem);
+    await _withOptionalMediaFallback(
+      (payload) async => _c
+          .from('poems')
+          .update(payload)
+          .eq('id', poem.id)
+          .eq('is_deleted', false),
+      fields,
+      op: 'updatePoem',
+    );
   }
 
   @override
