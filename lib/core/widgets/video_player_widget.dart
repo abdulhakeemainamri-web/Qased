@@ -74,6 +74,7 @@ class _VideoPlayerWidgetState extends State<VideoPlayerWidget>
 
   /// مؤقت إخفاء التحكمات أثناء التشغيل (3.5 ثوانٍ من آخر تفاعل)
   Timer? _hideTimer;
+  bool _wasPlaying = false;
   bool _volumeMuted = false;
   double _resumeVolume = 1.0;
 
@@ -191,6 +192,8 @@ class _VideoPlayerWidgetState extends State<VideoPlayerWidget>
     final controller = _controller;
     if (controller == null) return;
     final playing = controller.value.isPlaying;
+    final startedPlaying = playing && !_wasPlaying;
+    _wasPlaying = playing;
     setState(() {
       _isPlaying = playing;
       // نهاية الفيديو: أظهر الزر الرئيسي (replay) دائمًا
@@ -199,7 +202,8 @@ class _VideoPlayerWidgetState extends State<VideoPlayerWidget>
         _hideTimer?.cancel();
       }
     });
-    if (playing) _restartHideTimer();
+    // إخفاء تلقائي يُجدول مرة واحدة عند بدء التشغيل لا في كل tick
+    if (startedPlaying) _restartHideTimer();
   }
 
   void _restartHideTimer() {
@@ -938,6 +942,7 @@ class _FullScreenVideoPlayerState extends State<FullScreenVideoPlayer>
   Timer? _hideTimer;
   bool _volumeMuted = false;
   double _resumeVolume = 1.0;
+  bool _wasPlaying = false;
 
   @override
   void initState() {
@@ -964,13 +969,15 @@ class _FullScreenVideoPlayerState extends State<FullScreenVideoPlayer>
     if (!mounted) return;
     final c = widget.controller;
     final playing = c.value.isPlaying;
+    final startedPlaying = playing && !_wasPlaying;
+    _wasPlaying = playing;
     // عند التوقف/النهاية تُعرض التحكمات دائمًا
     if (!playing && !_showControls) {
       setState(() => _showControls = true);
       _hideTimer?.cancel();
       return;
     }
-    if (playing) _restartHideTimer();
+    if (startedPlaying) _restartHideTimer();
     setState(() {});
   }
 

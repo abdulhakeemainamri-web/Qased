@@ -666,7 +666,7 @@ class _VideoPrePublishScreenState extends State<VideoPrePublishScreen> {
     return _card(
       semantic,
       title: 'مستوى الجودة',
-      icon: Icons.high_quality_rounded,
+      icon: Icons.hd_rounded,
       child: Column(
         children: [
           for (final (q, title, subtitle) in options)
