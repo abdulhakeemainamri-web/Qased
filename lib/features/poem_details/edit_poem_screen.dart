@@ -13,8 +13,8 @@ import 'package:qased/core/services/audio_recording_service.dart';
 import 'package:qased/core/services/media_limits.dart';
 import 'package:qased/core/services/media_storage_service.dart';
 import 'package:qased/core/services/storage_upload_service.dart';
-import 'package:qased/core/services/video_compression_service.dart';
 import 'package:qased/core/services/video_selection_service.dart';
+import '../create_poem/video_pre_publish_screen.dart';
 import 'package:qased/core/theme/app_semantic_colors.dart';
 
 /// تعديل قصيدة قائمة (نص + وسائط).
@@ -45,10 +45,14 @@ class _EditPoemScreenState extends State<EditPoemScreen> {
   final List<File> _newImageFiles = [];
 
   File? _newVideoFile;
+
+  /// الملف الجاهز للرفع (مخرج المحرر — مضغوط/مقصوص أو الأصلي) —
+  /// يُلغى الضغط مرة أخرى عند الحفظ لأنه اكتمل في المحرر بالفعل.
   File? _compressedVideoFile;
   bool _videoRemoved = false;
-  bool _compressingVideo = false;
-  double _compressionProgress = 0;
+
+  /// غلاف مختار في المحرر (إطار/صورة) — يُرفع مع حفظ الفيديو الجديد
+  String? _videoCoverPath;
 
   File? _newAudioFile;
   bool _audioRemoved = false;
@@ -57,7 +61,6 @@ class _EditPoemScreenState extends State<EditPoemScreen> {
   bool _isSaving = false;
 
   final _videoSelection = VideoSelectionService();
-  final _videoCompression = VideoCompressionService();
   final _recording = AudioRecordingService();
 
   @override
@@ -167,43 +170,30 @@ class _EditPoemScreenState extends State<EditPoemScreen> {
         poemId: widget.poem.id,
       );
       if (!mounted) return;
-      setState(() {
-        _newVideoFile = durableVideo;
-        _compressedVideoFile = null;
-        _videoRemoved = false;
-        _compressionProgress = 0;
-      });
-      _compressNewVideo();
-    } catch (e) {
-      _snack('خطأ في اختيار الفيديو: $e');
-    }
-  }
-
-  Future<void> _compressNewVideo() async {
-    final file = _newVideoFile;
-    if (file == null) return;
-    setState(() => _compressingVideo = true);
-    try {
-      final result = await _videoCompression.compressVideo(
-        file,
-        quality: CompressionQuality.medium,
-        onProgress: (p) {
-          if (mounted) setState(() => _compressionProgress = p);
-        },
+      final edit = await Navigator.of(context).push<VideoEditResult>(
+        MaterialPageRoute(
+          fullscreenDialog: true,
+          builder: (_) => VideoPrePublishScreen(videoFile: durableVideo),
+        ),
       );
+      if (edit == null || !mounted) return; // ألغى المحرر
+      final working = edit.workingFile;
+      final durableOut = working.path.contains('qased_media')
+          ? working
+          : await MediaStorageService.instance.importFile(
+              working,
+              kind: 'video',
+              poemId: widget.poem.id,
+            );
       if (!mounted) return;
       setState(() {
-        _compressingVideo = false;
-        _compressedVideoFile = result?.compressedFile;
+        _newVideoFile = durableOut;
+        _compressedVideoFile = durableOut;
+        _videoCoverPath = edit.coverPath;
+        _videoRemoved = false;
       });
-      if (result == null) {
-        _snack('تعذّر ضغط الفيديو — سيُرفع الأصلي عند الحفظ');
-      }
     } catch (e) {
-      if (mounted) {
-        setState(() => _compressingVideo = false);
-        _snack('تعذّر ضغط الفيديو — سيُرفع الأصلي عند الحفظ');
-      }
+      _snack('خطأ في اختيار الفيديو: $e');
     }
   }
 
@@ -291,6 +281,26 @@ class _EditPoemScreenState extends State<EditPoemScreen> {
             folder: 'videos/$poemId',
             stableName: '${poemId}_video.${ext.isEmpty ? 'mp4' : ext}',
           );
+          final coverPath = _videoCoverPath;
+          if (coverPath != null) {
+            try {
+              final coverExt = MediaLimits.extensionOf(coverPath);
+              final thumbUrl = await storage.upload(
+                file: File(coverPath),
+                folder: 'media/thumbnail/$poemId',
+                stableName:
+                    '${poemId}_cover.${coverExt.isEmpty ? 'jpg' : coverExt}',
+              );
+              await ServiceLocator.instance.poemsRepository
+                  .attachThumbnailRow(
+                poemId: poemId,
+                localPath: coverPath,
+                remoteUrl: thumbUrl,
+              );
+            } catch (e) {
+              AppLogger.info('Video cover upload skipped: $e');
+            }
+          }
         } catch (e) {
           failures.add('الفيديو');
           await manager.enqueue(
@@ -298,6 +308,7 @@ class _EditPoemScreenState extends State<EditPoemScreen> {
             localPath: file.path,
             mediaType: 'video',
             fileSize: await file.length(),
+            thumbnailPath: _videoCoverPath,
           );
         }
       }
@@ -646,21 +657,12 @@ class _EditPoemScreenState extends State<EditPoemScreen> {
             ),
           ],
         ),
-        if (_compressingVideo) ...[
-          const SizedBox(height: 10),
-          LinearProgressIndicator(value: _compressionProgress),
-          const SizedBox(height: 4),
-          Text(
-            'جاري ضغط الفيديو… ${(_compressionProgress * 100).toStringAsFixed(0)}%',
-            style: TextStyle(fontSize: 12, color: semantic.textSecondary),
-          ),
-        ],
         const SizedBox(height: 10),
         Wrap(
           spacing: 8,
           children: [
             OutlinedButton.icon(
-              onPressed: _isSaving || _compressingVideo ? null : _pickVideo,
+              onPressed: _isSaving ? null : _pickVideo,
               icon: const Icon(Icons.upload_file),
               label: Text(hasCurrent || _newVideoFile != null
                   ? 'استبدال الفيديو'
@@ -671,12 +673,11 @@ class _EditPoemScreenState extends State<EditPoemScreen> {
                 onPressed: _isSaving
                     ? null
                     : () async {
-                        await _videoCompression.cancelCompression();
                         if (!mounted) return;
                         setState(() {
                           _newVideoFile = null;
                           _compressedVideoFile = null;
-                          _compressingVideo = false;
+                          _videoCoverPath = null;
                         });
                       },
                 icon: const Icon(Icons.cancel_outlined),
@@ -690,6 +691,7 @@ class _EditPoemScreenState extends State<EditPoemScreen> {
                           _videoRemoved = true;
                           _newVideoFile = null;
                           _compressedVideoFile = null;
+                          _videoCoverPath = null;
                         }),
                 icon: const Icon(Icons.delete_outline),
                 label: const Text('إزالة الفيديو'),
