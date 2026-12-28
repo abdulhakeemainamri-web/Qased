@@ -8,6 +8,7 @@ import '../../core/providers/settings_provider.dart';
 import '../../core/providers/auth_provider.dart';
 import '../../core/widgets/app_logo.dart';
 import '../../core/services/video_autoplay_service.dart';
+import '../downloads/downloads_screen.dart';
 
 /// صفحة الإعدادات
 class SettingsScreen extends StatefulWidget {
@@ -265,6 +266,24 @@ class _SettingsScreenState extends State<SettingsScreen> {
                 FadeInUp(
                   duration: const Duration(milliseconds: 1290),
                   child: _buildAutoplayCard(),
+                ),
+                const SizedBox(height: 12),
+                FadeInUp(
+                  duration: const Duration(milliseconds: 1310),
+                  child: _buildSettingCard(
+                    icon: Icons.download_rounded,
+                    title: 'التنزيلات',
+                    subtitle: 'الفيديوهات المنزّلة لمشاهدتها دون إنترنت',
+                    onTap: () {
+                      HapticFeedback.selectionClick();
+                      Navigator.push(
+                        context,
+                        MaterialPageRoute(
+                          builder: (_) => const DownloadsScreen(),
+                        ),
+                      );
+                    },
+                  ),
                 ),
 
                 const SizedBox(height: 32),

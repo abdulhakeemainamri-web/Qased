@@ -704,6 +704,8 @@ class _PoemDetailsScreenState extends State<PoemDetailsScreen> {
                           videoUrl: videoUrl!,
                           lazy: false,
                           videoThumbnail: videoThumbnail,
+                          downloadPoemId: widget.poem.id,
+                          downloadLabel: widget.poem.title,
                         ),
                       ),
                     ),

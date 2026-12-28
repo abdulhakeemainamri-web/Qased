@@ -10,6 +10,7 @@ import 'package:video_player/video_player.dart';
 import 'package:cached_network_image/cached_network_image.dart';
 import 'package:qased/core/services/media_playback_manager.dart';
 import 'package:qased/core/services/video_autoplay_service.dart';
+import 'package:qased/core/services/video_download_service.dart';
 
 /// مشغّل فيديو مدمج لبطاقات المنشورات وصفحة التفاصيل.
 ///
@@ -39,6 +40,12 @@ class VideoPlayerWidget extends StatefulWidget {
   /// (إعداد «التشغيل التلقائي» في الوسائط)؛ وإلا يتحول لسلوك lazy.
   final bool autoplay;
 
+  /// معرّف القصيدة — مع رابط بعيد يفعّل زر «تنزيل» حقيقي عبر مدير التنزيل.
+  final String? downloadPoemId;
+
+  /// اسم مقروء للتنزيل يظهر في شاشة «التنزيلات».
+  final String? downloadLabel;
+
   const VideoPlayerWidget({
     super.key,
     required this.videoUrl,
@@ -46,6 +53,8 @@ class VideoPlayerWidget extends StatefulWidget {
     this.videoThumbnail,
     this.maxHeight = 480,
     this.autoplay = false,
+    this.downloadPoemId,
+    this.downloadLabel,
   });
 
   @override
@@ -77,6 +86,11 @@ class _VideoPlayerWidgetState extends State<VideoPlayerWidget>
     // ربط مع المدير: مشغّل آخر يُشغَّل ⇒ يُطلب إيقاف هذا المشغّل
     MediaPlaybackManager.instance.register(_playerId, _pauseIfActive);
     WidgetsBinding.instance.addObserver(this);
+    if (widget.downloadPoemId != null) {
+      VideoDownloadService.instance.load().then((_) {
+        if (mounted) setState(() {});
+      });
+    }
     if (widget.autoplay) {
       _maybeAutoplay(); // تفحص السياسة المحلية أولًا
     } else if (!widget.lazy) {
@@ -311,6 +325,76 @@ class _VideoPlayerWidgetState extends State<VideoPlayerWidget>
     } catch (e) {
       AppLogger.info('Speed error: $e');
     }
+  }
+
+  /// زر تنزيل حقيقي — يظهر فقط مع معرّف قصيدة ورابط بعيد.
+  Widget _downloadButton(BuildContext context, Color fg) {
+    final poemId = widget.downloadPoemId;
+    if (poemId == null || poemId.isEmpty) return const SizedBox.shrink();
+    final url = widget.videoUrl;
+    if (!MediaStorageService.isRemoteRef(url)) return const SizedBox.shrink();
+    return ListenableBuilder(
+      listenable: VideoDownloadService.instance,
+      builder: (context, _) {
+        final service = VideoDownloadService.instance;
+        final completed = service.completedForPoem(poemId);
+        final active = service.activeForPoem(poemId);
+        if (completed != null) {
+          return IconButton(
+            tooltip: 'موجود في التنزيلات',
+            icon: Icon(Icons.download_done_rounded,
+                color: context.semanticColors.mediaAccent, size: 20),
+            padding: EdgeInsets.zero,
+            constraints: const BoxConstraints(minWidth: 36, minHeight: 36),
+            onPressed: () => _downloadSnack('الفيديو موجود في التنزيلات — يمكن تشغيله دون إنترنت'),
+          );
+        }
+        if (active != null) {
+          return IconButton(
+            tooltip: 'إلغاء التنزيل',
+            icon: SizedBox(
+              width: 18,
+              height: 18,
+              child: CircularProgressIndicator(
+                strokeWidth: 2,
+                value: active.progress > 0 ? active.progress : null,
+                color: context.semanticColors.mediaAccent,
+              ),
+            ),
+            padding: EdgeInsets.zero,
+            constraints: const BoxConstraints(minWidth: 36, minHeight: 36),
+            onPressed: () {
+              service.cancel(active.id);
+              _downloadSnack('أُلغي التنزيل');
+            },
+          );
+        }
+        return IconButton(
+          tooltip: 'تنزيل الفيديو',
+          icon: Icon(Icons.download_rounded, color: fg, size: 20),
+          padding: EdgeInsets.zero,
+          constraints: const BoxConstraints(minWidth: 36, minHeight: 36),
+          onPressed: () async {
+            final item = await service.startDownload(
+              poemId: poemId,
+              url: url,
+              label: widget.downloadLabel ?? 'فيديو',
+            );
+            _downloadSnack(
+              item?.state == VideoDownloadState.completed
+                  ? 'الفيديو موجود في التنزيلات'
+                  : 'بدأ تنزيل الفيديو — تابعه من الإعدادات ← التنزيلات',
+            );
+            if (mounted) setState(() {});
+          },
+        );
+      },
+    );
+  }
+
+  void _downloadSnack(String message) {
+    final messenger = ScaffoldMessenger.maybeOf(context);
+    messenger?.showSnackBar(SnackBar(content: Text(message)));
   }
 
   Widget _speedButton(BuildContext context, Color fg) {
@@ -777,6 +861,7 @@ class _VideoPlayerWidgetState extends State<VideoPlayerWidget>
                             const BoxConstraints(minWidth: 40, minHeight: 40),
                       ),
                       _speedButton(context, semantic.mediaForeground),
+                      _downloadButton(context, semantic.mediaForeground),
                       IconButton(
                         onPressed: _toggleMute,
                         icon: Icon(

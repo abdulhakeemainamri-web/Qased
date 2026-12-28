@@ -151,6 +151,8 @@ class _PostCardState extends State<PostCard> {
           videoUrl: poem.videoUrl!,
           videoThumbnail: poem.videoThumbnail,
           autoplay: widget.autoplayVideo,
+          downloadPoemId: poem.id,
+          downloadLabel: poem.title,
         ),
       if (poem.hasAudio)
         AudioPlayerWidget(audioUrl: poem.audioUrl!, title: 'تلاوة صوتية'),
