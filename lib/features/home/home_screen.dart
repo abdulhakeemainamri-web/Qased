@@ -396,9 +396,9 @@ class _EnhancedHomeScreenState extends State<EnhancedHomeScreen>
                                   poem: poem,
                                   onTap: () => _handleEnhancedPoemTap(poem),
                                   onAuthorTap: () => openProfile(context, poem.poetId),
-                                  // أول بطاقة فيديو في التغذية فقط تقرأ
-                                  // سياسة التشغيل التلقائي؛ الباقي lazy دومًا
-                                  autoplayVideo: index == 0,
+                                  // كل بطاقة مؤهلة — المشغّل نفسه يحسم
+                                  // التبريد حسب الظهور (≥60%) والسياسة
+                                  autoplayVideo: true,
                                 ),
                               ],
                             ),
@@ -506,7 +506,7 @@ class _EnhancedHomeScreenState extends State<EnhancedHomeScreen>
                             poem: poem,
                             onTap: () => _handleEnhancedPoemTap(poem),
                             onAuthorTap: () => openProfile(context, poem.poetId),
-                            autoplayVideo: index == 0,
+                            autoplayVideo: true,
                           ),
                         ],
                       ),

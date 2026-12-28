@@ -77,6 +77,22 @@ class _VideoPlayerWidgetState extends State<VideoPlayerWidget>
   bool _showControls = true;
   String? _errorMessage;
 
+  /// نسبة أبعاد الملصق (المصغرة) — احتياطي قياسي يمنع 16:9 الوهمي قبل
+  /// التهيئة عند غياب الأبعاد المخزنة (بيانات قديمة)؛ المصغر إطار من
+  /// نفس الفيديو ⇒ نفس النسبة.
+  double? _posterRatio;
+  ImageStream? _posterStream;
+  ImageStreamListener? _posterListener;
+
+  /// مفتاح الحاوية لقياس نسبة ظهورها داخل نافذة العرض — أساس «تشغيل
+  /// تلقائي ذكي» في التغذية: يبدأ عند ظهور ≥60% ويتوقف عند <35% أو تغطية
+  /// صفحة أخرى (تفاصيل فوقنا) — فقط ما بدأناه تلقائيًا.
+  final GlobalKey _viewportKey = GlobalKey(debugLabel: 'video-viewport');
+  ScrollPosition? _scrollPosition;
+  bool _geometryScheduled = false;
+  bool _autoplayRequested = false;
+  bool _autoplayOwned = false;
+
   /// مؤقت إخفاء التحكمات أثناء التشغيل (3.5 ثوانٍ من آخر تفاعل)
   Timer? _hideTimer;
 
@@ -102,10 +118,112 @@ class _VideoPlayerWidgetState extends State<VideoPlayerWidget>
         if (mounted) setState(() {});
       });
     }
+    _resolvePosterRatio();
     if (widget.autoplay) {
-      _maybeAutoplay(); // تفحص السياسة المحلية أولًا
+      // التبريد التلقائي يبدأ فقط بعد تأكيد نسبة الظهور من أول إطار
+      // (didChangeDependencies ← _updateViewportState) — سياسة الوسائط
+      // تفحص أولًا داخل _maybeAutoplay.
     } else if (!widget.lazy) {
       _createAndInitialize();
+    }
+  }
+
+  /// يقيس أبعاد المصغرة مرة واحدة — إن غابت الأبعاد المخزنة تُشتق منها
+  /// النسبة الحقيقية للإطار (المصغر إطار من نفس الفيديو). لا يفعل شيئًا
+  /// إن كانت النسبة مخزنة (الأفضل دائمًا) أو لا مصغرة.
+  void _resolvePosterRatio() {
+    if (widget.aspectRatio != null) return;
+    final ref = widget.videoThumbnail?.trim();
+    if (ref == null || ref.isEmpty) return;
+    late final ImageProvider provider;
+    if (MediaStorageService.classifyRef(ref) == MediaRefKind.localFile) {
+      provider = FileImage(File(MediaStorageService.stripFileScheme(ref)));
+    } else {
+      provider = NetworkImage(ref); // قياس فقط — العرض عبر CachedNetworkImage
+    }
+    final stream = provider.resolve(const ImageConfiguration());
+    _posterListener = ImageStreamListener(
+      (info, _) {
+        final w = info.image.width;
+        final h = info.image.height;
+        if (w > 0 && h > 0 && mounted) {
+          setState(() => _posterRatio = (w / h).clamp(0.2, 5.0));
+        }
+      },
+      onError: (_, __) {},
+    );
+    _posterStream = stream;
+    stream.addListener(_posterListener!);
+  }
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    // اشتراك مرة واحدة مع موضع التمرير المحيط (إن وُجد) — لا يعمل
+    // خارج قائمة قابلة للتمرير (تفاصيل/معاينة) ويبقى الفحص الأولي يعمل.
+    if (_scrollPosition == null) {
+      final scrollable = Scrollable.of(context);
+      _scrollPosition = scrollable?.position;
+      _scrollPosition?.addListener(_onScroll);
+    }
+    _scheduleGeometryCheck();
+  }
+
+  void _onScroll() => _scheduleGeometryCheck();
+
+  /// فحص هندسي في الإطار التالي فقط — يمنع إغراق build بالقياسات
+  /// ويمنع الحلقات (لا setState إلا عند تغيّر القرار).
+  void _scheduleGeometryCheck() {
+    if (_geometryScheduled || !mounted) return;
+    _geometryScheduled = true;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      _geometryScheduled = false;
+      if (!mounted) return;
+      _updateViewportState();
+    });
+  }
+
+  double _visibleFraction() {
+    final ctx = _viewportKey.currentContext;
+    if (ctx == null) return 0;
+    final box = ctx.findRenderObject();
+    if (box is! RenderBox || !box.attached || box.size.height <= 0) return 0;
+    final top = box.localToGlobal(Offset.zero).dy;
+    final height = box.size.height;
+    final vh = MediaQuery.sizeOf(context).height;
+    final topC = top.clamp(0.0, vh);
+    final bottomC = (top + height).clamp(0.0, vh);
+    return ((bottomC - topC) / height).clamp(0.0, 1.0);
+  }
+
+  /// منطق «تشغيل تلقائي ذكي»:
+  /// - يبدأ فقط عند ظهور ≥60% من مساحة المشغّل (وغير مغطّى بصفحة أخرى).
+  /// - يتوقف عندما يصبح <35% أو عند فتح صفحة فوقنا — فقط ما بدأناه نحن
+  ///   تلقائيًا؛ ما بدأه المستخدم يدويًا لا نتدخل فيه.
+  /// - طلب واحد فقط لكل دورة حياة المشغّل (لا إعادة عند كل سطر scroll).
+  void _updateViewportState() {
+    final fraction = _visibleFraction();
+    final route = ModalRoute.of(context);
+    final covered = route != null && !route.isCurrent;
+
+    if (widget.autoplay &&
+        !covered &&
+        _controller == null &&
+        !_autoplayRequested &&
+        fraction >= 0.6) {
+      _autoplayRequested = true;
+      _maybeAutoplay();
+      return;
+    }
+
+    final c = _controller;
+    if (c != null &&
+        _isInitialized &&
+        _autoplayOwned &&
+        (covered || fraction < 0.35) &&
+        c.value.isPlaying) {
+      c.pause();
+      MediaPlaybackManager.instance.deactivate(_playerId);
     }
   }
 
@@ -115,6 +233,7 @@ class _VideoPlayerWidgetState extends State<VideoPlayerWidget>
     final allowed = await VideoAutoplayService.instance.shouldAutoplay();
     if (!allowed || !mounted) return;
     await _createAndInitialize(autoplay: true);
+    if (mounted && _controller != null) _autoplayOwned = true;
   }
 
   /// إيقاف من قِبل المدير (دون setState — المستمع يحدث الحالة)
@@ -253,6 +372,12 @@ class _VideoPlayerWidgetState extends State<VideoPlayerWidget>
   void dispose() {
     WidgetsBinding.instance.removeObserver(this);
     _hideTimer?.cancel();
+    _scrollPosition?.removeListener(_onScroll);
+    final stream = _posterStream;
+    final listener = _posterListener;
+    if (stream != null && listener != null) {
+      stream.removeListener(listener);
+    }
     MediaPlaybackManager.instance.unregister(_playerId);
     _controller?.removeListener(_onVideoStateChanged);
     _controller?.dispose();
@@ -277,6 +402,10 @@ class _VideoPlayerWidgetState extends State<VideoPlayerWidget>
     } catch (e) {
       AppLogger.info('Play/Pause error: $e');
     }
+    // تفاعل يدوي — أيًا كانت الوجهة؛ يمنع إعادة التبريد التلقائي
+    // من بسط نفسه على قرار المستخدم (هو من يضغط، لا الخوارزمية).
+    _autoplayOwned = false;
+    _autoplayRequested = true;
   }
 
   /// هل انتهى الفيديو (الموضع بلغ النهاية مع توقف)؟
@@ -411,12 +540,17 @@ class _VideoPlayerWidgetState extends State<VideoPlayerWidget>
     messenger?.showSnackBar(SnackBar(content: Text(message)));
   }
 
+  String _speedLabel(double speed) {
+    final raw = speed.toString().replaceFirst(RegExp(r'\.0+$'), '');
+    return raw.contains('.')
+        ? raw.replaceFirst(RegExp(r'0+$'), '').replaceFirst(RegExp(r'\.$'), '')
+        : raw;
+  }
+
   Widget _speedButton(BuildContext context, Color fg) {
     final c = _controller;
     final speed = c?.value.playbackSpeed ?? 1.0;
-    final label = speed == speed.roundToDouble()
-        ? '${speed.round()}x'
-        : speed.toString().replaceFirst(RegExp(r'0+$'), '').replaceFirst(RegExp(r'\.$'), '');
+    final label = _speedLabel(speed);
     return PopupMenuButton<double>(
       tooltip: 'سرعة التشغيل',
       onSelected: _setSpeed,
@@ -467,6 +601,8 @@ class _VideoPlayerWidgetState extends State<VideoPlayerWidget>
     }
     final stored = widget.aspectRatio;
     if (stored != null && stored.isFinite && stored > 0) return stored;
+    final poster = _posterRatio;
+    if (poster != null && poster.isFinite && poster > 0) return poster;
     return _placeholderRatio;
   }
 
@@ -526,6 +662,7 @@ class _VideoPlayerWidgetState extends State<VideoPlayerWidget>
         final width = (height * semanticRatio).clamp(0.0, maxWidth);
         return Center(
           child: Container(
+            key: _viewportKey,
             width: width,
             height: height,
             decoration: BoxDecoration(
@@ -722,6 +859,7 @@ class _VideoPlayerWidgetState extends State<VideoPlayerWidget>
 
   @override
   Widget build(BuildContext context) {
+    _scheduleGeometryCheck();
     final controller = _controller;
 
     if (_isError) return _buildErrorState();
@@ -817,23 +955,32 @@ class _VideoPlayerWidgetState extends State<VideoPlayerWidget>
                     ),
                   ),
                   padding:
-                      const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
-                  child: Row(
+                      const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
+                  // صفّان مستقلان بصريًا: (١) شريط التقدم بوقتَي البداية
+                  // والنهاية على طرفيه، (٢) أزرار التحكم موزعة بالتساوي —
+                  // لا أحد يزاحم الآخر حتى على أضيق بطاقة (~260px).
+                  child: Column(
+                    mainAxisSize: MainAxisSize.min,
                     children: [
-                      IconButton(
-                        onPressed: () => _seekRelative(-const Duration(seconds: 10)),
-                        icon: Icon(Icons.replay_10_rounded,
-                            color: semantic.mediaForeground, size: 24),
-                        tooltip: 'إرجاع 10 ثوانٍ',
-                        padding: EdgeInsets.zero,
-                        constraints:
-                            const BoxConstraints(minWidth: 40, minHeight: 40),
-                      ),
-                      Expanded(
-                        child: Column(
-                          mainAxisSize: MainAxisSize.min,
-                          children: [
-                            SliderTheme(
+                      Row(
+                        children: [
+                          SizedBox(
+                            width: 36,
+                            child: Text(
+                              _formatDuration(_seekDragging
+                                  ? Duration(milliseconds: _seekDragMs.toInt())
+                                  : position),
+                              textAlign: TextAlign.start,
+                              style: TextStyle(
+                                fontSize: 10.5,
+                                fontFeatures: const [FontFeature.tabularFigures()],
+                                color: semantic.mediaForeground
+                                    .withValues(alpha: 0.9),
+                              ),
+                            ),
+                          ),
+                          Expanded(
+                            child: SliderTheme(
                               data: SliderTheme.of(context).copyWith(
                                 trackHeight: 3,
                                 thumbShape: const RoundSliderThumbShape(
@@ -879,69 +1026,75 @@ class _VideoPlayerWidgetState extends State<VideoPlayerWidget>
                                     .withValues(alpha: 0.25),
                               ),
                             ),
-                            Row(
-                              mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                              children: [
-                                Text(
-                                  _formatDuration(_seekDragging
-                                      ? Duration(milliseconds: _seekDragMs.toInt())
-                                      : position),
-                                  style: TextStyle(
-                                    fontSize: 11,
-                                    color: semantic.mediaForeground
-                                        .withValues(alpha: 0.9),
-                                  ),
-                                ),
-                                Text(
-                                  _formatDuration(duration),
-                                  style: TextStyle(
-                                    fontSize: 11,
-                                    color: semantic.mediaForeground
-                                        .withValues(alpha: 0.9),
-                                  ),
-                                ),
-                              ],
+                          ),
+                          SizedBox(
+                            width: 36,
+                            child: Text(
+                              _formatDuration(duration),
+                              textAlign: TextAlign.end,
+                              style: TextStyle(
+                                fontSize: 10.5,
+                                fontFeatures: const [FontFeature.tabularFigures()],
+                                color: semantic.mediaForeground
+                                    .withValues(alpha: 0.9),
+                              ),
                             ),
-                          ],
-                        ),
+                          ),
+                        ],
                       ),
-                      const SizedBox(width: 4),
-                      IconButton(
-                        onPressed: () => _seekRelative(const Duration(seconds: 10)),
-                        icon: Icon(Icons.forward_10_rounded,
-                            color: semantic.mediaForeground, size: 24),
-                        tooltip: 'تقديم 10 ثوانٍ',
-                        padding: EdgeInsets.zero,
-                        constraints:
-                            const BoxConstraints(minWidth: 40, minHeight: 40),
-                      ),
-                      _speedButton(context, semantic.mediaForeground),
-                      _downloadButton(context, semantic.mediaForeground),
-                      IconButton(
-                        onPressed: _toggleMute,
-                        icon: Icon(
-                          _volumeMuted
-                              ? Icons.volume_off_rounded
-                              : Icons.volume_up_rounded,
-                          color: semantic.mediaForeground,
-                          size: 20,
-                        ),
-                        tooltip: _volumeMuted ? 'إلغاء الكتم' : 'كتم',
-                        padding: EdgeInsets.zero,
-                        constraints:
-                            const BoxConstraints(minWidth: 36, minHeight: 36),
-                      ),
-                      IconButton(
-                        onPressed: _enterFullScreen,
-                        icon: Icon(
-                          Icons.fullscreen,
-                          color: semantic.mediaForeground,
-                          size: 22,
-                        ),
-                        tooltip: 'ملء الشاشة',
-                        padding: EdgeInsets.zero,
-                        constraints:
-                            const BoxConstraints(minWidth: 40, minHeight: 40),
+                      const SizedBox(height: 2),
+                      Row(
+                        mainAxisAlignment: MainAxisAlignment.spaceAround,
+                        children: [
+                          IconButton(
+                            onPressed: _enterFullScreen,
+                            icon: Icon(
+                              Icons.fullscreen,
+                              color: semantic.mediaForeground,
+                              size: 21,
+                            ),
+                            tooltip: 'ملء الشاشة',
+                            padding: EdgeInsets.zero,
+                            constraints:
+                                const BoxConstraints(minWidth: 38, minHeight: 38),
+                          ),
+                          IconButton(
+                            onPressed: _toggleMute,
+                            icon: Icon(
+                              _volumeMuted
+                                  ? Icons.volume_off_rounded
+                                  : Icons.volume_up_rounded,
+                              color: semantic.mediaForeground,
+                              size: 19,
+                            ),
+                            tooltip: _volumeMuted ? 'إلغاء الكتم' : 'كتم',
+                            padding: EdgeInsets.zero,
+                            constraints:
+                                const BoxConstraints(minWidth: 38, minHeight: 38),
+                          ),
+                          _speedButton(context, semantic.mediaForeground),
+                          _downloadButton(context, semantic.mediaForeground),
+                          IconButton(
+                            onPressed: () =>
+                                _seekRelative(-const Duration(seconds: 10)),
+                            icon: Icon(Icons.replay_10_rounded,
+                                color: semantic.mediaForeground, size: 22),
+                            tooltip: 'إرجاع 10 ثوانٍ',
+                            padding: EdgeInsets.zero,
+                            constraints:
+                                const BoxConstraints(minWidth: 38, minHeight: 38),
+                          ),
+                          IconButton(
+                            onPressed: () =>
+                                _seekRelative(const Duration(seconds: 10)),
+                            icon: Icon(Icons.forward_10_rounded,
+                                color: semantic.mediaForeground, size: 22),
+                            tooltip: 'تقديم 10 ثوانٍ',
+                            padding: EdgeInsets.zero,
+                            constraints:
+                                const BoxConstraints(minWidth: 38, minHeight: 38),
+                          ),
+                        ],
                       ),
                     ],
                   ),

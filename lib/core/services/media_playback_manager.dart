@@ -36,6 +36,20 @@ class MediaPlaybackManager {
     if (_activeId == id) _activeId = null;
   }
 
+  /// يوقف كل المشغّلات المسجّلة دون تغيير «النشط» — يُستدعى عند فتح
+  /// صفحة تغطّي الخلاصة كاملة (صفحة تفاصيل القصيدة) فيتوقف صوت
+  /// الفيديو التلقائي خلفها حتى لو لم تُشغّل التفاصيل وسائط.
+  void pauseAll() {
+    for (final entry in _pauseCallbacks.entries) {
+      try {
+        entry.value();
+      } catch (_) {
+        // مشغّل متعثر لا يجب أن يسكت الباقي
+      }
+    }
+    _activeId = null;
+  }
+
   /// يُعلّم [id] كمشغّل نشط ويوقف كل الآخرين المسجلين.
   void activate(String id) {
     if (_activeId == id) return;

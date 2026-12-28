@@ -9,6 +9,7 @@ import 'package:provider/provider.dart';
 import '../../core/theme/app_semantic_colors.dart';
 import '../../core/models/poem_model.dart';
 import '../../core/models/poem_source.dart';
+import '../../core/services/media_playback_manager.dart';
 import '../../core/models/comment_model.dart';
 import '../../core/data/di/service_locator.dart';
 import '../../core/providers/auth_provider.dart';
@@ -85,6 +86,8 @@ class _PoemDetailsScreenState extends State<PoemDetailsScreen> {
   @override
   void initState() {
     super.initState();
+    // أي صوت فيديو تلقائي خلفنا يتوقف فور دخول صفحة التفاصيل
+    MediaPlaybackManager.instance.pauseAll();
     _scrollController = ScrollController();
 
     isLiked = widget.poem.isLiked;
@@ -406,7 +409,7 @@ class _PoemDetailsScreenState extends State<PoemDetailsScreen> {
           slivers: [
             // AppBar مع تأثير الشفافية
             SliverAppBar(
-              expandedHeight: 200,
+              expandedHeight: 218,
               pinned: true,
               backgroundColor: context.brandTextColor,
               actions: [
@@ -480,92 +483,177 @@ class _PoemDetailsScreenState extends State<PoemDetailsScreen> {
                   ),
               ],
               flexibleSpace: FlexibleSpaceBar(
-                background: Container(
-                  decoration: BoxDecoration(
-                    gradient: context.brandGradient,
-                  ),
-                  child: Column(
-                    mainAxisAlignment: MainAxisAlignment.center,
-                    children: [
-                      const SizedBox(height: 40),
-                      FadeInDown(
-                        child: GestureDetector(
-                          onTap: () => openProfile(context, _poemModel.poetId),
-                          child: UserAvatar(
-                            radius: 40,
-                            imageRef: authorAvatar.isEmpty ? null : authorAvatar,
-                            name: authorName,
-                            userId: _poemModel.poetId,
-                          ),
+                background: Stack(
+                  fit: StackFit.expand,
+                  children: [
+                    // خلفية متدرجة مع دوائر زخرفية خفيفة — عمق بصري بلا ضوضاء
+                    Container(
+                      decoration: BoxDecoration(
+                        gradient: context.brandGradient,
+                      ),
+                    ),
+                    PositionedDirectional(
+                      top: -46,
+                      end: -38,
+                      child: Container(
+                        width: 148,
+                        height: 148,
+                        decoration: BoxDecoration(
+                          shape: BoxShape.circle,
+                          color: context.brandOnGradientColor
+                              .withValues(alpha: 0.08),
                         ),
                       ),
-                      const SizedBox(height: 12),
-                      FadeInDown(
-                        delay: const Duration(milliseconds: 200),
-                        child: GestureDetector(
-                          onTap: () => openProfile(context, _poemModel.poetId),
-                          child: Text(
-                            authorName,
-                            style: TextStyle(
-                              color: context.brandOnGradientColor,
-                              fontSize: 20,
-                              fontWeight: FontWeight.bold,
-                              decoration: TextDecoration.underline,
-                              decorationColor: context.brandOnGradientColor
-                                  .withValues(alpha: 0.5),
-                            ),
-                          ),
+                    ),
+                    PositionedDirectional(
+                      bottom: -58,
+                      start: -46,
+                      child: Container(
+                        width: 172,
+                        height: 172,
+                        decoration: BoxDecoration(
+                          shape: BoxShape.circle,
+                          color: context.brandOnGradientColor
+                              .withValues(alpha: 0.06),
                         ),
                       ),
-                      FadeInDown(
-                        delay: const Duration(milliseconds: 300),
-                        child: Text(
-                          timeago.format(createdAt, locale: 'ar'),
-                          style: TextStyle(
-                            color: context.brandOnGradientColor.withValues(alpha: 0.9),
-                            fontSize: 14,
-                          ),
-                        ),
-                      ),
-                      if (!_isOwnerPost)
+                    ),
+                    Column(
+                      mainAxisAlignment: MainAxisAlignment.center,
+                      children: [
+                        const SizedBox(height: 42),
                         FadeInDown(
-                          delay: const Duration(milliseconds: 400),
-                          child: Padding(
-                            padding: const EdgeInsets.only(top: 8),
-                            child: TextButton.icon(
-                              onPressed: _followBusy ? null : _toggleFollowPoet,
-                              style: TextButton.styleFrom(
-                                foregroundColor: context.brandOnGradientColor,
-                                backgroundColor: context.brandOnGradientColor
-                                    .withValues(alpha: 0.18),
-                                padding: const EdgeInsets.symmetric(
-                                    horizontal: 16, vertical: 4),
-                                shape: RoundedRectangleBorder(
-                                  borderRadius: BorderRadius.circular(20),
+                          child: GestureDetector(
+                            onTap: () =>
+                                openProfile(context, _poemModel.poetId),
+                            child: Container(
+                              padding: const EdgeInsets.all(3),
+                              decoration: BoxDecoration(
+                                shape: BoxShape.circle,
+                                border: Border.all(
+                                  color: context.brandOnGradientColor
+                                      .withValues(alpha: 0.65),
+                                  width: 2.5,
                                 ),
                               ),
-                              icon: Icon(
-                                _isFollowingPoet
-                                    ? Icons.person_remove_outlined
-                                    : Icons.person_add_outlined,
-                                size: 18,
-                              ),
-                              label: Text(
-                                _followBusy
-                                    ? '...'
-                                    : (_isFollowingPoet
-                                        ? 'إلغاء المتابعة'
-                                        : 'متابعة الشاعر'),
-                                style: const TextStyle(
-                                  fontFamily: 'Cairo',
-                                  fontWeight: FontWeight.w600,
-                                ),
+                              child: UserAvatar(
+                                radius: 40,
+                                imageRef:
+                                    authorAvatar.isEmpty ? null : authorAvatar,
+                                name: authorName,
+                                userId: _poemModel.poetId,
                               ),
                             ),
                           ),
                         ),
-                    ],
-                  ),
+                        const SizedBox(height: 10),
+                        FadeInDown(
+                          delay: const Duration(milliseconds: 120),
+                          child: GestureDetector(
+                            onTap: () =>
+                                openProfile(context, _poemModel.poetId),
+                            child: Text(
+                              authorName,
+                              style: TextStyle(
+                                color: context.brandOnGradientColor,
+                                fontSize: 19,
+                                fontWeight: FontWeight.bold,
+                                letterSpacing: 0.2,
+                              ),
+                            ),
+                          ),
+                        ),
+                        const SizedBox(height: 2),
+                        // سطر واحد: الزمن • المشاهدات — طالما موجودة
+                        FadeInDown(
+                          delay: const Duration(milliseconds: 220),
+                          child: Row(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              Text(
+                                timeago.format(createdAt, locale: 'ar'),
+                                style: TextStyle(
+                                  color: context.brandOnGradientColor
+                                      .withValues(alpha: 0.85),
+                                  fontSize: 12,
+                                ),
+                              ),
+                              if (viewsCount > 0) ...[
+                                Text(
+                                  '  •  ',
+                                  style: TextStyle(
+                                    color: context.brandOnGradientColor
+                                        .withValues(alpha: 0.5),
+                                    fontSize: 12,
+                                  ),
+                                ),
+                                Icon(
+                                  Icons.remove_red_eye_outlined,
+                                  size: 13,
+                                  color: context.brandOnGradientColor
+                                      .withValues(alpha: 0.85),
+                                ),
+                                const SizedBox(width: 3),
+                                Text(
+                                  _formatNumber(viewsCount),
+                                  style: TextStyle(
+                                    color: context.brandOnGradientColor
+                                        .withValues(alpha: 0.9),
+                                    fontSize: 12,
+                                    fontWeight: FontWeight.w600,
+                                  ),
+                                ),
+                              ],
+                            ],
+                          ),
+                        ),
+                        if (!_isOwnerPost)
+                          FadeInDown(
+                            delay: const Duration(milliseconds: 300),
+                            child: Padding(
+                              padding: const EdgeInsets.only(top: 8),
+                              child: TextButton.icon(
+                                onPressed:
+                                    _followBusy ? null : _toggleFollowPoet,
+                                style: TextButton.styleFrom(
+                                  foregroundColor:
+                                      context.brandOnGradientColor,
+                                  backgroundColor: context.brandOnGradientColor
+                                      .withValues(alpha: 0.2),
+                                  side: BorderSide(
+                                    color: context.brandOnGradientColor
+                                        .withValues(alpha: 0.35),
+                                  ),
+                                  padding: const EdgeInsets.symmetric(
+                                      horizontal: 16, vertical: 6),
+                                  shape: RoundedRectangleBorder(
+                                    borderRadius: BorderRadius.circular(20),
+                                  ),
+                                ),
+                                icon: Icon(
+                                  _isFollowingPoet
+                                      ? Icons.person_remove_outlined
+                                      : Icons.person_add_outlined,
+                                  size: 17,
+                                ),
+                                label: Text(
+                                  _followBusy
+                                      ? '...'
+                                      : (_isFollowingPoet
+                                          ? 'إلغاء المتابعة'
+                                          : 'متابعة الشاعر'),
+                                  style: const TextStyle(
+                                    fontFamily: 'Cairo',
+                                    fontWeight: FontWeight.w600,
+                                    fontSize: 13,
+                                  ),
+                                ),
+                              ),
+                            ),
+                          ),
+                      ],
+                    ),
+                  ],
                 ),
               ),
             ),
@@ -619,9 +707,13 @@ class _PoemDetailsScreenState extends State<PoemDetailsScreen> {
                   FadeInUp(
                     child: Container(
                       width: double.infinity,
-                      padding: const EdgeInsets.all(20),
+                      margin: const EdgeInsets.fromLTRB(16, 12, 16, 4),
+                      padding: const EdgeInsets.all(18),
                       decoration: BoxDecoration(
                         color: context.cardSurfaceColor,
+                        borderRadius: BorderRadius.circular(18),
+                        border: Border.all(
+                            color: context.semanticColors.borderSubtle),
                         boxShadow: [context.cardShadow],
                       ),
                       child: Column(
@@ -811,10 +903,14 @@ class _PoemDetailsScreenState extends State<PoemDetailsScreen> {
                   FadeInUp(
                     delay: const Duration(milliseconds: 400),
                     child: Container(
+                      margin: const EdgeInsets.fromLTRB(16, 4, 16, 0),
                       padding: const EdgeInsets.symmetric(
-                          horizontal: 16, vertical: 12),
+                          horizontal: 12, vertical: 8),
                       decoration: BoxDecoration(
                         color: context.cardSurfaceColor,
+                        borderRadius: BorderRadius.circular(18),
+                        border: Border.all(
+                            color: context.semanticColors.borderSubtle),
                         boxShadow: [context.cardShadow],
                       ),
                       child: Consumer<InteractionsProvider>(
@@ -1054,9 +1150,13 @@ class _PoemDetailsScreenState extends State<PoemDetailsScreen> {
           final userAvatar = authProvider.currentUser?.getValidAvatarUrl() ?? '';
 
           return Container(
-            padding: const EdgeInsets.all(12),
+            padding: const EdgeInsets.fromLTRB(12, 10, 12, 12),
             decoration: BoxDecoration(
               color: context.cardSurfaceColor,
+              borderRadius: const BorderRadius.vertical(top: Radius.circular(22)),
+              border: Border(
+                top: BorderSide(color: context.semanticColors.borderSubtle),
+              ),
               boxShadow: [
                 BoxShadow(
                   color: context.semanticColors.shadowColor,
@@ -1131,14 +1231,27 @@ class _PoemDetailsScreenState extends State<PoemDetailsScreen> {
   }
 
   Widget _buildChip(String label, Color color, IconData icon) {
-    return Chip(
-      avatar: Icon(icon, size: 16, color: color),
-      label: Text(label),
-      backgroundColor: color.withValues(alpha: 0.1),
-      labelStyle: TextStyle(
-        color: color,
-        fontSize: 12,
-        fontWeight: FontWeight.bold,
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+      decoration: BoxDecoration(
+        color: color.withValues(alpha: 0.12),
+        borderRadius: BorderRadius.circular(20),
+        border: Border.all(color: color.withValues(alpha: 0.28)),
+      ),
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Icon(icon, size: 14, color: color),
+          const SizedBox(width: 5),
+          Text(
+            label,
+            style: TextStyle(
+              color: color,
+              fontSize: 11.5,
+              fontWeight: FontWeight.bold,
+            ),
+          ),
+        ],
       ),
     );
   }
@@ -1152,28 +1265,37 @@ class _PoemDetailsScreenState extends State<PoemDetailsScreen> {
   }) {
     return InkWell(
       onTap: isLoading ? null : onTap,
-      borderRadius: BorderRadius.circular(12),
+      borderRadius: BorderRadius.circular(16),
       child: Padding(
-        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+        padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 8),
         child: Column(
+          mainAxisSize: MainAxisSize.min,
           children: [
-            if (isLoading)
-              SizedBox(
-                width: 28,
-                height: 28,
-                child: CircularProgressIndicator(
-                  strokeWidth: 2,
-                  valueColor: AlwaysStoppedAnimation<Color>(color),
-                ),
-              )
-            else
-              Icon(icon, color: color, size: 28),
-            const SizedBox(height: 4),
+            Container(
+              width: 44,
+              height: 44,
+              decoration: BoxDecoration(
+                color: color.withValues(alpha: 0.14),
+                shape: BoxShape.circle,
+              ),
+              alignment: Alignment.center,
+              child: isLoading
+                  ? SizedBox(
+                      width: 20,
+                      height: 20,
+                      child: CircularProgressIndicator(
+                        strokeWidth: 2,
+                        valueColor: AlwaysStoppedAnimation<Color>(color),
+                      ),
+                    )
+                  : Icon(icon, color: color, size: 21),
+            ),
+            const SizedBox(height: 5),
             Text(
               label,
               style: TextStyle(
                 color: color,
-                fontSize: 12,
+                fontSize: 11.5,
                 fontWeight: FontWeight.bold,
               ),
             ),
@@ -1188,7 +1310,13 @@ class _PoemDetailsScreenState extends State<PoemDetailsScreen> {
       builder: (context) {
 
         return Container(
-          margin: const EdgeInsets.only(bottom: 16),
+          margin: const EdgeInsets.only(bottom: 12),
+          padding: const EdgeInsets.fromLTRB(10, 10, 12, 12),
+          decoration: BoxDecoration(
+            color: context.semanticColors.inputFill,
+            borderRadius: BorderRadius.circular(16),
+            border: Border.all(color: context.semanticColors.borderSubtle),
+          ),
           child: Row(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
@@ -1217,9 +1345,6 @@ class _PoemDetailsScreenState extends State<PoemDetailsScreen> {
                               fontWeight: FontWeight.bold,
                               fontSize: 14,
                               color: context.primaryText,
-                              decoration: TextDecoration.underline,
-                              decorationColor: context.secondaryText
-                                  .withValues(alpha: 0.4),
                             ),
                           ),
                         ),
@@ -1244,32 +1369,46 @@ class _PoemDetailsScreenState extends State<PoemDetailsScreen> {
                     const SizedBox(height: 8),
                     Row(
                       children: [
-                        InkWell(
-                          onTap: () {},
+                        // العدد للعرض فقط — لا زر إعجاب وهمي بلا تنفيذ
+                        Container(
+                          padding: const EdgeInsets.symmetric(
+                              horizontal: 8, vertical: 3),
+                          decoration: BoxDecoration(
+                            color: context.semanticColors.cardSurface,
+                            borderRadius: BorderRadius.circular(10),
+                            border: Border.all(
+                                color: context.semanticColors.borderSubtle),
+                          ),
                           child: Row(
+                            mainAxisSize: MainAxisSize.min,
                             children: [
                               Icon(Icons.favorite_border,
-                                  size: 16,
+                                  size: 13,
                                   color: context.secondaryText),
                               const SizedBox(width: 4),
                               Text(
                                 _formatNumber(comment.likesCount),
                                 style: TextStyle(
                                     color: context.secondaryText,
-                                    fontSize: 12),
+                                    fontSize: 11.5),
                               ),
                             ],
                           ),
                         ),
                         const SizedBox(width: 16),
                         InkWell(
-                          onTap: () {},
-                          child: Text(
-                            'رد',
-                            style: TextStyle(
-                              color: context.brandTextColor,
-                              fontSize: 12,
-                              fontWeight: FontWeight.bold,
+                          onTap: () => _commentFocus.requestFocus(),
+                          borderRadius: BorderRadius.circular(8),
+                          child: Padding(
+                            padding: const EdgeInsets.symmetric(
+                                horizontal: 4, vertical: 2),
+                            child: Text(
+                              'رد',
+                              style: TextStyle(
+                                color: context.brandTextColor,
+                                fontSize: 12,
+                                fontWeight: FontWeight.bold,
+                              ),
                             ),
                           ),
                         ),
