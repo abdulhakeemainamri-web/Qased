@@ -4,7 +4,7 @@ import 'package:animate_do/animate_do.dart';
 import 'package:shimmer/shimmer.dart';
 import 'package:provider/provider.dart';
 import 'package:google_fonts/google_fonts.dart';
-import '../../core/theme/app_colors.dart';
+import '../../core/theme/app_semantic_colors.dart';
 import '../../core/models/poem_model.dart';
 import '../../core/models/poem_source.dart';
 import '../../core/data/di/service_locator.dart';
@@ -12,7 +12,6 @@ import '../../core/data/repositories/poems_repository.dart';
 import '../../core/providers/connectivity_provider.dart';
 import '../../core/providers/auth_provider.dart';
 import '../../core/widgets/app_logo.dart';
-import '../../core/widgets/theme_extensions.dart';
 import '../search/search_screen.dart';
 import '../notifications/notifications_screen.dart';
 import '../profile/profile_screen.dart';
@@ -20,8 +19,14 @@ import '../create_poem/create_poem_screen.dart';
 import '../poem_details/poem_details_screen.dart';
 import '../settings/settings_screen.dart';
 import '../poetry_archive/poetry_archive_screen.dart';
-import 'widgets/enhanced_poem_card.dart';
+import '../poetry_matching/poetry_match_arena_screen.dart';
+import '../poetry_matching/widgets/match_badge.dart';
+import '../../core/services/poetry_match_service.dart';
+import '../../core/widgets/post_card.dart';
 import 'widgets/home_filters.dart';
+import '../../core/widgets/app_navigation_bar.dart';
+import '../../core/widgets/app_drawer.dart';
+import '../profile/edit_profile_screen.dart';
 
 /// الصفحة الرئيسية المحسنة بتأثيرات وواجهة عصرية
 class EnhancedHomeScreen extends StatefulWidget {
@@ -32,11 +37,14 @@ class EnhancedHomeScreen extends StatefulWidget {
 }
 
 class _EnhancedHomeScreenState extends State<EnhancedHomeScreen>
-    with SingleTickerProviderStateMixin, WidgetsBindingObserver {
+    with WidgetsBindingObserver {
   int _selectedIndex = 0;
-  late AnimationController _animationController;
-  late Animation<double> _fabAnimation;
+  late Stream<int> _unreadCountStream;
   final List<bool> _filterSelection = [true, false, false, false, false];
+
+  /// شارات «مجاراة شعرية» في الرئيسية — دفعة IN واحدة لكل دفعة تظهر.
+  Set<String> _feedReplyIds = {};
+  String? _feedReplyIdsSignature;
 
   late PoemsRepository _poemsRepo;
   List<PoemModel> _poems = [];
@@ -53,26 +61,20 @@ class _EnhancedHomeScreenState extends State<EnhancedHomeScreen>
     super.initState();
     WidgetsBinding.instance.addObserver(this);
 
-    // تهيئة المتحكمات الرسومية
-    _animationController = AnimationController(
-      duration: const Duration(milliseconds: 1200),
-      vsync: this,
-    );
-
-    _fabAnimation = Tween<double>(begin: 0, end: 1).animate(
-      CurvedAnimation(
-        parent: _animationController,
-        curve: Curves.elasticOut,
-      ),
-    );
-
-    _animationController.forward();
-
     // إعداد مستمع للتمرير
     _scrollController.addListener(_onScroll);
 
     // تهيئة المستودع (SQLite أولًا)
     _poemsRepo = ServiceLocator.instance.poemsRepository;
+
+    // بثّ عدد الإشعارات غير المقروءة (مصدر محلي حقيقي، يتحدث لحظيًا)
+    try {
+      _unreadCountStream = ServiceLocator.instance.notificationsRepository
+          .watch()
+          .map((items) => items.where((n) => !n.isRead).length);
+    } catch (_) {
+      _unreadCountStream = Stream<int>.value(0);
+    }
 
     if (!useStreams) {
       _loadPoems();
@@ -99,7 +101,6 @@ class _EnhancedHomeScreenState extends State<EnhancedHomeScreen>
   @override
   void dispose() {
     WidgetsBinding.instance.removeObserver(this);
-    _animationController.dispose();
     _scrollController.dispose();
     super.dispose();
   }
@@ -107,16 +108,12 @@ class _EnhancedHomeScreenState extends State<EnhancedHomeScreen>
   void _onScroll() {
     final offset = _scrollController.offset;
 
-    if (_scrollOffset != offset) {
-      _scrollOffset = offset;
-
-      if (_scrollOffset > 100) {
-        _animationController.animateTo(1.0,
-            duration: const Duration(milliseconds: 200));
-      } else {
-        _animationController.animateTo(_scrollOffset / 100,
-            duration: const Duration(milliseconds: 200));
-      }
+    if (offset == _scrollOffset) return;
+    final crossed = (offset > 300) != (_scrollOffset > 300);
+    _scrollOffset = offset;
+    // إصلاح وظيفي: زر «العودة للأعلى» لا يظهر إلا بعد setState
+    if (crossed && mounted) {
+      setState(() {});
     }
   }
 
@@ -158,7 +155,7 @@ class _EnhancedHomeScreenState extends State<EnhancedHomeScreen>
 
   @override
   Widget build(BuildContext context) {
-    final isDark = Theme.of(context).brightness == Brightness.dark;
+    final isDark = context.isDarkContent;
 
     return AnnotatedRegion<SystemUiOverlayStyle>(
       value: (isDark ? SystemUiOverlayStyle.light : SystemUiOverlayStyle.dark)
@@ -187,9 +184,12 @@ class _EnhancedHomeScreenState extends State<EnhancedHomeScreen>
             ),
           ],
         ),
-        bottomNavigationBar: _buildEnhancedBottomNav(),
-        floatingActionButton: _buildEnhancedFloatingButton(),
-        floatingActionButtonLocation: FloatingActionButtonLocation.centerDocked,
+        bottomNavigationBar: AppNavigationBar(
+          selectedIndex: _selectedIndex,
+          onDestinationSelected: _onNavDestinationSelected,
+          unreadStream: _unreadCountStream,
+          onCreateTap: _openCreatePoem,
+        ),
       ),
     );
   }
@@ -200,26 +200,19 @@ class _EnhancedHomeScreenState extends State<EnhancedHomeScreen>
       child: Builder(
         builder: (ctx) => Container(
           padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
-          color: ctx.warningColor,
+          color: ctx.warningContainerColor,
           child: Row(
             children: [
-              const Icon(Icons.wifi_off, color: Colors.white, size: 20),
+              Icon(Icons.wifi_off, color: ctx.onWarningContainerColor, size: 20),
               const SizedBox(width: 12),
               Expanded(
                 child: Text(
                   'بدون اتصال بالإنترنت - البيانات المعروضة قد تكون قديمة',
-                  style: Theme.of(context).textTheme.bodySmall?.copyWith(
-                            color: Colors.white,
-                            fontSize: 13,
-                            fontFamily: 'Cairo',
-                            fontWeight: FontWeight.w500,
-                          ) ??
-                      const TextStyle(
-                        color: Colors.white,
-                        fontSize: 13,
-                        fontFamily: 'Cairo',
-                        fontWeight: FontWeight.w500,
-                      ),
+                  style: TextStyle(
+                    color: ctx.onWarningContainerColor,
+                    fontSize: 13,
+                    fontWeight: FontWeight.w500,
+                  ),
                   textDirection: TextDirection.rtl,
                 ),
               ),
@@ -231,18 +224,20 @@ class _EnhancedHomeScreenState extends State<EnhancedHomeScreen>
   }
 
   Widget _buildEnhancedBody() {
-    switch (_selectedIndex) {
-      case 0:
-        return _buildEnhancedHomeTab();
-      case 1:
-        return _buildSearchTab();
-      case 3:
-        return _buildNotificationsTab();
-      case 4:
-        return _buildProfileTab();
-      default:
-        return _buildEnhancedHomeTab();
-    }
+    // الفهارس الدلالية ثابتة (0 الرئيسية · 1 بحث · 3 إشعارات · 4 الملف)
+    // والموضع 2 محجوز لزر الإنشاء — وIndexedStack يحافظ على حالة التبويبات
+    const stackOrder = <int, int>{0: 0, 1: 1, 3: 2, 4: 3};
+    final stackIndex = stackOrder[_selectedIndex] ?? 0;
+
+    return IndexedStack(
+      index: stackIndex,
+      children: [
+        _buildEnhancedHomeTab(),
+        const SearchScreen(),
+        const NotificationsScreen(),
+        const ProfileScreen(),
+      ],
+    );
   }
 
   Widget _buildEnhancedHomeTab() {
@@ -294,6 +289,7 @@ class _EnhancedHomeScreenState extends State<EnhancedHomeScreen>
                 }
 
                 final poems = snapshot.data ?? [];
+                _scheduleFeedReplyIdsLoad(poems);
 
                 if (poems.isEmpty) {
                   return SliverFillRemaining(
@@ -308,32 +304,33 @@ class _EnhancedHomeScreenState extends State<EnhancedHomeScreen>
                     delegate: SliverChildBuilderDelegate(
                       (context, index) {
                         final poem = poems[index];
-                        return GestureDetector(
-                          onTap: () => _handleEnhancedPoemTap(poem),
-                          child: ScaleTransition(
-                            scale: Tween<double>(
-                              begin: 0.9,
-                              end: 1.0,
-                            ).animate(
-                              CurvedAnimation(
-                                parent: _animationController,
-                                curve: Interval(
-                                  0.1 * index,
-                                  1.0,
-                                  curve: Curves.easeOutBack,
-                                ),
-                              ),
-                            ),
-                            child: FadeInUp(
-                              duration: const Duration(milliseconds: 600),
-                              delay: Duration(milliseconds: 100 * index),
-                              child: Container(
-                                margin: const EdgeInsets.only(bottom: 16),
-                                child: EnhancedPoemCard(
+                        final isReply = _feedReplyIds.contains(poem.id);
+                        return FadeInUp(
+                          duration: const Duration(milliseconds: 400),
+                          delay: Duration(milliseconds: (index * 60).clamp(0, 300)),
+                          child: Container(
+                            margin: const EdgeInsets.only(bottom: 16),
+                            child: Column(
+                              mainAxisSize: MainAxisSize.min,
+                              crossAxisAlignment: CrossAxisAlignment.stretch,
+                              children: [
+                                if (isReply)
+                                  const Align(
+                                    alignment: AlignmentDirectional.centerStart,
+                                    child: Padding(
+                                      padding: EdgeInsets.only(bottom: 4),
+                                      child: MatchBadge(),
+                                    ),
+                                  ),
+                                PostCard(
+                                  key: ValueKey(poem.id),
                                   poem: poem,
-                                  index: index,
+                                  onTap: () => _handleEnhancedPoemTap(poem),
+                                  // أول بطاقة فيديو في التغذية فقط تقرأ
+                                  // سياسة التشغيل التلقائي؛ الباقي lazy دومًا
+                                  autoplayVideo: index == 0,
                                 ),
-                              ),
+                              ],
                             ),
                           ),
                         );
@@ -347,7 +344,7 @@ class _EnhancedHomeScreenState extends State<EnhancedHomeScreen>
 
             // مسافة في الأسفل لحساب شريط التنقل
             const SliverPadding(
-              padding: EdgeInsets.only(bottom: 80),
+              padding: EdgeInsets.only(bottom: 104),
             ),
           ],
         ),
@@ -367,8 +364,8 @@ class _EnhancedHomeScreenState extends State<EnhancedHomeScreen>
                   );
                   HapticFeedback.lightImpact();
                 },
-                backgroundColor: AppColors.primaryGold,
-                foregroundColor: Colors.white,
+                backgroundColor: context.brandTextColor,
+                foregroundColor: context.brandOnFilledColor,
                 elevation: 8,
                 child: const Icon(Icons.arrow_upward_rounded),
               ),
@@ -417,32 +414,33 @@ class _EnhancedHomeScreenState extends State<EnhancedHomeScreen>
             sliver: SliverList(
               delegate: SliverChildBuilderDelegate(
                 (context, index) {
-                  return GestureDetector(
-                    onTap: () => _handleEnhancedPoemTap(_poems[index]),
-                    child: ScaleTransition(
-                      scale: Tween<double>(
-                        begin: 0.9,
-                        end: 1.0,
-                      ).animate(
-                        CurvedAnimation(
-                          parent: _animationController,
-                          curve: Interval(
-                            0.1 * index,
-                            1.0,
-                            curve: Curves.easeOutBack,
+                  _scheduleFeedReplyIdsLoad(_poems);
+                  final poem = _poems[index];
+                  final isReply = _feedReplyIds.contains(poem.id);
+                  return FadeInUp(
+                    duration: const Duration(milliseconds: 400),
+                    delay: Duration(milliseconds: (index * 60).clamp(0, 300)),
+                    child: Container(
+                      margin: const EdgeInsets.only(bottom: 16),
+                      child: Column(
+                        mainAxisSize: MainAxisSize.min,
+                        crossAxisAlignment: CrossAxisAlignment.stretch,
+                        children: [
+                          if (isReply)
+                            const Align(
+                              alignment: AlignmentDirectional.centerStart,
+                              child: Padding(
+                                padding: EdgeInsets.only(bottom: 4),
+                                child: MatchBadge(),
+                              ),
+                            ),
+                          PostCard(
+                            key: ValueKey(poem.id),
+                            poem: poem,
+                            onTap: () => _handleEnhancedPoemTap(poem),
+                            autoplayVideo: index == 0,
                           ),
-                        ),
-                      ),
-                      child: FadeInUp(
-                        duration: const Duration(milliseconds: 600),
-                        delay: Duration(milliseconds: 100 * index),
-                        child: Container(
-                          margin: const EdgeInsets.only(bottom: 16),
-                          child: EnhancedPoemCard(
-                            poem: _poems[index],
-                            index: index,
-                          ),
-                        ),
+                        ],
                       ),
                     ),
                   );
@@ -453,6 +451,20 @@ class _EnhancedHomeScreenState extends State<EnhancedHomeScreen>
           ),
       ],
     );
+  }
+
+  /// تحميل معرّفات الجوابيات ضمن الدفعة الظاهرة — استعلام IN واحد.
+  void _scheduleFeedReplyIdsLoad(List<PoemModel> poems) {
+    if (poems.isEmpty) return;
+    final ids = poems.map((p) => p.id).toList()..sort();
+    final signature = ids.join(',');
+    if (_feedReplyIdsSignature == signature) return;
+    _feedReplyIdsSignature = signature;
+    WidgetsBinding.instance.addPostFrameCallback((_) async {
+      final found = await PoetryMatchService.instance.replyIdsAmong(ids);
+      if (!mounted) return;
+      setState(() => _feedReplyIds = found);
+    });
   }
 
   void _onFilterSelected(int index) {
@@ -478,15 +490,13 @@ class _EnhancedHomeScreenState extends State<EnhancedHomeScreen>
 
   /// بناء شريط التطبيق كـ SliverAppBar
   Widget _buildSliverAppBar() {
-    final isDark = Theme.of(context).brightness == Brightness.dark;
     return SliverAppBar(
       floating: true,
       snap: true,
       expandedHeight: 120,
       collapsedHeight: 70,
-      backgroundColor: isDark 
-          ? Theme.of(context).scaffoldBackgroundColor.withValues(alpha: 0.95)
-          : Colors.white.withValues(alpha: 0.95),
+      backgroundColor:
+          Theme.of(context).colorScheme.surface.withValues(alpha: 0.95),
       elevation: 0,
       surfaceTintColor: Colors.transparent,
       shape: ContinuousRectangleBorder(
@@ -495,7 +505,7 @@ class _EnhancedHomeScreenState extends State<EnhancedHomeScreen>
           bottomRight: Radius.circular(30),
         ),
         side: BorderSide(
-          color: isDark ? Colors.white.withValues(alpha: 0.05) : Colors.transparent,
+          color: context.borderSubtleColor,
           width: 1,
         ),
       ),
@@ -506,15 +516,10 @@ class _EnhancedHomeScreenState extends State<EnhancedHomeScreen>
             gradient: LinearGradient(
               begin: Alignment.topCenter,
               end: Alignment.bottomCenter,
-              colors: isDark
-                  ? [
-                      AppColors.primaryGold.withValues(alpha: 0.05),
-                      Colors.transparent,
-                    ]
-                  : [
-                      AppColors.primaryGold.withValues(alpha: 0.1),
-                      Colors.transparent,
-                    ],
+              colors: [
+                context.brandTextColor.withValues(alpha: 0.08),
+                Colors.transparent,
+              ],
             ),
           ),
           child: Padding(
@@ -529,25 +534,25 @@ class _EnhancedHomeScreenState extends State<EnhancedHomeScreen>
                     children: [
                       AppLogo(
                         size: 46,
-                        onDarkBackground: isDark,
+                        onDarkBackground: context.isDarkContent,
                       ),
                       const SizedBox(width: 12),
                       Expanded(
                         child: Column(
                           crossAxisAlignment: CrossAxisAlignment.start,
                           children: [
-                            const Text(
+                            Text(
                               'اتحاد الشعراء',
                               style: TextStyle(
                                 fontSize: 18,
                                 fontWeight: FontWeight.bold,
-                                color: AppColors.primaryGold,
+                                color: context.brandTextColor,
                                 fontFamily: 'Amiri',
                                 shadows: [
                                   Shadow(
                                     blurRadius: 10,
-                                    color: Colors.black12,
-                                    offset: Offset(0, 2),
+                                    color: context.semanticColors.shadowColor,
+                                    offset: const Offset(0, 2),
                                   ),
                                 ],
                               ),
@@ -557,9 +562,7 @@ class _EnhancedHomeScreenState extends State<EnhancedHomeScreen>
                               'منصة شعراء المسيرة',
                               style: TextStyle(
                                 fontSize: 11,
-                                color: isDark
-                                    ? Colors.grey[400]
-                                    : Colors.grey[600],
+                                color: context.secondaryText,
                                 fontFamily: 'Cairo',
                               ),
                             ),
@@ -585,18 +588,16 @@ class _EnhancedHomeScreenState extends State<EnhancedHomeScreen>
                 height: 44,
                 decoration: BoxDecoration(
                   shape: BoxShape.circle,
-                  color: isDark 
-                      ? Colors.white.withValues(alpha: 0.05)
-                      : Theme.of(context).colorScheme.secondary.withValues(alpha: 0.15),
+                  color: context.semanticColors.surfaceSubtle,
                   boxShadow: [
                     BoxShadow(
-                      color: Colors.black.withValues(alpha: isDark ? 0.3 : 0.1),
+                      color: context.semanticColors.shadowColor,
                       blurRadius: 8,
                       offset: const Offset(0, 2),
                     ),
                   ],
                   border: Border.all(
-                    color: isDark ? Colors.white.withValues(alpha: 0.1) : Colors.transparent,
+                    color: context.borderSubtleColor,
                     width: 1,
                   ),
                 ),
@@ -605,24 +606,48 @@ class _EnhancedHomeScreenState extends State<EnhancedHomeScreen>
                     Center(
                       child: Icon(
                         Icons.notifications_outlined,
-                        color: isDark ? Colors.white : AppColors.textPrimary,
+                        color: context.primaryIconColor,
                         size: 22,
                       ),
                     ),
                     Positioned(
-                      top: 10,
-                      right: 10,
-                      child: Container(
-                        width: 8,
-                        height: 8,
-                        decoration: BoxDecoration(
-                          color: Colors.red,
-                          shape: BoxShape.circle,
-                          border: Border.all(
-                            color: Theme.of(context).colorScheme.surface,
-                            width: 1.5,
-                          ),
-                        ),
+                      top: 6,
+                      right: 6,
+                      child: StreamBuilder<int>(
+                        stream: _unreadCountStream,
+                        initialData: 0,
+                        builder: (context, snapshot) {
+                          final count = snapshot.data ?? 0;
+                          if (count <= 0) return const SizedBox.shrink();
+                          return Container(
+                            constraints: const BoxConstraints(
+                              minWidth: 18,
+                              minHeight: 18,
+                            ),
+                            padding: const EdgeInsets.symmetric(
+                                horizontal: 4),
+                            alignment: Alignment.center,
+                            decoration: BoxDecoration(
+                              color: Theme.of(context).colorScheme.error,
+                              borderRadius: BorderRadius.circular(999),
+                              border: Border.all(
+                                color:
+                                    Theme.of(context).colorScheme.surface,
+                                width: 1.5,
+                              ),
+                            ),
+                            child: Text(
+                              count > 99 ? '+99' : '$count',
+                              style: const TextStyle(
+                                color: Colors.white,
+                                fontSize: 9,
+                                fontWeight: FontWeight.w800,
+                                fontFamily: 'Cairo',
+                                height: 1.2,
+                              ),
+                            ),
+                          );
+                        },
                       ),
                     ),
                   ],
@@ -653,19 +678,19 @@ class _EnhancedHomeScreenState extends State<EnhancedHomeScreen>
                 margin: const EdgeInsets.only(bottom: 30),
                 decoration: BoxDecoration(
                   shape: BoxShape.circle,
-                  gradient: AppColors.goldGradient,
+                  gradient: context.brandGradient,
                   boxShadow: [
                     BoxShadow(
-                      color: AppColors.primaryGold.withValues(alpha: 0.3),
+                      color: context.brandTextColor.withValues(alpha: 0.3),
                       blurRadius: 20,
                       offset: const Offset(0, 8),
                     ),
                   ],
                 ),
-                child: const Icon(
+                child: Icon(
                   Icons.auto_stories_rounded,
                   size: 50,
-                  color: Colors.white,
+                  color: context.brandOnGradientColor,
                 ),
               ),
 
@@ -678,13 +703,13 @@ class _EnhancedHomeScreenState extends State<EnhancedHomeScreen>
                   children: [
                     CircularProgressIndicator(
                       valueColor: AlwaysStoppedAnimation<Color>(
-                        AppColors.primaryGold.withValues(alpha: 0.3),
+                        context.brandTextColor.withValues(alpha: 0.3),
                       ),
                       strokeWidth: 3,
                     ),
                     CircularProgressIndicator.adaptive(
-                      valueColor: const AlwaysStoppedAnimation<Color>(
-                        AppColors.primaryGold,
+                      valueColor: AlwaysStoppedAnimation<Color>(
+                        context.brandTextColor,
                       ),
                       strokeWidth: 3,
                     ),
@@ -741,10 +766,10 @@ class _EnhancedHomeScreenState extends State<EnhancedHomeScreen>
                 margin: const EdgeInsets.only(bottom: 24),
                 decoration: BoxDecoration(
                   shape: BoxShape.circle,
-                  color: Colors.red.withValues(alpha: 0.15),
+                  color: context.errorContainerColor,
                   boxShadow: [
                     BoxShadow(
-                      color: Colors.red.withValues(alpha: 0.2),
+                      color: context.errorColor.withValues(alpha: 0.25),
                       blurRadius: 20,
                       offset: const Offset(0, 8),
                     ),
@@ -753,7 +778,7 @@ class _EnhancedHomeScreenState extends State<EnhancedHomeScreen>
                 child: Icon(
                   Icons.error_outline_rounded,
                   size: 48,
-                  color: Colors.red.shade500,
+                  color: context.errorColor,
                 ),
               ),
 
@@ -762,7 +787,7 @@ class _EnhancedHomeScreenState extends State<EnhancedHomeScreen>
                 style: TextStyle(
                   fontSize: 26,
                   fontWeight: FontWeight.w700,
-                  color: Colors.red.shade500,
+                  color: context.errorColor,
                   fontFamily: 'Cairo',
                 ),
               ),
@@ -786,11 +811,11 @@ class _EnhancedHomeScreenState extends State<EnhancedHomeScreen>
               // زر إعادة المحاولة
               Container(
                 decoration: BoxDecoration(
-                  gradient: AppColors.goldGradient,
+                  gradient: context.brandGradient,
                   borderRadius: BorderRadius.circular(28),
                   boxShadow: [
                     BoxShadow(
-                      color: AppColors.primaryGold.withValues(alpha: 0.3),
+                      color: context.brandTextColor.withValues(alpha: 0.3),
                       blurRadius: 12,
                       offset: const Offset(0, 6),
                     ),
@@ -807,16 +832,16 @@ class _EnhancedHomeScreenState extends State<EnhancedHomeScreen>
                       child: Row(
                         mainAxisSize: MainAxisSize.min,
                         children: [
-                          const Icon(
+                          Icon(
                             Icons.refresh_rounded,
-                            color: Colors.white,
+                            color: context.brandOnGradientColor,
                             size: 20,
                           ),
                           const SizedBox(width: 10),
                           Text(
                             'حاول مرة أخرى',
                             style: GoogleFonts.cairo(
-                              color: Colors.white,
+                              color: context.brandOnGradientColor,
                               fontWeight: FontWeight.w600,
                               fontSize: 16,
                             ),
@@ -836,7 +861,6 @@ class _EnhancedHomeScreenState extends State<EnhancedHomeScreen>
 
   /// بناء حالة عدم وجود بيانات
   Widget _buildEmptyState() {
-    final isDark = Theme.of(context).brightness == Brightness.dark;
 
     return Center(
       child: Padding(
@@ -856,16 +880,15 @@ class _EnhancedHomeScreenState extends State<EnhancedHomeScreen>
                     begin: Alignment.topLeft,
                     end: Alignment.bottomRight,
                     colors: [
-                      AppColors.primaryGold.withValues(alpha: 0.15),
-                      AppColors.primaryGold.withValues(alpha: 0.08),
+                      context.brandContainerColor.withValues(alpha: 0.6),
+                      context.brandContainerColor.withValues(alpha: 0.3),
                     ],
                   ),
                 ),
                 child: Icon(
                   Icons.library_books_outlined,
                   size: 60,
-                  color: AppColors.primaryGold
-                      .withValues(alpha: isDark ? 0.8 : 0.7),
+                  color: context.brandTextColor,
                 ),
               ),
 
@@ -901,11 +924,11 @@ class _EnhancedHomeScreenState extends State<EnhancedHomeScreen>
               // زر البدء
               Container(
                 decoration: BoxDecoration(
-                  gradient: AppColors.goldGradient,
+                  gradient: context.brandGradient,
                   borderRadius: BorderRadius.circular(28),
                   boxShadow: [
                     BoxShadow(
-                      color: AppColors.primaryGold.withValues(alpha: 0.3),
+                      color: context.brandTextColor.withValues(alpha: 0.3),
                       blurRadius: 15,
                       offset: const Offset(0, 8),
                     ),
@@ -944,16 +967,16 @@ class _EnhancedHomeScreenState extends State<EnhancedHomeScreen>
                       child: Row(
                         mainAxisSize: MainAxisSize.min,
                         children: [
-                          const Icon(
+                          Icon(
                             Icons.edit_rounded,
-                            color: Colors.white,
+                            color: context.brandOnGradientColor,
                             size: 22,
                           ),
                           const SizedBox(width: 12),
                           Text(
                             'ابدأ الكتابة',
                             style: GoogleFonts.cairo(
-                              color: Colors.white,
+                              color: context.brandOnGradientColor,
                               fontWeight: FontWeight.w600,
                               fontSize: 16,
                             ),
@@ -971,257 +994,6 @@ class _EnhancedHomeScreenState extends State<EnhancedHomeScreen>
     );
   }
 
-  Widget _buildEnhancedBottomNav() {
-    final isDark = Theme.of(context).brightness == Brightness.dark;
-    final navBgColor = isDark ? const Color(0xFF1E1E2E) : Colors.white;
-
-    return Container(
-      margin: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
-      decoration: BoxDecoration(
-        color: navBgColor,
-        borderRadius: BorderRadius.circular(25),
-        boxShadow: [
-          BoxShadow(
-            color: Colors.black.withValues(alpha: 0.1),
-            blurRadius: 30,
-            offset: const Offset(0, 5),
-            spreadRadius: 2,
-          ),
-          BoxShadow(
-            color: AppColors.primaryGold.withValues(alpha: 0.05),
-            blurRadius: 5,
-            offset: const Offset(0, 0),
-            spreadRadius: 2,
-          ),
-        ],
-      ),
-      child: ClipRRect(
-        borderRadius: BorderRadius.circular(25),
-        child: BackdropFilter(
-          filter: ColorFilter.mode(navBgColor, BlendMode.srcOver),
-          child: BottomNavigationBar(
-            currentIndex: _selectedIndex,
-            onTap: (index) {
-              if (index != 2) {
-                HapticFeedback.selectionClick();
-                setState(() {
-                  _selectedIndex = index;
-                });
-              }
-            },
-            type: BottomNavigationBarType.fixed,
-            backgroundColor: navBgColor.withValues(alpha: 0.8),
-            elevation: 0,
-            selectedItemColor: AppColors.primaryGold,
-            unselectedItemColor: isDark
-                ? const Color(0xFF808080)
-                : AppColors.textSecondary.withValues(alpha: 0.5),
-            selectedLabelStyle: const TextStyle(
-              fontFamily: 'Cairo',
-              fontWeight: FontWeight.w800,
-              fontSize: 12,
-              height: 1.5,
-            ),
-            unselectedLabelStyle: const TextStyle(
-              fontFamily: 'Cairo',
-              fontWeight: FontWeight.w500,
-              fontSize: 11,
-              height: 1.5,
-            ),
-            showSelectedLabels: true,
-            showUnselectedLabels: true,
-            items: [
-              _buildBottomNavItem(
-                Icons.home_outlined,
-                Icons.home_rounded,
-                'الرئيسية',
-                0,
-              ),
-              _buildBottomNavItem(
-                Icons.search_outlined,
-                Icons.search_rounded,
-                'بحث',
-                1,
-              ),
-              const BottomNavigationBarItem(
-                icon: SizedBox.shrink(),
-                label: '',
-              ),
-              _buildBottomNavItem(
-                Icons.notifications_outlined,
-                Icons.notifications_rounded,
-                'الإشعارات',
-                3,
-                showBadge: true,
-              ),
-              _buildBottomNavItem(
-                Icons.person_outlined,
-                Icons.person_rounded,
-                'الملف',
-                4,
-              ),
-            ],
-          ),
-        ),
-      ),
-    );
-  }
-
-  BottomNavigationBarItem _buildBottomNavItem(
-    IconData icon,
-    IconData activeIcon,
-    String label,
-    int index, {
-    bool showBadge = false,
-  }) {
-    final isSelected = _selectedIndex == index;
-
-    return BottomNavigationBarItem(
-      icon: Stack(
-        alignment: Alignment.center,
-        children: [
-          Container(
-            width: 40,
-            height: 40,
-            decoration: BoxDecoration(
-              shape: BoxShape.circle,
-              color: isSelected
-                  ? AppColors.primaryGold.withValues(alpha: 0.15)
-                  : Colors.transparent,
-              gradient: isSelected
-                  ? LinearGradient(
-                      begin: Alignment.topLeft,
-                      end: Alignment.bottomRight,
-                      colors: [
-                        AppColors.primaryGold.withValues(alpha: 0.2),
-                        AppColors.primaryGold.withValues(alpha: 0.05),
-                      ],
-                    )
-                  : null,
-            ),
-            child: Icon(
-              icon,
-              size: 22,
-              color: isSelected
-                  ? AppColors.primaryGold
-                  : AppColors.textSecondary.withValues(alpha: 0.6),
-            ),
-          ),
-          if (showBadge && index == 3)
-            Positioned(
-              top: 6,
-              right: 6,
-              child: Container(
-                width: 8,
-                height: 8,
-                decoration: BoxDecoration(
-                  color: Colors.red,
-                  shape: BoxShape.circle,
-                  border: Border.all(
-                    color: Colors.white,
-                    width: 1.5,
-                  ),
-                ),
-              ),
-            ),
-        ],
-      ),
-      activeIcon: Container(
-        width: 40,
-        height: 40,
-        decoration: BoxDecoration(
-          shape: BoxShape.circle,
-          gradient: AppColors.goldGradient,
-          boxShadow: [
-            BoxShadow(
-              color: AppColors.primaryGold.withValues(alpha: 0.3),
-              blurRadius: 10,
-              offset: const Offset(0, 3),
-            ),
-          ],
-        ),
-        child: Icon(
-          activeIcon,
-          size: 22,
-          color: Colors.white,
-        ),
-      ),
-      label: label,
-    );
-  }
-
-  Widget _buildEnhancedFloatingButton() {
-    return ScaleTransition(
-      scale: _fabAnimation,
-      child: Container(
-        width: 70,
-        height: 70,
-        decoration: BoxDecoration(
-          shape: BoxShape.circle,
-          gradient: AppColors.goldGradient,
-          boxShadow: [
-            BoxShadow(
-              color: AppColors.primaryGold.withValues(alpha: 0.4),
-              blurRadius: 20,
-              offset: const Offset(0, 8),
-              spreadRadius: 2,
-            ),
-            BoxShadow(
-              color: Colors.black.withValues(alpha: 0.15),
-              blurRadius: 15,
-              offset: const Offset(0, 4),
-            ),
-          ],
-        ),
-        child: FloatingActionButton(
-          onPressed: () {
-            HapticFeedback.mediumImpact();
-            Navigator.push(
-              context,
-              MaterialPageRoute(
-                builder: (context) => const CreatePoemScreen(),
-                fullscreenDialog: true,
-              ),
-            ).then((_) {
-              // تحديث البيانات بعد العودة
-              if (useStreams) {
-                setState(() {});
-              } else {
-                _loadPoems();
-              }
-            });
-          },
-          backgroundColor: Colors.transparent,
-          elevation: 0,
-          child: const Stack(
-            alignment: Alignment.center,
-            children: [
-              Icon(
-                Icons.circle,
-                size: 62,
-                color: Colors.white,
-              ),
-              Icon(
-                Icons.edit_rounded,
-                size: 28,
-                color: AppColors.primaryGold,
-              ),
-              Positioned(
-                top: 8,
-                right: 8,
-                child: Icon(
-                  Icons.add_circle,
-                  size: 16,
-                  color: Colors.white,
-                ),
-              ),
-            ],
-          ),
-        ),
-      ),
-    );
-  }
-
   void _switchToNotifications() {
     HapticFeedback.selectionClick();
     setState(() {
@@ -1229,222 +1001,123 @@ class _EnhancedHomeScreenState extends State<EnhancedHomeScreen>
     });
   }
 
-  // شاشات أخرى
-  Widget _buildSearchTab() {
-    return const SearchScreen();
-  }
-
-  Widget _buildNotificationsTab() {
-    return const NotificationsScreen();
-  }
-
-  Widget _buildProfileTab() {
-    return const ProfileScreen();
-  }
-
-  /// بناء الحائط الجانبي
+  /// القائمة الجانبية الموحدة (الهوية الحقيقية للمستخدم + أقسام منظمة)
   Widget _buildAppDrawer() {
-    final isDark = Theme.of(context).brightness == Brightness.dark;
-
-    return Drawer(
-      child: Container(
-        color: isDark ? const Color(0xFF1E1E2E) : Colors.white,
-        child: ListView(
-          padding: EdgeInsets.zero,
-          children: [
-            // رأس الحائط
-            DrawerHeader(
-              decoration: BoxDecoration(
-                gradient: isDark
-                    ? AppColors.darkPoeticGradient
-                    : AppColors.goldGradient,
-              ),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                mainAxisAlignment: MainAxisAlignment.end,
-                children: [
-                  AppLogo(
-                    size: 62,
-                    onDarkBackground: isDark,
-                  ),
-                  const SizedBox(height: 12),
-                  Consumer<AuthProvider>(
-                    builder: (context, authProvider, _) {
-                      return Text(
-                        authProvider.currentUser?.name ?? 'مستخدم',
-                        style: const TextStyle(
-                          color: Colors.white,
-                          fontSize: 18,
-                          fontWeight: FontWeight.bold,
-                          fontFamily: 'Cairo',
-                        ),
-                        textDirection: TextDirection.rtl,
-                      );
-                    },
-                  ),
-                  const SizedBox(height: 4),
-                  Consumer<AuthProvider>(
-                    builder: (context, authProvider, _) {
-                      final userType = authProvider.currentUser?.userType
-                              .toString()
-                              .split('.')
-                              .last ??
-                          '';
-                      return Text(
-                        userType == 'poet' ? 'شاعر' : 'قارئ',
-                        style: const TextStyle(
-                          color: Colors.white70,
-                          fontSize: 12,
-                          fontFamily: 'Cairo',
-                        ),
-                      );
-                    },
-                  ),
-                ],
-              ),
-            ),
-
-            // بنود القائمة
-            ListTile(
-              leading:
-                  const Icon(Icons.home_rounded, color: AppColors.primaryGold),
-              title: const Text('الصفحة الرئيسية',
-                  style: TextStyle(fontFamily: 'Cairo')),
-              onTap: () {
-                Navigator.pop(context);
-                if (_selectedIndex != 0) {
-                  setState(() => _selectedIndex = 0);
-                }
-              },
-            ),
-
-            ListTile(
-              leading: const Icon(Icons.search_rounded,
-                  color: AppColors.primaryGold),
-              title: const Text('بحث', style: TextStyle(fontFamily: 'Cairo')),
-              onTap: () {
-                Navigator.pop(context);
-                if (_selectedIndex != 1) {
-                  setState(() => _selectedIndex = 1);
-                }
-              },
-            ),
-
-            Consumer<AuthProvider>(
-              builder: (context, authProvider, _) {
-                if (authProvider.currentUser?.userType
-                        .toString()
-                        .contains('poet') ??
-                    false) {
-                  return ListTile(
-                    leading: const Icon(Icons.edit_rounded,
-                        color: AppColors.primaryGold),
-                    title: const Text('كتابة قصيدة',
-                        style: TextStyle(fontFamily: 'Cairo')),
-                    onTap: () {
-                      Navigator.pop(context);
-                      Navigator.push(
-                        context,
-                        MaterialPageRoute(
-                            builder: (_) => const CreatePoemScreen()),
-                      );
-                    },
-                  );
-                }
-                return const SizedBox.shrink();
-              },
-            ),
-
-            ListTile(
-              leading: const Icon(Icons.person_rounded,
-                  color: AppColors.primaryGold),
-              title: const Text('ملفي الشخصي',
-                  style: TextStyle(fontFamily: 'Cairo')),
-              onTap: () {
-                Navigator.pop(context);
-                if (_selectedIndex != 4) {
-                  setState(() => _selectedIndex = 4);
-                }
-              },
-            ),
-
-            ListTile(
-              leading: const Icon(Icons.settings_rounded,
-                  color: AppColors.primaryGold),
-              title: const Text('الإعدادات',
-                  style: TextStyle(fontFamily: 'Cairo')),
-              onTap: () {
-                Navigator.pop(context);
-                Navigator.push(
-                  context,
-                  MaterialPageRoute(builder: (_) => const SettingsScreen()),
-                );
-              },
-            ),
-
-            ListTile(
-              leading: const Icon(Icons.note_outlined,
-                  color: AppColors.primaryGold),
-              title: const Text('أرشيف الملاحظات',
-                  style: TextStyle(fontFamily: 'Cairo')),
-              onTap: () {
-                Navigator.pop(context);
-                Navigator.push(
-                  context,
-                  MaterialPageRoute(builder: (_) => const PoetryArchiveScreen()),
-                );
-              },
-            ),
-
-            const Divider(height: 24, indent: 16, endIndent: 16),
-
-            // تسجيل الخروج
-            ListTile(
-              leading: const Icon(Icons.logout_rounded, color: Colors.red),
-              title: const Text('تسجيل الخروج',
-                  style: TextStyle(fontFamily: 'Cairo', color: Colors.red)),
-              onTap: () async {
-                Navigator.pop(context);
-
-                final confirm = await showDialog<bool>(
-                  context: context,
-                  builder: (context) => AlertDialog(
-                    title: const Text('تسجيل الخروج',
-                        style: TextStyle(fontFamily: 'Cairo')),
-                    content: const Text('هل تريد تسجيل الخروج من التطبيق؟',
-                        style: TextStyle(fontFamily: 'Cairo')),
-                    actions: [
-                      TextButton(
-                        onPressed: () => Navigator.pop(context, false),
-                        child: const Text('إلغاء',
-                            style: TextStyle(fontFamily: 'Cairo')),
-                      ),
-                      TextButton(
-                        onPressed: () => Navigator.pop(context, true),
-                        child: const Text('تسجيل الخروج',
-                            style: TextStyle(
-                                fontFamily: 'Cairo', color: Colors.red)),
-                      ),
-                    ],
-                  ),
-                );
-
-                if (confirm ?? false) {
-                  if (mounted) {
-                    await context.read<AuthProvider>().signOut();
-                    if (mounted) {
-                      Navigator.of(context)
-                          .pushNamedAndRemoveUntil('/', (route) => false);
-                    }
-                  }
-                }
-              },
-            ),
-          ],
-        ),
-      ),
+    return AppDrawer(
+      selectedIndex: _selectedIndex,
+      onNavigateTab: (index) {
+        Navigator.pop(context);
+        if (_selectedIndex != index) {
+          setState(() => _selectedIndex = index);
+        }
+      },
+      onOpenProfile: () {
+        final user = context.read<AuthProvider>().currentUser;
+        Navigator.pop(context);
+        if (user == null) return;
+        Navigator.push(
+          context,
+          MaterialPageRoute(builder: (_) => EditProfileScreen(user: user)),
+        );
+      },
+      onWritePoetry: () {
+        Navigator.pop(context);
+        Navigator.push(
+          context,
+          MaterialPageRoute(
+            builder: (_) => const CreatePoemScreen(),
+            fullscreenDialog: true,
+          ),
+        );
+      },
+      onOpenSettings: () {
+        Navigator.pop(context);
+        Navigator.push(
+          context,
+          MaterialPageRoute(builder: (_) => const SettingsScreen()),
+        );
+      },
+      onOpenArchive: () {
+        Navigator.pop(context);
+        Navigator.push(
+          context,
+          MaterialPageRoute(builder: (_) => const PoetryArchiveScreen()),
+        );
+      },
+      onOpenArena: () {
+        Navigator.pop(context);
+        Navigator.push(
+          context,
+          MaterialPageRoute(builder: (_) => const PoetryMatchArenaScreen()),
+        );
+      },
+      onSignOut: _handleSignOut,
     );
   }
+
+  /// تبويب موحد بالتمييز الدلالي — يُحاكي تبديل التبويب من الأعلى والدرج
+  void _onNavDestinationSelected(int index) {
+    if (_selectedIndex == index) return;
+    HapticFeedback.selectionClick();
+    setState(() => _selectedIndex = index);
+  }
+
+  /// زر الإنشاء الذهبي — نفس السلوك الأصلي (fullscreenDialog + تحديث بعد العودة)
+  void _openCreatePoem() {
+    Navigator.push(
+      context,
+      MaterialPageRoute(
+        builder: (_) => const CreatePoemScreen(),
+        fullscreenDialog: true,
+      ),
+    ).then((_) {
+      if (mounted) {
+        setState(() {});
+      }
+    });
+  }
+
+  /// تسجيل الخروج — نفس تدفق التأكيد الأصلي حرفيًا
+  Future<void> _handleSignOut() async {
+    final navigator = Navigator.of(context);
+    if (navigator.canPop()) {
+      navigator.pop(); // إغلاق الدرج المفتوح أولًا
+    }
+
+    final confirm = await showDialog<bool>(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: const Text('تسجيل الخروج',
+            style: TextStyle(fontFamily: 'Cairo')),
+        content: const Text('هل تريد تسجيل الخروج من التطبيق؟',
+            style: TextStyle(fontFamily: 'Cairo')),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(context, false),
+            child: const Text('إلغاء',
+                style: TextStyle(fontFamily: 'Cairo')),
+          ),
+          TextButton(
+            onPressed: () => Navigator.pop(context, true),
+            child: Text('تسجيل الخروج',
+                style: TextStyle(
+                    fontFamily: 'Cairo', color: context.errorColor)),
+          ),
+        ],
+      ),
+    );
+
+    if (confirm ?? false) {
+      if (mounted) {
+        await context.read<AuthProvider>().signOut();
+        if (mounted) {
+          Navigator.of(context)
+              .pushNamedAndRemoveUntil('/', (route) => false);
+        }
+      }
+    }
+  }
+
 }
 
 /// كلاس مساعد للرأس اللاصق
@@ -1456,9 +1129,8 @@ class _StickyHeaderDelegate extends SliverPersistentHeaderDelegate {
   @override
   Widget build(
       BuildContext context, double shrinkOffset, bool overlapsContent) {
-    final isDark = Theme.of(context).brightness == Brightness.dark;
     return Container(
-      color: isDark ? Theme.of(context).scaffoldBackgroundColor : Colors.white,
+      color: context.scaffoldBackgroundColor,
       alignment: Alignment.center,
       child: child,
     );
@@ -1492,8 +1164,8 @@ class ShimmerLoadingWrapper extends StatelessWidget {
     if (!isLoading) return child;
 
     return Shimmer.fromColors(
-      baseColor: Colors.grey.shade300,
-      highlightColor: Colors.grey.shade100,
+      baseColor: context.semanticColors.shimmerBase,
+      highlightColor: context.semanticColors.shimmerHighlight,
       period: const Duration(seconds: 1),
       child: child,
     );

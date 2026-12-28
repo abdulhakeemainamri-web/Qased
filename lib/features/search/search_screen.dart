@@ -1,11 +1,17 @@
+
+import 'package:qased/core/widgets/user_avatar.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:animate_do/animate_do.dart';
 import 'package:provider/provider.dart';
-import '../../core/theme/app_colors.dart';
+import '../../core/theme/app_semantic_colors.dart';
 import '../../core/providers/search_provider.dart';
 import '../../core/providers/connectivity_provider.dart';
-import '../home/widgets/poem_card.dart';
+import '../../core/models/poem_source.dart';
+import '../../core/widgets/post_card.dart';
+import '../../core/services/poetry_match_service.dart';
+import '../poetry_matching/widgets/match_badge.dart';
+import '../poem_details/poem_details_screen.dart';
 
 class SearchScreen extends StatefulWidget {
   const SearchScreen({super.key});
@@ -20,6 +26,11 @@ class _SearchScreenState extends State<SearchScreen>
   late ScrollController _poemsScrollController;
   final TextEditingController _searchController = TextEditingController();
   late FocusNode _searchFocusNode;
+
+  /// شارة «مجاراة شعرية» — دفعة IN واحدة من SQLite للنتائج المحمّلة.
+  Set<String> _replyIds = {};
+  String? _replyIdsSignature;
+  bool _repliesOnly = false;
 
   @override
   void initState() {
@@ -54,14 +65,11 @@ class _SearchScreenState extends State<SearchScreen>
 
   @override
   Widget build(BuildContext context) {
-    final isDark = Theme.of(context).brightness == Brightness.dark;
-    
     return GestureDetector(
       onTap: () => FocusScope.of(context).unfocus(),
       child: Directionality(
         textDirection: TextDirection.rtl,
         child: Scaffold(
-          backgroundColor: Theme.of(context).scaffoldBackgroundColor,
           body: SafeArea(
             child: Column(
               children: [
@@ -73,14 +81,14 @@ class _SearchScreenState extends State<SearchScreen>
                     return const SizedBox.shrink();
                   },
                 ),
-                _buildSearchHeader(context, isDark),
+                _buildSearchHeader(context),
                 Expanded(
                   child: Consumer<SearchProvider>(
                     builder: (context, searchProvider, _) {
                       if (searchProvider.isEmpty) {
-                        return _buildInitialState(context, searchProvider, isDark);
+                        return _buildInitialState(context, searchProvider);
                       }
-                      return _buildSearchResults(context, searchProvider, isDark);
+                      return _buildSearchResults(context, searchProvider);
                     },
                   ),
                 ),
@@ -97,18 +105,17 @@ class _SearchScreenState extends State<SearchScreen>
       duration: const Duration(milliseconds: 300),
       child: Container(
         padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
-        color: Colors.amber[700],
+        color: context.warningContainerColor,
         child: Row(
           children: [
-            const Icon(Icons.wifi_off, color: Colors.white, size: 20),
+            Icon(Icons.wifi_off, color: context.onWarningContainerColor, size: 20),
             const SizedBox(width: 12),
             Expanded(
               child: Text(
                 'بدون اتصال - عرض النتائج المحفوظة',
-                style: const TextStyle(
-                  color: Colors.white,
+                style: TextStyle(
+                  color: context.onWarningContainerColor,
                   fontSize: 13,
-                  fontFamily: 'Cairo',
                   fontWeight: FontWeight.w500,
                 ),
                 textDirection: TextDirection.rtl,
@@ -120,18 +127,18 @@ class _SearchScreenState extends State<SearchScreen>
     );
   }
 
-  Widget _buildSearchHeader(BuildContext context, bool isDark) {
+  Widget _buildSearchHeader(BuildContext context) {
     return FadeInDown(
       duration: const Duration(milliseconds: 400),
       child: Container(
         padding: const EdgeInsets.all(16),
         decoration: BoxDecoration(
-          gradient: AppColors.goldGradient,
-          boxShadow: [AppColors.cardShadow],
+          gradient: context.brandGradient,
+          boxShadow: [context.cardShadow],
         ),
         child: Column(
           children: [
-            _buildSearchField(isDark),
+            _buildSearchField(),
             Consumer<SearchProvider>(
               builder: (context, searchProvider, _) {
                 if (searchProvider.isEmpty) return const SizedBox.shrink();
@@ -144,8 +151,8 @@ class _SearchScreenState extends State<SearchScreen>
                         Expanded(
                           child: Text(
                             'نتائج البحث عن: "${searchProvider.query}"',
-                            style: const TextStyle(
-                              color: Colors.white,
+                            style: TextStyle(
+                              color: context.brandOnGradientColor,
                               fontSize: 14,
                               fontWeight: FontWeight.w500,
                             ),
@@ -153,13 +160,14 @@ class _SearchScreenState extends State<SearchScreen>
                           ),
                         ),
                         if (searchProvider.isLoading)
-                          const SizedBox(
+                          SizedBox(
                             width: 16,
                             height: 16,
                             child: CircularProgressIndicator(
                               strokeWidth: 2,
-                              valueColor:
-                                  AlwaysStoppedAnimation<Color>(Colors.white),
+                              valueColor: AlwaysStoppedAnimation<Color>(
+                                context.brandOnGradientColor,
+                              ),
                             ),
                           ),
                       ],
@@ -174,16 +182,16 @@ class _SearchScreenState extends State<SearchScreen>
     );
   }
 
-  Widget _buildSearchField(bool isDark) {
+  Widget _buildSearchField() {
     return Consumer<SearchProvider>(
       builder: (context, searchProvider, _) {
         final hasQuery = searchProvider.query.isNotEmpty;
 
         return Container(
           decoration: BoxDecoration(
-            color: isDark ? const Color(0xFF2A2A3E) : Colors.white,
+            color: context.cardSurfaceColor,
             borderRadius: BorderRadius.circular(16),
-            boxShadow: [AppColors.cardShadow],
+            boxShadow: [context.cardShadow],
           ),
           child: TextField(
             controller: _searchController,
@@ -199,24 +207,24 @@ class _SearchScreenState extends State<SearchScreen>
             },
             style: TextStyle(
               fontSize: 16,
-              color: isDark ? Colors.white : Colors.black,
+              color: context.primaryText,
               fontFamily: 'Cairo',
             ),
             decoration: InputDecoration(
               hintText: 'ابحث عن شعراء أو قصائد...',
               hintStyle: TextStyle(
-                color: isDark ? Colors.grey[400] : Colors.grey[600],
+                color: context.secondaryText,
                 fontFamily: 'Cairo',
               ),
               prefixIcon: Icon(
                 Icons.search,
-                color: AppColors.primaryGold,
+                color: context.brandTextColor,
                 size: 20,
               ),
               suffixIcon: hasQuery
                   ? IconButton(
                       icon: const Icon(Icons.clear),
-                      color: isDark ? Colors.grey[400] : Colors.grey[600],
+                      color: context.secondaryText,
                       onPressed: () {
                         _searchController.clear();
                         searchProvider.clearSearch();
@@ -229,7 +237,7 @@ class _SearchScreenState extends State<SearchScreen>
                 borderSide: BorderSide.none,
               ),
               filled: true,
-              fillColor: isDark ? const Color(0xFF2A2A3E) : Colors.white,
+              fillColor: context.semanticColors.inputFill,
               contentPadding: const EdgeInsets.symmetric(
                 horizontal: 16,
                 vertical: 14,
@@ -242,7 +250,7 @@ class _SearchScreenState extends State<SearchScreen>
   }
 
   Widget _buildInitialState(
-      BuildContext context, SearchProvider searchProvider, bool isDark) {
+      BuildContext context, SearchProvider searchProvider) {
     return SingleChildScrollView(
       padding: const EdgeInsets.all(16),
       child: Column(
@@ -257,13 +265,13 @@ class _SearchScreenState extends State<SearchScreen>
                   Container(
                     padding: const EdgeInsets.all(24),
                     decoration: BoxDecoration(
-                      gradient: AppColors.poeticGradient,
+                      gradient: context.semanticColors.poetryGradient,
                       shape: BoxShape.circle,
                     ),
-                    child: const Icon(
+                    child: Icon(
                       Icons.search,
                       size: 80,
-                      color: Colors.white,
+                      color: context.brandTextColor,
                     ),
                   ),
                   const SizedBox(height: 24),
@@ -272,7 +280,7 @@ class _SearchScreenState extends State<SearchScreen>
                     style: TextStyle(
                       fontSize: 22,
                       fontWeight: FontWeight.bold,
-                      color: isDark ? Colors.white : Colors.black,
+                      color: context.primaryText,
                     ),
                   ),
                   const SizedBox(height: 8),
@@ -280,7 +288,7 @@ class _SearchScreenState extends State<SearchScreen>
                     'اكتشف عالم الشعر العربي',
                     style: TextStyle(
                       fontSize: 16,
-                      color: isDark ? Colors.grey[400] : Colors.grey[600],
+                      color: context.secondaryText,
                       fontFamily: 'Cairo',
                     ),
                   ),
@@ -301,7 +309,7 @@ class _SearchScreenState extends State<SearchScreen>
                     style: TextStyle(
                       fontSize: 18,
                       fontWeight: FontWeight.bold,
-                      color: isDark ? Colors.white : AppColors.textDark,
+                      color: context.primaryText,
                       fontFamily: 'Cairo',
                     ),
                   ),
@@ -314,7 +322,7 @@ class _SearchScreenState extends State<SearchScreen>
                       'مسح الكل',
                       style: TextStyle(
                         fontSize: 12,
-                        color: AppColors.primaryGold,
+                        color: context.brandTextColor,
                         fontFamily: 'Cairo',
                       ),
                     ),
@@ -335,7 +343,6 @@ class _SearchScreenState extends State<SearchScreen>
                         context,
                         term,
                         searchProvider,
-                        isDark,
                       ),
                     )
                     .toList(),
@@ -351,7 +358,7 @@ class _SearchScreenState extends State<SearchScreen>
               style: TextStyle(
                 fontSize: 18,
                 fontWeight: FontWeight.bold,
-                color: isDark ? Colors.white : AppColors.textDark,
+                color: context.primaryText,
                 fontFamily: 'Cairo',
               ),
             ),
@@ -364,14 +371,14 @@ class _SearchScreenState extends State<SearchScreen>
               spacing: 8,
               runSpacing: 8,
               children: [
-                _buildSuggestionChip('أحمد شوقي', Icons.person, isDark),
-                _buildSuggestionChip('نزار قباني', Icons.person, isDark),
-                _buildSuggestionChip('محمود درويش', Icons.person, isDark),
-                _buildSuggestionChip('شعر عمودي', Icons.category, isDark),
-                _buildSuggestionChip('شعر حر', Icons.category, isDark),
-                _buildSuggestionChip('غزل', Icons.favorite, isDark),
-                _buildSuggestionChip('وطن', Icons.flag, isDark),
-                _buildSuggestionChip('حب', Icons.favorite_border, isDark),
+                _buildSuggestionChip('أحمد شوقي', Icons.person),
+                _buildSuggestionChip('نزار قباني', Icons.person),
+                _buildSuggestionChip('محمود درويش', Icons.person),
+                _buildSuggestionChip('شعر عمودي', Icons.category),
+                _buildSuggestionChip('شعر حر', Icons.category),
+                _buildSuggestionChip('غزل', Icons.favorite),
+                _buildSuggestionChip('وطن', Icons.flag),
+                _buildSuggestionChip('حب', Icons.favorite_border),
               ],
             ),
           ),
@@ -380,8 +387,8 @@ class _SearchScreenState extends State<SearchScreen>
     );
   }
 
-  Widget _buildRecentSearchChip(BuildContext context, String term,
-      SearchProvider searchProvider, bool isDark) {
+  Widget _buildRecentSearchChip(
+      BuildContext context, String term, SearchProvider searchProvider) {
     return GestureDetector(
       onTap: () {
         _searchController.text = term;
@@ -391,10 +398,10 @@ class _SearchScreenState extends State<SearchScreen>
       child: Container(
         padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
         decoration: BoxDecoration(
-          color: isDark ? const Color(0xFF3A3A4E) : Colors.grey[200],
+          color: context.semanticColors.surfaceSubtle,
           borderRadius: BorderRadius.circular(20),
           border: Border.all(
-            color: isDark ? const Color(0xFF4A4A5E) : Colors.grey[300]!,
+            color: context.borderSubtleColor,
             width: 1,
           ),
         ),
@@ -404,14 +411,14 @@ class _SearchScreenState extends State<SearchScreen>
             Icon(
               Icons.history,
               size: 14,
-              color: isDark ? Colors.grey[400] : Colors.grey[600],
+              color: context.secondaryText,
             ),
             const SizedBox(width: 6),
             Text(
               term,
               style: TextStyle(
                 fontSize: 12,
-                color: isDark ? Colors.grey[200] : Colors.grey[700],
+                color: context.primaryText,
                 fontFamily: 'Cairo',
               ),
             ),
@@ -421,8 +428,7 @@ class _SearchScreenState extends State<SearchScreen>
     );
   }
 
-  Widget _buildSuggestionChip(
-      String label, IconData icon, bool isDark) {
+  Widget _buildSuggestionChip(String label, IconData icon) {
     return Consumer<SearchProvider>(
       builder: (context, searchProvider, _) {
         return GestureDetector(
@@ -434,14 +440,10 @@ class _SearchScreenState extends State<SearchScreen>
           child: Container(
             padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
             decoration: BoxDecoration(
-              color: isDark
-                  ? const Color(0xFF3A3A4E).withValues(alpha: 0.5)
-                  : AppColors.primaryGold.withValues(alpha: 0.1),
+              color: context.brandContainerColor.withValues(alpha: 0.55),
               borderRadius: BorderRadius.circular(20),
               border: Border.all(
-                color: isDark
-                    ? const Color(0xFF4A4A5E)
-                    : AppColors.primaryGold.withValues(alpha: 0.3),
+                color: context.brandTextColor.withValues(alpha: 0.35),
                 width: 1,
               ),
             ),
@@ -451,16 +453,15 @@ class _SearchScreenState extends State<SearchScreen>
                 Icon(
                   icon,
                   size: 16,
-                  color: AppColors.primaryGold,
+                  color: context.brandTextColor,
                 ),
                 const SizedBox(width: 6),
                 Text(
                   label,
-                  style: const TextStyle(
+                  style: TextStyle(
                     fontSize: 12,
-                    color: AppColors.primaryGold,
+                    color: context.brandTextColor,
                     fontWeight: FontWeight.w600,
-                    fontFamily: 'Cairo',
                   ),
                 ),
               ],
@@ -471,18 +472,18 @@ class _SearchScreenState extends State<SearchScreen>
     );
   }
 
-  Widget _buildSearchResults(BuildContext context, SearchProvider searchProvider,
-      bool isDark) {
+  Widget _buildSearchResults(
+      BuildContext context, SearchProvider searchProvider) {
     if (searchProvider.error != null) {
-      return _buildErrorState(context, searchProvider.error!, isDark);
+      return _buildErrorState(context, searchProvider.error!);
     }
 
     if (searchProvider.isLoading) {
-      return _buildLoadingState(isDark);
+      return _buildLoadingState();
     }
 
     if (!searchProvider.hasResults) {
-      return _buildNoResultsState(isDark, searchProvider.query);
+      return _buildNoResultsState(searchProvider.query);
     }
 
     return Column(
@@ -490,13 +491,14 @@ class _SearchScreenState extends State<SearchScreen>
         FadeInDown(
           duration: const Duration(milliseconds: 300),
           child: Container(
-            color: isDark ? const Color(0xFF1E1E2E) : Colors.white,
+            color: context.cardSurfaceColor,
             child: TabBar(
               controller: _tabController,
-              labelColor: AppColors.primaryGold,
-              unselectedLabelColor: isDark ? Colors.grey[400] : Colors.grey,
-              indicatorColor: AppColors.primaryGold,
+              labelColor: context.brandTextColor,
+              unselectedLabelColor: context.secondaryText,
+              indicatorColor: context.brandTextColor,
               indicatorWeight: 3,
+              dividerColor: context.borderSubtleColor,
               tabs: [
                 Tab(
                   child: Row(
@@ -510,14 +512,14 @@ class _SearchScreenState extends State<SearchScreen>
                           vertical: 2,
                         ),
                         decoration: BoxDecoration(
-                          color: AppColors.primaryGold.withValues(alpha: 0.2),
+                          color: context.brandContainerColor,
                           borderRadius: BorderRadius.circular(12),
                         ),
                         child: Text(
                           '${searchProvider.poets.length}',
-                          style: const TextStyle(
+                          style: TextStyle(
                             fontSize: 12,
-                            color: AppColors.primaryGold,
+                            color: context.onBrandContainerColor,
                             fontWeight: FontWeight.bold,
                           ),
                         ),
@@ -537,14 +539,14 @@ class _SearchScreenState extends State<SearchScreen>
                           vertical: 2,
                         ),
                         decoration: BoxDecoration(
-                          color: AppColors.primaryGold.withValues(alpha: 0.2),
+                          color: context.brandContainerColor,
                           borderRadius: BorderRadius.circular(12),
                         ),
                         child: Text(
                           '${searchProvider.poems.length}',
-                          style: const TextStyle(
+                          style: TextStyle(
                             fontSize: 12,
-                            color: AppColors.primaryGold,
+                            color: context.onBrandContainerColor,
                             fontWeight: FontWeight.bold,
                           ),
                         ),
@@ -560,8 +562,8 @@ class _SearchScreenState extends State<SearchScreen>
           child: TabBarView(
             controller: _tabController,
             children: [
-              _buildPoetsList(context, searchProvider, isDark),
-              _buildPoemsList(context, searchProvider, isDark),
+              _buildPoetsList(context, searchProvider),
+              _buildPoemsList(context, searchProvider),
             ],
           ),
         ),
@@ -569,10 +571,10 @@ class _SearchScreenState extends State<SearchScreen>
     );
   }
 
-  Widget _buildPoetsList(BuildContext context, SearchProvider searchProvider,
-      bool isDark) {
+  Widget _buildPoetsList(
+      BuildContext context, SearchProvider searchProvider) {
     if (searchProvider.poets.isEmpty) {
-      return _buildEmptyState('لم يتم العثور على شعراء', Icons.person_off, isDark);
+      return _buildEmptyState('لم يتم العثور على شعراء', Icons.person_off);
     }
 
     return ListView.builder(
@@ -586,31 +588,28 @@ class _SearchScreenState extends State<SearchScreen>
           child: Container(
             margin: const EdgeInsets.only(bottom: 12),
             decoration: BoxDecoration(
-              color: isDark ? const Color(0xFF2A2A3E) : Colors.white,
+              color: context.cardSurfaceColor,
               borderRadius: BorderRadius.circular(16),
-              boxShadow: [AppColors.cardShadow],
+              boxShadow: [context.cardShadow],
               border: Border.all(
-                color: isDark
-                    ? const Color(0xFF3A3A4E)
-                    : Colors.transparent,
+                color: context.borderSubtleColor,
                 width: 1,
               ),
             ),
             child: ListTile(
               contentPadding: const EdgeInsets.all(12),
-              leading: CircleAvatar(
+              leading: UserAvatar(
                 radius: 30,
-                backgroundColor: isDark
-                    ? const Color(0xFF3A3A4E)
-                    : Colors.grey[200],
-                backgroundImage: NetworkImage(poet.getValidAvatarUrl()),
+                imageRef: poet.getValidAvatarUrl(),
+                name: poet.name,
+                userId: poet.id,
               ),
               title: Text(
                 poet.name,
                 style: TextStyle(
                   fontWeight: FontWeight.bold,
                   fontSize: 16,
-                  color: isDark ? Colors.white : Colors.black,
+                  color: context.primaryText,
                   fontFamily: 'Cairo',
                 ),
               ),
@@ -622,14 +621,14 @@ class _SearchScreenState extends State<SearchScreen>
                     children: [
                       Icon(Icons.location_on,
                           size: 14,
-                          color: isDark ? Colors.grey[500] : Colors.grey[600]),
+                          color: context.secondaryText),
                       const SizedBox(width: 4),
                       Text(
                         poet.country,
                         style: TextStyle(
                           fontSize: 12,
                           color:
-                              isDark ? Colors.grey[300] : Colors.grey[600],
+                              context.secondaryText,
                           fontFamily: 'Cairo',
                         ),
                       ),
@@ -640,7 +639,7 @@ class _SearchScreenState extends State<SearchScreen>
                     '${_formatNumber(poet.followersCount)} متابع • ${poet.poemsCount} قصيدة',
                     style: TextStyle(
                       fontSize: 12,
-                      color: isDark ? Colors.grey[400] : Colors.grey[600],
+                      color: context.secondaryText,
                       fontFamily: 'Cairo',
                     ),
                   ),
@@ -656,20 +655,115 @@ class _SearchScreenState extends State<SearchScreen>
     );
   }
 
-  Widget _buildPoemsList(BuildContext context, SearchProvider searchProvider,
-      bool isDark) {
+  int loadedRepliesEmpty(SearchProvider searchProvider) => searchProvider.poems
+      .where((p) => _replyIds.contains(p.id))
+      .length;
+
+  /// يحمّل معرّفات القصائد الجوابية ضمن النتائج المحمّلة — استعلام واحد.
+  void _scheduleReplyIdsLoad(List<dynamic> poems) {
+    if (poems.isEmpty) {
+      if (_replyIds.isNotEmpty || _replyIdsSignature != '') {
+        // لا عمليات تحميل — فقط نظّف الإشارة
+        _replyIds = {};
+        _replyIdsSignature = '';
+      }
+      return;
+    }
+    final ids = poems.map((p) => p.id as String).toList()..sort();
+    final signature = ids.join(',');
+    if (_replyIdsSignature == signature) return;
+    _replyIdsSignature = signature;
+    WidgetsBinding.instance.addPostFrameCallback((_) async {
+      final found = await PoetryMatchService.instance.replyIdsAmong(ids);
+      if (!mounted) return;
+      setState(() => _replyIds = found);
+    });
+  }
+
+  Widget _buildRepliesOnlyChip(BuildContext context, int loadedReplies) {
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(16, 8, 16, 0),
+      child: Row(
+        children: [
+          FilterChip(
+            label: Text('مجاريات فقط ($loadedReplies)'),
+            avatar: const Icon(Icons.auto_awesome, size: 15),
+            selected: _repliesOnly,
+            onSelected: (v) => setState(() => _repliesOnly = v),
+            selectedColor: context.brandContainerColor,
+            labelStyle: TextStyle(
+              fontSize: 12,
+              color: _repliesOnly
+                  ? context.onBrandContainerColor
+                  : context.secondaryText,
+            ),
+          ),
+          if (_repliesOnly) ...[
+            const SizedBox(width: 8),
+            Expanded(
+              child: Text(
+                'من النتائج المحمّلة فقط',
+                overflow: TextOverflow.ellipsis,
+                style: TextStyle(
+                  fontSize: 10.5,
+                  color: context.secondaryText,
+                ),
+              ),
+            ),
+          ],
+        ],
+      ),
+    );
+  }
+
+  Widget _buildPoemsList(
+      BuildContext context, SearchProvider searchProvider) {
+    _scheduleReplyIdsLoad(searchProvider.poems);
+    final visible = _repliesOnly
+        ? searchProvider.poems
+            .where((p) => _replyIds.contains(p.id))
+            .toList()
+        : searchProvider.poems;
     if (searchProvider.poems.isEmpty) {
       return _buildEmptyState(
-          'لم يتم العثور على قصائد', Icons.article_outlined, isDark);
+          'لم يتم العثور على قصائد', Icons.article_outlined);
+    }
+    if (_repliesOnly && visible.isEmpty) {
+      return Column(
+        children: [
+          _buildRepliesOnlyChip(context, loadedRepliesEmpty(searchProvider)),
+          const Expanded(
+            child: Center(
+              child: Padding(
+                padding: EdgeInsets.all(24),
+                child: Text(
+                  'لا توجد مجاريات ضمن النتائج المحمّلة — حمّل المزيد أو غيّر البحث',
+                  textAlign: TextAlign.center,
+                  style: TextStyle(fontSize: 14),
+                ),
+              ),
+            ),
+          ),
+        ],
+      );
     }
 
-    return ListView.builder(
+    final loadedReplies = searchProvider.poems
+        .where((p) => _replyIds.contains(p.id))
+        .length;
+    final paginationCount =
+        (!_repliesOnly && searchProvider.hasMorePoems) ? 1 : 0;
+
+    return Column(
+      children: [
+        _buildRepliesOnlyChip(context, loadedReplies),
+        Expanded(
+          child: ListView.builder(
       controller: _poemsScrollController,
       padding: const EdgeInsets.all(16),
-      itemCount: searchProvider.poems.length + 
-                 (searchProvider.hasMorePoems ? 1 : 0),
+      itemCount: visible.length + paginationCount,
       itemBuilder: (context, index) {
-        if (index == searchProvider.poems.length) {
+        if (index == visible.length) {
           return Consumer<SearchProvider>(
             builder: (context, provider, _) => Padding(
               padding: const EdgeInsets.symmetric(vertical: 24),
@@ -685,8 +779,8 @@ class _SearchScreenState extends State<SearchScreen>
                       icon: const Icon(Icons.expand_more),
                       label: const Text('تحميل المزيد من القصائد'),
                       style: ElevatedButton.styleFrom(
-                        backgroundColor: AppColors.primaryGold,
-                        foregroundColor: Colors.white,
+                        backgroundColor: context.brandTextColor,
+                        foregroundColor: context.brandOnFilledColor,
                         padding: const EdgeInsets.symmetric(
                           horizontal: 24,
                           vertical: 12,
@@ -699,24 +793,48 @@ class _SearchScreenState extends State<SearchScreen>
           );
         }
 
+        final poem = visible[index];
+        final isReply = _replyIds.contains(poem.id);
         return FadeInUp(
-          delay: Duration(milliseconds: 50 * index),
+          delay: Duration(milliseconds: (index * 60).clamp(0, 300)),
           duration: const Duration(milliseconds: 400),
-          child: PoemCard(
-            poem: searchProvider.poems[index],
-            onTap: () {
-              HapticFeedback.lightImpact();
-            },
-            onLike: () {},
-            onComment: () {},
-            onShare: () {},
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              if (isReply)
+                const Align(
+                  alignment: AlignmentDirectional.centerStart,
+                  child: Padding(
+                    padding: EdgeInsets.only(bottom: 4),
+                    child: MatchBadge(),
+                  ),
+                ),
+              PostCard(
+                key: ValueKey(poem.id),
+                poem: poem,
+                onTap: () {
+                  HapticFeedback.lightImpact();
+                  Navigator.push(
+                    context,
+                    MaterialPageRoute(
+                      builder: (context) =>
+                          PoemDetailsScreen(poem: PoemModelSource(poem)),
+                    ),
+                  );
+                },
+              ),
+            ],
           ),
         );
       },
+          ),
+        ),
+      ],
     );
   }
 
-  Widget _buildEmptyState(String message, IconData icon, bool isDark) {
+  Widget _buildEmptyState(String message, IconData icon) {
     return Center(
       child: Column(
         mainAxisAlignment: MainAxisAlignment.center,
@@ -724,14 +842,14 @@ class _SearchScreenState extends State<SearchScreen>
           Icon(
             icon,
             size: 80,
-            color: isDark ? Colors.grey[500] : Colors.grey[300],
+            color: context.semanticColors.textTertiary,
           ),
           const SizedBox(height: 16),
           Text(
             message,
             style: TextStyle(
               fontSize: 16,
-              color: isDark ? Colors.grey[300] : Colors.grey[600],
+              color: context.secondaryText,
               fontFamily: 'Cairo',
             ),
           ),
@@ -740,14 +858,14 @@ class _SearchScreenState extends State<SearchScreen>
     );
   }
 
-  Widget _buildLoadingState(bool isDark) {
+  Widget _buildLoadingState() {
     return Center(
       child: Column(
         mainAxisAlignment: MainAxisAlignment.center,
         children: [
           CircularProgressIndicator(
-            valueColor: const AlwaysStoppedAnimation<Color>(
-              AppColors.primaryGold,
+            valueColor: AlwaysStoppedAnimation<Color>(
+              context.brandTextColor,
             ),
           ),
           const SizedBox(height: 16),
@@ -755,7 +873,7 @@ class _SearchScreenState extends State<SearchScreen>
             'جاري البحث...',
             style: TextStyle(
               fontSize: 16,
-              color: isDark ? Colors.grey[300] : Colors.grey[600],
+              color: context.secondaryText,
               fontFamily: 'Cairo',
             ),
           ),
@@ -764,19 +882,19 @@ class _SearchScreenState extends State<SearchScreen>
     );
   }
 
-  Widget _buildErrorState(BuildContext context, String error, bool isDark) {
+  Widget _buildErrorState(BuildContext context, String error) {
     return Center(
       child: Column(
         mainAxisAlignment: MainAxisAlignment.center,
         children: [
-          Icon(Icons.error_outline, size: 80, color: Colors.red[400]),
+          Icon(Icons.error_outline, size: 80, color: context.errorColor),
           const SizedBox(height: 16),
           Text(
             error,
             textAlign: TextAlign.center,
             style: TextStyle(
               fontSize: 16,
-              color: isDark ? Colors.grey[300] : Colors.grey[600],
+              color: context.secondaryText,
               fontFamily: 'Cairo',
             ),
           ),
@@ -793,19 +911,19 @@ class _SearchScreenState extends State<SearchScreen>
     );
   }
 
-  Widget _buildNoResultsState(bool isDark, String query) {
+  Widget _buildNoResultsState(String query) {
     return Center(
       child: Column(
         mainAxisAlignment: MainAxisAlignment.center,
         children: [
-          Icon(Icons.search_off, size: 80, color: Colors.grey[400]),
+          Icon(Icons.search_off, size: 80, color: context.semanticColors.textTertiary),
           const SizedBox(height: 16),
           Text(
             'لم يتم العثور على نتائج',
             style: TextStyle(
               fontSize: 18,
               fontWeight: FontWeight.bold,
-              color: isDark ? Colors.white : Colors.black,
+              color: context.primaryText,
               fontFamily: 'Cairo',
             ),
           ),
@@ -815,7 +933,7 @@ class _SearchScreenState extends State<SearchScreen>
             textAlign: TextAlign.center,
             style: TextStyle(
               fontSize: 14,
-              color: isDark ? Colors.grey[400] : Colors.grey[600],
+              color: context.secondaryText,
               fontFamily: 'Cairo',
             ),
           ),

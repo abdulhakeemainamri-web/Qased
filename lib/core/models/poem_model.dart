@@ -11,6 +11,9 @@ class PoemModel {
   final String? audioUrl; // رابط التسجيل الصوتي
   final String? backgroundMusic; // رابط الموسيقى الخلفية
   final String? videoUrl; // رابط الفيديو
+  /// مصغرة الفيديو — تُملأ وقت القراءة المحلية من poem_media؛ لا تُسلسل
+  final String? videoThumbnail;
+  final List<String> images; // صور المنشور (روابط) — فارغة يعني منشور بلا صور
   final List<String> tags; // الوسوم
   final DateTime createdAt;
   final DateTime? updatedAt;
@@ -20,6 +23,8 @@ class PoemModel {
   final int viewsCount;
   final bool isLiked; // هل أعجب بها المستخدم الحالي
   final bool isSaved; // هل حفظها المستخدم الحالي
+  /// حالة المزامنة الفعلية ('pending'|'uploading'|'synced'|'failed'|'conflict'|'local_only') — null إن لم تُقرأ
+  final String? syncStatus;
 
   // حقول إضافية للتوافق مع الكود القديم
   String get type => poemType.arabicName;
@@ -29,23 +34,27 @@ class PoemModel {
   bool get hasAudio => audioUrl != null;
   bool get hasMusic => backgroundMusic != null;
   bool get hasVideo => videoUrl != null && videoUrl!.isNotEmpty;
+  bool get hasImages => images.isNotEmpty;
   bool get isLikedByCurrentUser => isLiked;
   bool get isSavedByCurrentUser => isSaved;
 
   String getValidAvatarUrl() {
-    if (poetImage != null && poetImage!.isNotEmpty && poetImage != 'null') {
-      final trimmed = poetImage!.trim();
-      if (trimmed.isNotEmpty && !trimmed.startsWith('file://')) {
-        try {
-          Uri.parse(trimmed);
-          return trimmed;
-        } catch (e) {
-          AppLogger.info('⚠️ Invalid poet image URL: $trimmed');
-          return 'https://i.pravatar.cc/150?img=12';
-        }
+    final raw = (poetImage ?? '').trim();
+    if (raw.isEmpty || raw == 'null') return '';
+    if (raw.startsWith('file://')) {
+      try {
+        return Uri.parse(raw).toFilePath();
+      } catch (_) {
+        return '';
       }
     }
-    return 'https://i.pravatar.cc/150?img=12';
+    // رابط شبكة أو مسار ملف محلي دائم — كلاهما صورة حقيقية تُعرض.
+    if (raw.startsWith('http://') ||
+        raw.startsWith('https://') ||
+        raw.contains('/')) {
+      return raw;
+    }
+    return '';
   }
 
   PoemModel({
@@ -58,7 +67,9 @@ class PoemModel {
     required this.poemType,
     this.audioUrl,
     this.backgroundMusic,
+    this.videoThumbnail,
     this.videoUrl,
+    this.images = const [],
     this.tags = const [],
     required this.createdAt,
     this.updatedAt,
@@ -68,6 +79,7 @@ class PoemModel {
     this.viewsCount = 0,
     this.isLiked = false,
     this.isSaved = false,
+    this.syncStatus,
   });
 
   // Constructor للتوافق مع الكود القديم
@@ -109,6 +121,7 @@ class PoemModel {
       audioUrl: hasAudio == true ? 'dummy_audio_url' : null,
       backgroundMusic: hasMusic == true ? 'dummy_music_url' : null,
       videoUrl: null,
+      images: const [],
       tags: tags,
       createdAt: createdAt,
       likesCount: likesCount,
@@ -175,6 +188,17 @@ class PoemModel {
         );
       }
       
+      final List<String> images = [];
+      if (json['images'] is List) {
+        images.addAll((json['images'] as List)
+            .whereType<String>()
+            .where((u) => u.trim().isNotEmpty));
+      } else if (json['imageUrl'] is String && (json['imageUrl'] as String).isNotEmpty) {
+        images.add(json['imageUrl'] as String);
+      } else if (json['image'] is String && (json['image'] as String).isNotEmpty) {
+        images.add(json['image'] as String);
+      }
+
       return PoemModel(
         id: id,
         poetId: poetId,
@@ -186,6 +210,7 @@ class PoemModel {
         audioUrl: json['audioUrl'] is String ? json['audioUrl'] as String : null,
         backgroundMusic: json['backgroundMusic'] is String ? json['backgroundMusic'] as String : null,
         videoUrl: json['videoUrl'] is String ? json['videoUrl'] as String : null,
+        images: images,
         tags: json['tags'] != null ? List<String>.from(json['tags'] as List? ?? []) : [],
         createdAt: json['createdAt'] is String 
           ? DateTime.parse(json['createdAt'] as String)
@@ -219,6 +244,7 @@ class PoemModel {
       'audioUrl': audioUrl,
       'backgroundMusic': backgroundMusic,
       'videoUrl': videoUrl,
+      'images': images,
       'tags': tags,
       'createdAt': createdAt.toIso8601String(),
       'updatedAt': updatedAt?.toIso8601String(),
@@ -274,7 +300,9 @@ class PoemModel {
     PoemType? poemType,
     String? audioUrl,
     String? backgroundMusic,
+    String? videoThumbnail,
     String? videoUrl,
+    List<String>? images,
     List<String>? tags,
     DateTime? createdAt,
     DateTime? updatedAt,
@@ -284,6 +312,7 @@ class PoemModel {
     int? viewsCount,
     bool? isLiked,
     bool? isSaved,
+    String? syncStatus,
   }) {
     return PoemModel(
       id: id ?? this.id,
@@ -295,7 +324,9 @@ class PoemModel {
       poemType: poemType ?? this.poemType,
       audioUrl: audioUrl ?? this.audioUrl,
       backgroundMusic: backgroundMusic ?? this.backgroundMusic,
+      videoThumbnail: videoThumbnail ?? this.videoThumbnail,
       videoUrl: videoUrl ?? this.videoUrl,
+      images: images ?? this.images,
       tags: tags ?? this.tags,
       createdAt: createdAt ?? this.createdAt,
       updatedAt: updatedAt ?? this.updatedAt,
@@ -305,6 +336,7 @@ class PoemModel {
       viewsCount: viewsCount ?? this.viewsCount,
       isLiked: isLiked ?? this.isLiked,
       isSaved: isSaved ?? this.isSaved,
+      syncStatus: syncStatus ?? this.syncStatus,
     );
   }
 

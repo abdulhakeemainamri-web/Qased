@@ -36,19 +36,22 @@ class UserModel {
   });
 
   String getValidAvatarUrl() {
-    if (avatar.isNotEmpty && avatar != '' && avatar != 'null') {
-      final trimmed = avatar.trim();
-      if (trimmed.isNotEmpty && !trimmed.startsWith('file://')) {
-        try {
-          Uri.parse(trimmed);
-          return trimmed;
-        } catch (e) {
-          AppLogger.info('⚠️ Invalid user avatar URL: $trimmed');
-          return 'https://i.pravatar.cc/150?img=12';
-        }
+    final raw = avatar.trim();
+    if (raw.isEmpty || raw == 'null') return '';
+    if (raw.startsWith('file://')) {
+      try {
+        return Uri.parse(raw).toFilePath();
+      } catch (_) {
+        return '';
       }
     }
-    return 'https://i.pravatar.cc/150?img=12';
+    // رابط شبكة أو مسار ملف محلي دائم — كلاهما صورة حقيقية تُعرض.
+    if (raw.startsWith('http://') ||
+        raw.startsWith('https://') ||
+        raw.contains('/')) {
+      return raw;
+    }
+    return '';
   }
 
   // تحويل من JSON مع معالجة شاملة

@@ -1,5 +1,7 @@
 import 'package:flutter/material.dart';
-import '../../../core/theme/app_colors.dart';
+import 'package:video_compress/video_compress.dart';
+
+import '../../../core/theme/app_semantic_colors.dart';
 import '../../../core/services/video_compression_service.dart';
 
 class VideoCompressionDialog extends StatefulWidget {
@@ -19,8 +21,10 @@ class VideoCompressionDialog extends StatefulWidget {
 class _VideoCompressionDialogState extends State<VideoCompressionDialog>
     with SingleTickerProviderStateMixin {
   late AnimationController _animationController;
-  final double _progress = 0.0;
+  double _progress = 0.0;
   bool _isCancelled = false;
+  // نفس نمط الخدمة: نوع الاشتراك كما تعرّفه video_compress (subscribe → unsubscribe)
+  dynamic _progressSub;
 
   @override
   void initState() {
@@ -29,10 +33,16 @@ class _VideoCompressionDialogState extends State<VideoCompressionDialog>
       duration: const Duration(milliseconds: 1500),
       vsync: this,
     )..repeat();
+
+    // تقدّم حقيقي من الحزمة نفسها — بدل شريط متجمّد على 0%
+    _progressSub = VideoCompress.compressProgress$.subscribe((p) {
+      if (mounted) setState(() => _progress = p / 100);
+    });
   }
 
   @override
   void dispose() {
+    _progressSub?.unsubscribe();
     _animationController.dispose();
     super.dispose();
   }
@@ -55,7 +65,7 @@ class _VideoCompressionDialogState extends State<VideoCompressionDialog>
       insetPadding: const EdgeInsets.all(16),
       child: Container(
         decoration: BoxDecoration(
-          color: Theme.of(context).scaffoldBackgroundColor,
+          color: context.cardSurfaceColor,
           borderRadius: BorderRadius.circular(20),
         ),
         child: Column(
@@ -63,7 +73,7 @@ class _VideoCompressionDialogState extends State<VideoCompressionDialog>
           children: [
             Container(
               decoration: BoxDecoration(
-                gradient: AppColors.goldGradient,
+                gradient: context.brandGradient,
                 borderRadius: const BorderRadius.only(
                   topLeft: Radius.circular(20),
                   topRight: Radius.circular(20),
@@ -75,12 +85,12 @@ class _VideoCompressionDialogState extends State<VideoCompressionDialog>
                   Container(
                     padding: const EdgeInsets.all(12),
                     decoration: BoxDecoration(
-                      color: Colors.white.withValues(alpha: 0.2),
+                      color: context.brandOnGradientColor.withValues(alpha: 0.2),
                       borderRadius: BorderRadius.circular(12),
                     ),
-                    child: const Icon(
+                    child: Icon(
                       Icons.compress,
-                      color: Colors.white,
+                      color: context.brandOnGradientColor,
                       size: 24,
                     ),
                   ),
@@ -91,20 +101,18 @@ class _VideoCompressionDialogState extends State<VideoCompressionDialog>
                       children: [
                         Text(
                           'جاري ضغط الفيديو',
-                          style: const TextStyle(
+                          style: TextStyle(
                             fontSize: 18,
                             fontWeight: FontWeight.bold,
-                            color: Colors.white,
-                            fontFamily: 'Cairo',
+                            color: context.brandOnGradientColor,
                           ),
                         ),
                         const SizedBox(height: 4),
                         Text(
                           'يرجى عدم إغلاق التطبيق',
-                          style: const TextStyle(
+                          style: TextStyle(
                             fontSize: 12,
-                            color: Colors.white70,
-                            fontFamily: 'Cairo',
+                            color: context.brandOnGradientColor.withValues(alpha: 0.82),
                           ),
                         ),
                       ],
@@ -120,10 +128,10 @@ class _VideoCompressionDialogState extends State<VideoCompressionDialog>
                   Container(
                     padding: const EdgeInsets.all(16),
                     decoration: BoxDecoration(
-                      color: AppColors.primaryGold.withValues(alpha: 0.1),
+                      color: context.brandContainerColor.withValues(alpha: 0.45),
                       borderRadius: BorderRadius.circular(12),
                       border: Border.all(
-                        color: AppColors.primaryGold.withValues(alpha: 0.3),
+                        color: context.brandContainerColor.withValues(alpha: 0.7),
                         width: 1,
                       ),
                     ),
@@ -134,22 +142,15 @@ class _VideoCompressionDialogState extends State<VideoCompressionDialog>
                           children: [
                             Text(
                               'الحجم الأصلي',
-                              style: TextStyle(
-                                fontSize: 14,
-                                color: Theme.of(context)
-                                    .textTheme
-                                    .bodySmall
-                                    ?.color,
-                                fontFamily: 'Cairo',
+                              style: Theme.of(context).textTheme.bodyMedium?.copyWith(
+                                color: context.secondaryText,
                               ),
                             ),
                             Text(
                               widget.originalSize,
-                              style: const TextStyle(
-                                fontSize: 14,
+                              style: Theme.of(context).textTheme.bodyMedium?.copyWith(
                                 fontWeight: FontWeight.bold,
-                                color: AppColors.primaryGold,
-                                fontFamily: 'Cairo',
+                                color: context.brandTextColor,
                               ),
                             ),
                           ],
@@ -161,9 +162,9 @@ class _VideoCompressionDialogState extends State<VideoCompressionDialog>
                             value: _progress,
                             minHeight: 8,
                             backgroundColor:
-                                AppColors.primaryGold.withValues(alpha: 0.2),
-                            valueColor: const AlwaysStoppedAnimation<Color>(
-                              AppColors.primaryGold,
+                                context.brandTextColor.withValues(alpha: 0.18),
+                            valueColor: AlwaysStoppedAnimation<Color>(
+                              context.brandTextColor,
                             ),
                           ),
                         ),
@@ -173,22 +174,15 @@ class _VideoCompressionDialogState extends State<VideoCompressionDialog>
                           children: [
                             Text(
                               'التقدم',
-                              style: TextStyle(
-                                fontSize: 12,
-                                color: Theme.of(context)
-                                    .textTheme
-                                    .bodySmall
-                                    ?.color,
-                                fontFamily: 'Cairo',
+                              style: Theme.of(context).textTheme.bodySmall?.copyWith(
+                                color: context.secondaryText,
                               ),
                             ),
                             Text(
                               '${(_progress * 100).toStringAsFixed(0)}%',
-                              style: const TextStyle(
-                                fontSize: 12,
+                              style: Theme.of(context).textTheme.bodySmall?.copyWith(
                                 fontWeight: FontWeight.bold,
-                                color: AppColors.primaryGold,
-                                fontFamily: 'Cairo',
+                                color: context.brandTextColor,
                               ),
                             ),
                           ],
@@ -204,8 +198,8 @@ class _VideoCompressionDialogState extends State<VideoCompressionDialog>
                       icon: const Icon(Icons.cancel_outlined),
                       label: const Text('إلغاء'),
                       style: ElevatedButton.styleFrom(
-                        backgroundColor: Colors.red.withValues(alpha: 0.8),
-                        foregroundColor: Colors.white,
+                        backgroundColor: context.errorContainerColor,
+                        foregroundColor: context.onErrorContainerColor,
                         padding: const EdgeInsets.symmetric(vertical: 12),
                         shape: RoundedRectangleBorder(
                           borderRadius: BorderRadius.circular(12),

@@ -2,22 +2,28 @@ import 'package:flutter/material.dart';
 import 'package:animate_do/animate_do.dart';
 import 'package:provider/provider.dart';
 import 'package:uuid/uuid.dart';
+import 'dart:async';
+import 'dart:convert';
 import 'dart:io';
-import '../../core/theme/app_colors.dart';
+import 'package:dio/dio.dart';
+import 'package:image_picker/image_picker.dart';
+import '../../core/theme/app_semantic_colors.dart';
 import '../../core/data/di/service_locator.dart';
-import '../../core/services/video_service.dart';
+import '../../core/data/datasources/local/drafts_local_data_source.dart';
+import '../../core/services/media_limits.dart';
+import '../../core/services/media_storage_service.dart';
+import '../../core/services/storage_upload_service.dart';
 import '../../core/services/video_selection_service.dart';
-import '../../core/services/audio_upload_service.dart';
 import '../../core/services/audio_recording_service.dart';
 import '../../core/services/video_compression_service.dart';
+import '../../core/services/image_thumbnail_service.dart';
 import '../../core/models/poem_model.dart';
 import '../../core/providers/auth_provider.dart';
 import '../../core/widgets/theme_extensions.dart';
 import '../../core/widgets/offline_indicator.dart';
 import '../../core/services/logger_service.dart';
-import '../home/widgets/video_preview_dialog.dart';
 import 'widgets/video_source_dialog.dart';
-import 'widgets/video_compression_dialog.dart';
+import 'video_pre_publish_screen.dart';
 
 class CreatePoemScreen extends StatefulWidget {
   const CreatePoemScreen({super.key});
@@ -33,7 +39,6 @@ class _CreatePoemScreenState extends State<CreatePoemScreen> {
 
   String selectedType = 'شعر عمودي';
   bool hasAudio = false;
-  bool hasMusic = false;
   bool isRecording = false;
   bool hasRecordedAudio = false;
   bool _isPublishing = false;
@@ -46,14 +51,25 @@ class _CreatePoemScreenState extends State<CreatePoemScreen> {
   double _audioUploadProgress = 0.0;
   String? _uploadedAudioUrl;
 
-  late VideoService _videoService;
-  late AudioUploadService _audioUploadService;
   late AudioRecordingService _audioRecordingService;
   late VideoSelectionService _videoSelectionService;
   late VideoCompressionService _videoCompressionService;
   final LoggerService _logger = LoggerService();
 
   File? _compressedVideoFile;
+  /// غلاف مختار في المحرر (إطار/صورة مخصصة) — يُرفع مع النشر
+  String? _videoCoverPath;
+
+  /// صور منتقاة محلياً (تُرفع عند النشر بترتيب الاختيار)
+  final List<File> _imageFiles = [];
+
+  /// تقدّم النشر الحقيقي ومرحلته (لحوار النشر)
+  final ValueNotifier<String> _publishStage =
+      ValueNotifier<String>('جاري نشر قصيدتك…');
+  final ValueNotifier<double> _publishProgress = ValueNotifier<double>(0);
+  CancelToken? _publishCancelToken;
+
+  static const String _draftId = 'create_poem_draft';
 
   final List<String> poemTypes = [
     'شعر عمودي',
@@ -69,19 +85,100 @@ class _CreatePoemScreenState extends State<CreatePoemScreen> {
   @override
   void initState() {
     super.initState();
-    _videoService = VideoService();
-    _audioUploadService = AudioUploadService();
+    WidgetsBinding.instance.addPostFrameCallback((_) => _restoreDraft());
     _audioRecordingService = AudioRecordingService();
+    // بلوغ 30 دقيقة ⇒ إيقاف تلقائي + حفظ + إشعار بدل تسجيل لا نهائي صامت
+    _audioRecordingService.onAutoStopped = (recording) {
+      if (!mounted) return;
+      setState(() {
+        _recordedAudio = recording;
+        hasRecordedAudio = true;
+        hasAudio = true;
+        isRecording = false;
+        _uploadedAudioUrl = null;
+      });
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text(
+              'بلغتَ الحد الأقصى للتسجيل (30 دقيقة) — أُوقف التسجيل وحُفظ تلقائيًا'),
+        ),
+      );
+    };
     _videoSelectionService = VideoSelectionService();
     _videoCompressionService = VideoCompressionService();
   }
 
   @override
   void dispose() {
+    _publishStage.dispose();
+    _publishProgress.dispose();
     _titleController.dispose();
     _contentController.dispose();
     _tagsController.dispose();
     super.dispose();
+  }
+
+  /// نسخة دائمة من ملف قبل تسجيل رفع مؤجل — مسار المنتقي قد يُمسح
+  /// من الكاش قبل الإقلاع التالي فتفشل كل إعادات المحاولة بصمت.
+  Future<File> _durableCopy(File file, String poemId, String kind) async {
+    try {
+      return await MediaStorageService.instance
+          .importFile(file, kind: kind, poemId: poemId);
+    } catch (e) {
+      _logger.info('⚠️ durable copy failed ($kind): $e — using original path');
+      return file;
+    }
+  }
+
+  /// مصغرات الصور — تُولَّد في isolate منفصل بعد حفظ القصيدة محليًا
+  /// وتُسجَّل في طابور الرفع كـ'thumbnail' (SHA-256 يمنع التكرار).
+  /// نار-وانسى: لا تحجب مسار النشر؛ الفشل صامت ومقصود.
+  Future<void> _generatePhotoThumbnailsInBackground(String poemId) async {
+    for (final file in _imageFiles) {
+      try {
+        final thumb = await ImageThumbnailService.instance
+            .generateThumbnail(file, poemId: poemId);
+        if (thumb == null) continue;
+        await ServiceLocator.instance.mediaUploadManager.enqueue(
+          poemId: poemId,
+          localPath: thumb.path,
+          mediaType: 'thumbnail',
+          fileSize: await thumb.length(),
+        );
+      } catch (e) {
+        _logger.info('⚠️ Photo thumbnail failed for ${file.path}: $e');
+      }
+    }
+  }
+
+  /// صورة مصغرة دائمة للفيديو (نفس الملف المحلي بعد نسخة durable) —
+  /// يُرجع المسار أو null عند الفشل دون مقاطعة النشر.
+  Future<String?> _prepareVideoThumbnail(String videoPath, String poemId,
+      {String? preferred}) async {
+    try {
+      // غلاف مختار في المحرر — أولوية على التوليد التلقائي
+      if (preferred != null && preferred.isNotEmpty) {
+        final src = File(preferred);
+        if (await src.exists()) {
+          final ext = MediaLimits.extensionOf(preferred);
+          final durable = await MediaStorageService.instance.importFile(
+            src,
+            kind: 'thumbnail',
+            poemId: poemId,
+            fileName: '${poemId}_cover.${ext.isEmpty ? 'jpg' : ext}',
+          );
+          return durable.path;
+        }
+      }
+      final thumb =
+          await _videoCompressionService.generateThumbnail(File(videoPath));
+      if (thumb == null) return null;
+      final durable = await MediaStorageService.instance
+          .importFile(thumb, kind: 'thumbnail', poemId: poemId);
+      return durable.path;
+    } catch (_) {
+      return null;
+    }
   }
 
   String _formatVideoSize(int bytes) {
@@ -111,7 +208,6 @@ class _CreatePoemScreenState extends State<CreatePoemScreen> {
                 content: Text(
                   '✅ تم التسجيل بنجاح (${recording.readableSize})',
                 ),
-                backgroundColor: Colors.green,
               ),
             );
           }
@@ -127,7 +223,6 @@ class _CreatePoemScreenState extends State<CreatePoemScreen> {
             ScaffoldMessenger.of(context).showSnackBar(
               const SnackBar(
                 content: Text('❌ فشل في بدء التسجيل'),
-                backgroundColor: Colors.red,
               ),
             );
           }
@@ -143,45 +238,285 @@ class _CreatePoemScreenState extends State<CreatePoemScreen> {
     }
   }
 
-  Future<void> _uploadAudio(String poemId) async {
-    if (_recordedAudio == null) return;
+  // ── الصور ──────────────────────────────────────────────────────────
 
+  Future<void> _pickImages() async {
+    final remaining = MediaLimits.imageMaxCount - _imageFiles.length;
+    if (remaining <= 0) {
+      _showErrorDialog(
+          'الحد الأقصى ${MediaLimits.imageMaxCount} صور للمنشور الواحد');
+      return;
+    }
     try {
-      final audioFile = File(_recordedAudio!.filePath);
-      if (!await audioFile.exists()) {
-        throw Exception('ملف الصوت غير موجود');
-      }
-
-      final audioUrl = await _audioUploadService.uploadAudio(
-        audioFile,
-        poemId,
-        onProgress: (progress) {
-          if (mounted) {
-            setState(() {
-              _audioUploadProgress = progress;
-            });
-          }
-        },
+      final picked = await ImagePicker().pickMultiImage(
+        maxWidth: 2048,
+        imageQuality: 82,
+        limit: remaining,
       );
-
-      if (mounted) {
-        setState(() {
-          _uploadedAudioUrl = audioUrl;
-        });
+      for (final xFile in picked) {
+        final file = File(xFile.path);
+        final validation = await MediaLimits.validateImage(file);
+        if (!validation.isValid) {
+          if (mounted) {
+            ScaffoldMessenger.of(context).showSnackBar(
+              SnackBar(content: Text(validation.errors.join('\n'))),
+            );
+          }
+          continue;
+        }
+        // نسخة دائمة فوراً: مسار المنتقي المؤقت قد يُمسح بإغلاق التطبيق
+        // قبل الرفع — المسودة والرفع المؤجل يستخدمان الدائم فقط.
+        final durable = await MediaStorageService.instance
+            .importFile(file, kind: 'image');
+        if (mounted) setState(() => _imageFiles.add(durable));
       }
-
-      _logger.info('✅ Audio uploaded: $audioUrl');
     } catch (e) {
-      _logger.error('❌ Error uploading audio', e);
+      _logger.error('❌ Error picking images', e);
+      if (mounted) _showErrorDialog('خطأ في اختيار الصور: $e');
+    }
+  }
+
+  void _removeImageAt(int index) {
+    setState(() => _imageFiles.removeAt(index));
+  }
+
+  void _moveImage(int index, int delta) {
+    final target = index + delta;
+    if (target < 0 || target >= _imageFiles.length) return;
+    setState(() {
+      final file = _imageFiles.removeAt(index);
+      _imageFiles.insert(target, file);
+    });
+  }
+
+  // ── المسودة ─────────────────────────────────────────────────────────
+
+  Future<DraftModel?> _currentDraft() async {
+    try {
+      final drafts =
+          await ServiceLocator.instance.miscRepository.watchDrafts().first;
+      for (final d in drafts) {
+        if (d.id == _draftId) return d;
+      }
+    } catch (_) {}
+    return null;
+  }
+
+  Future<void> _saveDraft() async {
+    final user = context.read<AuthProvider>().currentUser;
+    if (user == null) {
+      _showErrorDialog('يجب تسجيل الدخول أولاً لحفظ المسودة');
+      return;
+    }
+    try {
+      final existing = await _currentDraft();
+      final now = DateTime.now();
+      final draft = DraftModel(
+        id: _draftId,
+        userId: user.id,
+        title: _titleController.text.trim(),
+        content: _contentController.text.trim(),
+        poemType: selectedType,
+        mediaPath: jsonEncode({
+          'v': 1,
+          'video': _selectedVideoFile?.path,
+          'audio': _recordedAudio?.filePath,
+          'images': _imageFiles.map((f) => f.path).toList(),
+          'tags': _tagsController.text,
+        }),
+        createdAt: existing?.createdAt ?? now,
+        updatedAt: now,
+      );
+      await ServiceLocator.instance.miscRepository.saveDraft(draft);
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(
-            content: Text('فشل رفع الملف الصوتي: $e'),
-            backgroundColor: Colors.red,
-          ),
+          const SnackBar(content: Text('تم حفظ المسودة على جهازك')),
         );
       }
+    } catch (e) {
+      if (mounted) _showErrorDialog('فشل حفظ المسودة: $e');
     }
+  }
+
+  Future<void> _restoreDraft() async {
+    final draft = await _currentDraft();
+    if (draft == null || !mounted) return;
+    if (_titleController.text.isNotEmpty ||
+        _contentController.text.isNotEmpty) {
+      return;
+    }
+
+    String? videoPath;
+    String? audioPath;
+    var imagePaths = <String>[];
+    try {
+      final decoded = jsonDecode(draft.mediaPath ?? '');
+      if (decoded is Map<String, dynamic>) {
+        videoPath = decoded['video'] as String?;
+        audioPath = decoded['audio'] as String?;
+        final imgs = decoded['images'];
+        if (imgs is List) {
+          imagePaths = imgs.whereType<String>().toList();
+        }
+        final tags = decoded['tags'] as String?;
+        if (tags != null && tags.isNotEmpty) {
+          _tagsController.text = tags;
+        }
+      } else if (draft.mediaPath != null) {
+        // توافق: مسار نصي قديم = ملف وسائط وحيد
+        videoPath = draft.mediaPath;
+      }
+    } catch (_) {
+      videoPath = draft.mediaPath;
+    }
+
+    _titleController.text = draft.title;
+    _contentController.text = draft.content;
+    if (poemTypes.contains(draft.poemType)) {
+      selectedType = draft.poemType;
+    }
+
+    var restoredAnyMedia = false;
+    if (videoPath != null && await File(videoPath).exists()) {
+      _selectedVideoFile = File(videoPath);
+      hasVideo = true;
+      restoredAnyMedia = true;
+    }
+    if (audioPath != null && await File(audioPath).exists()) {
+      _recordedAudio = AudioRecording(
+        id: 'restored_audio',
+        filePath: audioPath,
+        duration: Duration.zero,
+        createdAt: DateTime.now(),
+        fileName: audioPath.split('/').last,
+      );
+      hasRecordedAudio = true;
+      hasAudio = true;
+      restoredAnyMedia = true;
+    }
+    for (final path in imagePaths) {
+      if (await File(path).exists()) {
+        _imageFiles.add(File(path));
+        restoredAnyMedia = true;
+      }
+    }
+
+    if (!mounted) return;
+    setState(() {});
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(
+        content: Text(restoredAnyMedia
+            ? 'تمت استعادة مسودتك مع وسائطها'
+            : 'تمت استعادة مسودة سابقة'),
+        action: SnackBarAction(
+          label: 'مسح المسودة',
+          onPressed: () async {
+            await ServiceLocator.instance.miscRepository
+                .deleteDraft(_draftId);
+            if (!mounted) return;
+            setState(() {
+              _titleController.clear();
+              _contentController.clear();
+              _tagsController.clear();
+              _selectedVideoFile = null;
+              _compressedVideoFile = null;
+              _videoCoverPath = null;
+              hasVideo = false;
+              _recordedAudio = null;
+              hasRecordedAudio = false;
+              hasAudio = false;
+              _imageFiles.clear();
+            });
+          },
+        ),
+      ),
+    );
+  }
+
+  // ── معاينة ──────────────────────────────────────────────────────────
+
+  void _showPreview() {
+    showDialog<void>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('معاينة المنشور'),
+        content: SingleChildScrollView(
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Text(
+                _titleController.text.trim().isEmpty
+                    ? '(عنوان فارغ)'
+                    : _titleController.text.trim(),
+                style: const TextStyle(
+                  fontFamily: 'Amiri',
+                  fontSize: 20,
+                  fontWeight: FontWeight.bold,
+                ),
+              ),
+              const SizedBox(height: 12),
+              Text(
+                _contentController.text.trim().isEmpty
+                    ? '(محتوى فارغ)'
+                    : _contentController.text.trim(),
+                style: const TextStyle(fontFamily: 'Amiri', fontSize: 16),
+              ),
+              if (_imageFiles.isNotEmpty) ...[
+                const SizedBox(height: 16),
+                GridView.builder(
+                  shrinkWrap: true,
+                  physics: const NeverScrollableScrollPhysics(),
+                  gridDelegate:
+                      const SliverGridDelegateWithFixedCrossAxisCount(
+                    crossAxisCount: 3,
+                    crossAxisSpacing: 8,
+                    mainAxisSpacing: 8,
+                  ),
+                  itemCount: _imageFiles.length,
+                  itemBuilder: (context, i) => ClipRRect(
+                    borderRadius: BorderRadius.circular(10),
+                    child: Image.file(_imageFiles[i], fit: BoxFit.cover),
+                  ),
+                ),
+              ],
+              if (hasVideo && _selectedVideoFile != null) ...[
+                const SizedBox(height: 12),
+                Row(
+                  children: [
+                    const Icon(Icons.videocam, size: 18),
+                    const SizedBox(width: 8),
+                    Expanded(
+                      child: Text(
+                        'فيديو: ${_selectedVideoFile!.path.split('/').last} '
+                        '(${_formatVideoSize(_selectedVideoFile!.lengthSync())})',
+                        overflow: TextOverflow.ellipsis,
+                      ),
+                    ),
+                  ],
+                ),
+              ],
+              if (_recordedAudio != null) ...[
+                const SizedBox(height: 12),
+                Row(
+                  children: [
+                    const Icon(Icons.mic, size: 18),
+                    const SizedBox(width: 8),
+                    Text('تسجيل صوتي (${_recordedAudio!.readableSize})'),
+                  ],
+                ),
+              ],
+            ],
+          ),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(ctx),
+            child: const Text('إغلاق'),
+          ),
+        ],
+      ),
+    );
   }
 
   void _showVideoSourceDialog() {
@@ -221,37 +556,32 @@ class _CreatePoemScreenState extends State<CreatePoemScreen> {
           ScaffoldMessenger.of(context).showSnackBar(
             SnackBar(
               content: Text('❌ خطأ: $errors'),
-              backgroundColor: Colors.red,
             ),
           );
         }
         return;
       }
 
-      if (mounted) {
-        showDialog(
-          context: context,
-          builder: (context) => VideoPreviewDialog(
-            videoFile: result.videoFile,
-            videoName: result.fileName,
-            videoSizeBytes: result.fileSizeBytes,
-            onConfirm: () {
-              Navigator.pop(context);
-              _confirmVideoSelection(result.videoFile, result.fileSizeInMB);
-            },
-            onCancel: () {
-              Navigator.pop(context);
-            },
-          ),
-        );
-      }
+      // نسخة دائمة قبل المحرر — مسار الكاميرا/المعرض المؤقت لا يُعتمد.
+      final durable = await MediaStorageService.instance.importFile(
+        result.videoFile,
+        kind: 'video',
+      );
+      if (!mounted) return;
+      final edit = await Navigator.of(context).push<VideoEditResult>(
+        MaterialPageRoute(
+          fullscreenDialog: true,
+          builder: (_) => VideoPrePublishScreen(videoFile: durable),
+        ),
+      );
+      if (edit == null || !mounted) return; // ألغى المحرر — لا شيء يُختار
+      await _applyVideoEditResult(edit);
     } catch (e) {
       _logger.error('❌ Error picking video', e);
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
           SnackBar(
             content: Text('خطأ في اختيار الفيديو: $e'),
-            backgroundColor: Colors.red,
           ),
         );
       }
@@ -262,146 +592,52 @@ class _CreatePoemScreenState extends State<CreatePoemScreen> {
     _showVideoSourceDialog();
   }
 
-  void _confirmVideoSelection(File videoFile, String sizeInMB) {
+  /// تطبيق نتيجة محرر ما قبل النشر: الملف المعتمد (مضغوط/مقصوص أو
+  /// الأصلي) يُنسخ دائمًا قبل الرفع، ويُستلم الغلاف المختار إن وجد.
+  Future<void> _applyVideoEditResult(VideoEditResult edit) async {
+    final working = edit.workingFile;
+    final durable = working.path.contains('qased_media')
+        ? working
+        : await MediaStorageService.instance
+            .importFile(working, kind: 'video');
+    if (!mounted) return;
     setState(() {
-      _selectedVideoFile = videoFile;
+      _selectedVideoFile = durable;
+      // المخرج معتمد ومضغوط/مقصوص — تخطي خطوة ضغط لاحقة
+      _compressedVideoFile = durable;
+      _videoCoverPath = edit.coverPath;
       hasVideo = true;
       _uploadedVideoUrl = null;
       _videoUploadProgress = 0.0;
-      _compressedVideoFile = null;
     });
-
-    if (mounted) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(
-          content: Text('✅ تم اختيار الفيديو ($sizeInMB MB)'),
-          backgroundColor: Colors.green,
+    // تنظيف كاش الحزمة (مخرجات الضغط الوسيطة + إطارات المعاينة) بعد
+    // الاستعادة الدائمة — لا يُمس مجلد qased_media ولا ملفات المستخدم.
+    try {
+      await _videoCompressionService.deleteAllCache();
+    } catch (_) {}
+    final sizeMb = (await durable.length() / (1024 * 1024)).toStringAsFixed(1);
+    if (!mounted) return;
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(
+        content: Text(
+          edit.trimmed
+              ? '✅ تم تجهيز الفيديو (قص + جودة ${_qualityLabel(edit.quality)}) — $sizeMb MB'
+              : '✅ تم تجهيز الفيديو (جودة ${_qualityLabel(edit.quality)}) — $sizeMb MB',
         ),
-      );
-    }
-
-    _compressVideo();
+      ),
+    );
   }
 
-  Future<void> _compressVideo() async {
-    if (_selectedVideoFile == null) return;
-
-    if (mounted) {
-      showDialog(
-        context: context,
-        barrierDismissible: false,
-        builder: (context) {
-          return VideoCompressionDialog(
-            originalSize: _formatVideoSize(_selectedVideoFile!.lengthSync()),
-            onCancel: () {
-              _videoCompressionService.cancelCompression();
-              if (mounted) {
-                setState(() {
-                  _selectedVideoFile = null;
-                  hasVideo = false;
-                  _compressedVideoFile = null;
-                });
-              }
-            },
-          );
-        },
-      );
-    }
-
-    try {
-      final result = await _videoCompressionService.compressVideo(
-        _selectedVideoFile!,
-        quality: CompressionQuality.medium,
-        onProgress: (progress) {
-          if (mounted) {
-            setState(() {});
-          }
-        },
-      );
-
-      if (result != null && mounted) {
-        setState(() {
-          _compressedVideoFile = result.compressedFile;
-        });
-
-        Navigator.pop(context);
-
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(
-            content: Text(
-              '✅ تم ضغط الفيديو بنجاح\n'
-              'من ${result.originalSizeString} إلى ${result.compressedSizeString}\n'
-              'تقليل ${result.compressionRatio.toStringAsFixed(1)}%',
-            ),
-            backgroundColor: Colors.green,
-            duration: const Duration(seconds: 3),
-          ),
-        );
-
-        _logger.info(
-          '✅ Video compressed: ${result.originalSizeString} → ${result.compressedSizeString}',
-        );
-      }
-    } catch (e) {
-      if (mounted) {
-        Navigator.pop(context);
-
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(
-            content: Text('⚠️ فشل ضغط الفيديو، سيتم استخدام الملف الأصلي'),
-            backgroundColor: Colors.orange,
-          ),
-        );
-
-        _logger.warning('⚠️ Video compression failed: $e, using original file');
-      }
-    }
-  }
-
-  Future<void> _uploadVideo(String poemId) async {
-    if (_selectedVideoFile == null) return;
-
-    try {
-      final videoFileToUpload = _compressedVideoFile ?? _selectedVideoFile;
-      final isCompressed = _compressedVideoFile != null;
-
-      _logger.info(
-        '📹 Starting video upload (${isCompressed ? 'compressed' : 'original'})',
-      );
-
-      final videoUrl = await _videoService.uploadVideo(
-        videoFileToUpload!,
-        poemId,
-        onProgress: (progress) {
-          if (mounted) {
-            setState(() {
-              _videoUploadProgress = progress;
-            });
-          }
-        },
-      );
-
-      if (mounted) {
-        setState(() {
-          _uploadedVideoUrl = videoUrl;
-        });
-      }
-
-      _logger.info('✅ Video uploaded: $videoUrl');
-    } catch (e) {
-      _logger.error('❌ Error uploading video', e);
-      if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(
-            content: Text('فشل رفع الفيديو: $e'),
-            backgroundColor: Colors.red,
-          ),
-        );
-      }
-    }
-  }
+  String _qualityLabel(CompressionQuality q) => switch (q) {
+        CompressionQuality.high => 'عالية',
+        CompressionQuality.medium => 'متوازنة',
+        CompressionQuality.low => 'اقتصادية',
+      };
 
   void _publishPoem() async {
+    // منع النشر المكرر حتى لو اسُتدعي برمجياً (الزر معطّل أصلاً أثناءه)
+    if (_isPublishing) return;
+
     if (_titleController.text.trim().isEmpty ||
         _contentController.text.trim().isEmpty) {
       _showErrorDialog('الرجاء إدخال عنوان القصيدة والمحتوى');
@@ -409,18 +645,33 @@ class _CreatePoemScreenState extends State<CreatePoemScreen> {
     }
 
     final authProvider = context.read<AuthProvider>();
-    if (authProvider.currentUser == null) {
+    final user = authProvider.currentUser;
+    if (user == null) {
       _showErrorDialog('يجب تسجيل الدخول أولاً');
       return;
     }
 
     setState(() => _isPublishing = true);
-
     _showPublishingDialog();
 
-    try {
-      final poemId = const Uuid().v4();
+    final poemId = const Uuid().v4();
+    final cancelToken = CancelToken();
+    _publishCancelToken = cancelToken;
+    final locator = ServiceLocator.instance;
+    final storage = StorageUploadService();
 
+    void stage(String text, double value) {
+      _publishStage.value = text;
+      _publishProgress.value = value.clamp(0.0, 1.0);
+    }
+
+    final failures = <String>[];
+    final imageUrls = <String>[];
+    final uploadedImageIndexes = <int>{};
+    String? videoUrl;
+    String? audioUrl;
+
+    try {
       PoemType poemType = PoemType.classical;
       if (selectedType.contains('حر')) {
         poemType = PoemType.free;
@@ -434,23 +685,15 @@ class _CreatePoemScreenState extends State<CreatePoemScreen> {
           .where((tag) => tag.isNotEmpty)
           .toList();
 
-      String? videoUrl;
-      if (hasVideo && _selectedVideoFile != null) {
-        await _uploadVideo(poemId);
-        videoUrl = _uploadedVideoUrl;
-      }
-
-      String? audioUrl;
-      if (hasAudio && _recordedAudio != null) {
-        await _uploadAudio(poemId);
-        audioUrl = _uploadedAudioUrl;
-      }
-
-      final poem = PoemModel(
+      // 1) حفظ محلي فوري (Local-First): القصيدة موجودة على الجهاز قبل
+      //    أي رفع — فلا ملفات سحابية يتيمة إن فشل الحفظ لاحقاً، وإغلاق
+      //    التطبيق أثناء الرفع لا يفقد المنشور.
+      stage('حفظ القصيدة على جهازك…', 0.02);
+      final basePoem = PoemModel(
         id: poemId,
-        poetId: authProvider.currentUser!.id,
-        poetName: authProvider.currentUser!.name,
-        poetImage: authProvider.currentUser!.avatar,
+        poetId: user.id,
+        poetName: user.name,
+        poetImage: user.avatar,
         title: _titleController.text.trim(),
         content: _contentController.text.trim(),
         poemType: poemType,
@@ -460,46 +703,210 @@ class _CreatePoemScreenState extends State<CreatePoemScreen> {
         commentsCount: 0,
         sharesCount: 0,
         viewsCount: 0,
-        audioUrl: audioUrl,
-        backgroundMusic: hasMusic ? 'music_placeholder_url' : null,
-        videoUrl: videoUrl,
+        audioUrl: null,
+        videoUrl: null,
+        images: const [],
       );
+      await locator.poemsRepository.createPoem(basePoem);
 
-      // Local-First: صف فوري في SQLite + طابور رفع تلقائي
-      await ServiceLocator.instance.poemsRepository.createPoem(poem);
+      // مصغرات الصور في الخلفية (لا تحجب الحفظ/الرفع)
+      unawaited(_generatePhotoThumbnailsInBackground(poemId).catchError((_) {}));
 
-      // وسائط لم تُرفع (أوفلاين أو فشل مؤقت) → رفع مؤجل تلقائي:
-      // المسار يُحفظ في SQLite (poem_media) ويرفع عند عودة الاتصال،
-      // ثم يُحدَّث صف القصيدة ويُرفع تحديثه عبر طابور المزامنة.
-      if (hasVideo &&
-          _selectedVideoFile != null &&
-          (videoUrl == null || videoUrl.isEmpty)) {
-        await ServiceLocator.instance.mediaUploadManager.enqueue(
+      // 2) الصور — رفع مباشر بتقدم حقيقي؛ الفشل يُرحَّل لمدير الرفع
+      for (var i = 0; i < _imageFiles.length; i++) {
+        if (cancelToken.isCancelled) {
+          throw const StorageUploadCancelledException();
+        }
+        final file = _imageFiles[i];
+        stage('رفع الصور (${i + 1}/${_imageFiles.length})…',
+            0.05 + 0.5 * (i / _imageFiles.length));
+        try {
+          final url = await storage.upload(
+            file: file,
+            folder: 'media/image/$poemId',
+            stableName:
+                '${poemId}_img${i}_${file.path.split('/').last}',
+            cancelToken: cancelToken,
+            onProgress: (p) => stage(
+                'رفع الصور (${i + 1}/${_imageFiles.length})…',
+                0.05 + 0.5 * ((i + p) / _imageFiles.length)),
+          );
+          imageUrls.add(url);
+          uploadedImageIndexes.add(i);
+        } on StorageUploadCancelledException {
+          rethrow;
+        } catch (e) {
+          failures.add('صورة');
+          final durable = await _durableCopy(file, poemId, 'image');
+          await locator.mediaUploadManager.enqueue(
+            poemId: poemId,
+            localPath: durable.path,
+            mediaType: 'image',
+            fileSize: await durable.length(),
+          );
+        }
+      }
+
+      // 3) الفيديو (المضغوط إن وُجد) + صورة مصغرة بأفضل جهد
+      if (hasVideo && _selectedVideoFile != null) {
+        if (cancelToken.isCancelled) {
+          throw const StorageUploadCancelledException();
+        }
+        // مخرج الضغط في كاش الحزمة قد يُمسح — نسخة دائمة قبل الرفع/الإدراج.
+        final file = await MediaStorageService.instance.importFile(
+          _compressedVideoFile ?? _selectedVideoFile!,
+          kind: 'video',
           poemId: poemId,
-          localPath: _selectedVideoFile!.path,
-          mediaType: 'video',
-          fileSize: _selectedVideoFile!.lengthSync(),
+        );
+        stage('رفع الفيديو…', 0.58);
+        try {
+          final ext = MediaLimits.extensionOf(file.path);
+          videoUrl = await storage.upload(
+            file: file,
+            folder: 'videos/$poemId',
+            stableName: '${poemId}_video.${ext.isEmpty ? 'mp4' : ext}',
+            cancelToken: cancelToken,
+            onProgress: (p) => stage('رفع الفيديو…', 0.58 + 0.3 * p),
+          );
+          try {
+            final durableThumbPath = await _prepareVideoThumbnail(file.path, poemId, preferred: _videoCoverPath);
+            if (durableThumbPath != null && !cancelToken.isCancelled) {
+              final thumbUrl = await storage.upload(
+                file: File(durableThumbPath),
+                folder: 'media/thumbnail/$poemId',
+                stableName: '${poemId}_thumb.jpg',
+                cancelToken: cancelToken,
+              );
+              // ربط المصغر بالقصيدة محليًا: صف poem_media(thumbnail)
+              // فتصفير الحذف/الاستعادة يعمل ويبقى مرجعًا محليًا
+              await locator.poemsRepository.attachThumbnailRow(
+                poemId: poemId,
+                localPath: durableThumbPath,
+                remoteUrl: thumbUrl,
+              );
+            }
+          } catch (_) {
+            // الصورة المصغرة تحسين اختياري — لا يحجب النشر
+          }
+        } on StorageUploadCancelledException {
+          rethrow;
+        } catch (e) {
+          failures.add('الفيديو');
+          final thumbPath = await _prepareVideoThumbnail(file.path, poemId, preferred: _videoCoverPath);
+          await locator.mediaUploadManager.enqueue(
+            poemId: poemId,
+            localPath: file.path,
+            mediaType: 'video',
+            fileSize: await file.length(),
+            thumbnailPath: thumbPath,
+          );
+        }
+      }
+
+      // 4) الصوت
+      if (hasAudio && _recordedAudio != null) {
+        if (cancelToken.isCancelled) {
+          throw const StorageUploadCancelledException();
+        }
+        final file = await MediaStorageService.instance.importFile(
+          File(_recordedAudio!.filePath),
+          kind: 'audio',
+          poemId: poemId,
+        );
+        stage('رفع التسجيل الصوتي…', 0.9);
+        try {
+          final ext = MediaLimits.extensionOf(file.path);
+          audioUrl = await storage.upload(
+            file: file,
+            folder: 'audios/$poemId',
+            stableName: '${poemId}_audio.${ext.isEmpty ? 'm4a' : ext}',
+            cancelToken: cancelToken,
+            onProgress: (p) =>
+                stage('رفع التسجيل الصوتي…', 0.9 + 0.08 * p),
+          );
+        } on StorageUploadCancelledException {
+          rethrow;
+        } catch (e) {
+          failures.add('التسجيل الصوتي');
+          await locator.mediaUploadManager.enqueue(
+            poemId: poemId,
+            localPath: file.path,
+            mediaType: 'audio',
+          );
+        }
+      }
+
+      // 5) ربط الروابط المرفوعة بالقصيدة المحفوظة (تحديث مزامنة لاحق)
+      stage('إنهاء…', 0.99);
+      if (imageUrls.isNotEmpty || videoUrl != null || audioUrl != null) {
+        await locator.poemsRepository.updatePoem(
+          basePoem.copyWith(
+            images: imageUrls,
+            videoUrl: videoUrl,
+            audioUrl: audioUrl,
+          ),
         );
       }
-      if (hasAudio &&
-          _recordedAudio != null &&
-          (audioUrl == null || audioUrl.isEmpty)) {
-        await ServiceLocator.instance.mediaUploadManager.enqueue(
-          poemId: poemId,
-          localPath: _recordedAudio!.filePath,
-          mediaType: 'audio',
-        );
-      }
+
+      try {
+        await locator.miscRepository.deleteDraft(_draftId);
+      } catch (_) {}
 
       if (mounted) {
         Navigator.pop(context);
         setState(() => _isPublishing = false);
-
-        _showSuccessDialog();
-
-        Future.delayed(const Duration(seconds: 3), () {
-          if (mounted) Navigator.pop(context);
-        });
+        if (failures.isNotEmpty) {
+          _showErrorDialog(
+              'نُشرت القصيدة، وستُرفع (${failures.join('، ')}) تلقائياً عند توفر الاتصال');
+        } else {
+          _showSuccessDialog();
+          Future.delayed(const Duration(seconds: 3), () {
+            if (mounted) Navigator.pop(context);
+          });
+        }
+      }
+    } on StorageUploadCancelledException {
+      // إلغاء المستخدم: القصيدة محفوظة محلياً أصلاً؛ جدولة ما لم يُرفع
+      try {
+        for (var i = 0; i < _imageFiles.length; i++) {
+          if (!uploadedImageIndexes.contains(i)) {
+            final durable = await _durableCopy(_imageFiles[i], poemId, 'image');
+            await locator.mediaUploadManager.enqueue(
+              poemId: poemId,
+              localPath: durable.path,
+              mediaType: 'image',
+              fileSize: await durable.length(),
+            );
+          }
+        }
+        if (hasVideo && _selectedVideoFile != null && videoUrl == null) {
+          final file = _compressedVideoFile ?? _selectedVideoFile!;
+          final thumbPath = await _prepareVideoThumbnail(file.path, poemId, preferred: _videoCoverPath);
+          await locator.mediaUploadManager.enqueue(
+            poemId: poemId,
+            localPath: file.path,
+            mediaType: 'video',
+            fileSize: await file.length(),
+            thumbnailPath: thumbPath,
+          );
+        }
+        if (hasAudio && _recordedAudio != null && audioUrl == null) {
+          await locator.mediaUploadManager.enqueue(
+            poemId: poemId,
+            localPath: _recordedAudio!.filePath,
+            mediaType: 'audio',
+          );
+        }
+      } catch (_) {}
+      if (mounted) {
+        Navigator.pop(context);
+        setState(() => _isPublishing = false);
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(
+            content: Text(
+                'أُلغي الرفع — قصيدتك محفوظة على جهازك وستُزامن وسائطها لاحقاً'),
+          ),
+        );
       }
     } catch (e) {
       if (mounted) {
@@ -508,6 +915,8 @@ class _CreatePoemScreenState extends State<CreatePoemScreen> {
         _showErrorDialog('فشل نشر القصيدة: $e');
       }
       _logger.error('❌ Error publishing poem', e);
+    } finally {
+      _publishCancelToken = null;
     }
   }
 
@@ -528,45 +937,65 @@ class _CreatePoemScreenState extends State<CreatePoemScreen> {
   }
 
   void _showPublishingDialog() {
-    showDialog(
+    _publishStage.value = 'جاري نشر قصيدتك…';
+    _publishProgress.value = 0;
+    showDialog<void>(
       context: context,
       barrierDismissible: false,
       builder: (context) => Dialog(
         shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
         child: Padding(
-          padding: const EdgeInsets.symmetric(vertical: 40, horizontal: 24),
+          padding: const EdgeInsets.symmetric(vertical: 32, horizontal: 24),
           child: Column(
             mainAxisSize: MainAxisSize.min,
             children: [
-              SizedBox(
-                width: 60,
-                height: 60,
-                child: CircularProgressIndicator(
-                  valueColor: AlwaysStoppedAnimation<Color>(
-                    AppColors.primaryGold,
-                  ),
-                  strokeWidth: 4,
-                ),
+              ValueListenableBuilder<double>(
+                valueListenable: _publishProgress,
+                builder: (context, progress, _) {
+                  return SizedBox(
+                    width: 72,
+                    height: 72,
+                    child: Stack(
+                      alignment: Alignment.center,
+                      children: [
+                        CircularProgressIndicator(
+                          value: progress > 0 ? progress : null,
+                          strokeWidth: 4,
+                          valueColor: AlwaysStoppedAnimation<Color>(
+                            context.brandTextColor,
+                          ),
+                        ),
+                        Text(
+                          '${(progress * 100).toStringAsFixed(0)}%',
+                          style: TextStyle(
+                            fontSize: 13,
+                            fontWeight: FontWeight.w700,
+                            color: context.brandTextColor,
+                          ),
+                        ),
+                      ],
+                    ),
+                  );
+                },
               ),
-              const SizedBox(height: 24),
-              const Text(
-                'جاري نشر قصيدتك...',
-                style: TextStyle(
-                  fontSize: 18,
-                  fontWeight: FontWeight.bold,
-                ),
-                textAlign: TextAlign.center,
-              ),
-              const SizedBox(height: 12),
-              Builder(
-                builder: (ctx) => Text(
-                  'يرجى الانتظار',
-                  style: TextStyle(
-                    fontSize: 14,
-                    color: ctx.secondaryText,
-                  ),
+              const SizedBox(height: 20),
+              ValueListenableBuilder<String>(
+                valueListenable: _publishStage,
+                builder: (context, stage, _) => Text(
+                  stage,
                   textAlign: TextAlign.center,
+                  style: TextStyle(
+                    fontSize: 15,
+                    fontWeight: FontWeight.w600,
+                    color: context.primaryText,
+                  ),
                 ),
+              ),
+              const SizedBox(height: 16),
+              TextButton.icon(
+                onPressed: () => _publishCancelToken?.cancel('user_cancel'),
+                icon: const Icon(Icons.cancel_outlined),
+                label: const Text('إلغاء الرفع'),
               ),
             ],
           ),
@@ -591,28 +1020,28 @@ class _CreatePoemScreenState extends State<CreatePoemScreen> {
                 height: 80,
                 decoration: BoxDecoration(
                   shape: BoxShape.circle,
-                  gradient: AppColors.goldGradient,
+                  gradient: context.brandGradient,
                 ),
-                child: const Icon(
+                child: Icon(
                   Icons.check_rounded,
-                  color: Colors.white,
+                  color: context.brandOnGradientColor,
                   size: 40,
                 ),
               ),
               const SizedBox(height: 24),
-              const Text(
+              Text(
                 '✅ تم نشر القصيدة بنجاح!',
                 style: TextStyle(
                   fontSize: 20,
                   fontWeight: FontWeight.bold,
-                  color: Colors.green,
+                  color: context.successColor,
                 ),
                 textAlign: TextAlign.center,
               ),
               const SizedBox(height: 12),
               Builder(
                 builder: (ctx) => Text(
-                  'قصيدتك متاحة الآن للجميع',
+                  'يمكنك متابعتها الآن من الرئيسية',
                   style: TextStyle(
                     fontSize: 14,
                     color: ctx.secondaryText,
@@ -635,23 +1064,20 @@ class _CreatePoemScreenState extends State<CreatePoemScreen> {
 
   @override
   Widget build(BuildContext context) {
-    final isDark = Theme.of(context).brightness == Brightness.dark;
-
     return Directionality(
       textDirection: TextDirection.rtl,
       child: Scaffold(
-        backgroundColor: Theme.of(context).scaffoldBackgroundColor,
         body: CustomScrollView(
           slivers: [
             // AppBar مع تدرج ذهبي
             SliverAppBar(
               expandedHeight: 120,
               pinned: true,
-              backgroundColor: AppColors.primary,
+              backgroundColor: context.brandTextColor,
               flexibleSpace: FlexibleSpaceBar(
                 background: Container(
                   decoration: BoxDecoration(
-                    gradient: AppColors.goldGradient,
+                    gradient: context.brandGradient,
                   ),
                   child: Center(
                     child: FadeInDown(
@@ -662,13 +1088,13 @@ class _CreatePoemScreenState extends State<CreatePoemScreen> {
                           Icon(
                             Icons.edit_note_rounded,
                             size: 48,
-                            color: Colors.white.withValues(alpha: 0.9),
+                            color: context.brandOnGradientColor.withValues(alpha: 0.9),
                           ),
                           const SizedBox(height: 8),
-                          const Text(
+                          Text(
                             'نشر قصيدة جديدة',
                             style: TextStyle(
-                              color: Colors.white,
+                              color: context.brandOnGradientColor,
                               fontSize: 24,
                               fontWeight: FontWeight.bold,
                             ),
@@ -724,19 +1150,18 @@ class _CreatePoemScreenState extends State<CreatePoemScreen> {
                       child: Container(
                         padding: const EdgeInsets.symmetric(horizontal: 16),
                         decoration: BoxDecoration(
-                          color: Theme.of(context).colorScheme.surface,
+                          color: context.cardSurfaceColor,
                           borderRadius: BorderRadius.circular(16),
                           border: Border.all(
-                              color: AppColors.primary
-                                  .withValues(alpha: isDark ? 0.2 : 0.3)),
-                          boxShadow: [AppColors.cardShadow],
+                              color: context.borderStrongColor.withValues(alpha: 0.55)),
+                          boxShadow: [context.cardShadow],
                         ),
                         child: DropdownButtonHideUnderline(
                           child: DropdownButton<String>(
                             value: selectedType,
                             isExpanded: true,
                             icon: Icon(Icons.arrow_drop_down,
-                                color: AppColors.primary),
+                                color: context.brandTextColor),
                             style: TextStyle(
                               fontSize: 16,
                               color: context.primaryText,
@@ -793,16 +1218,15 @@ class _CreatePoemScreenState extends State<CreatePoemScreen> {
                       delay: const Duration(milliseconds: 800),
                       child: Container(
                         decoration: BoxDecoration(
-                          color: Theme.of(context).colorScheme.surface,
+                          color: context.cardSurfaceColor,
                           borderRadius: BorderRadius.circular(16),
                           border: Border.all(
                             color: hasAudio
-                                ? Colors.purple
-                                : AppColors.primary
-                                    .withValues(alpha: isDark ? 0.2 : 0.3),
+                                ? Theme.of(context).colorScheme.tertiary
+                                : context.borderStrongColor.withValues(alpha: 0.55),
                             width: 2,
                           ),
-                          boxShadow: [AppColors.cardShadow],
+                          boxShadow: [context.cardShadow],
                         ),
                         child: Padding(
                           padding: const EdgeInsets.all(16),
@@ -814,7 +1238,7 @@ class _CreatePoemScreenState extends State<CreatePoemScreen> {
                                   Icon(
                                     Icons.mic,
                                     color: hasAudio
-                                        ? Colors.purple
+                                        ? Theme.of(context).colorScheme.tertiary
                                         : context.secondaryText,
                                     size: 24,
                                   ),
@@ -851,10 +1275,10 @@ class _CreatePoemScreenState extends State<CreatePoemScreen> {
                                 Container(
                                   padding: const EdgeInsets.all(12),
                                   decoration: BoxDecoration(
-                                    color: Colors.purple.withValues(alpha: 0.1),
+                                    color: Theme.of(context).colorScheme.tertiary.withValues(alpha: 0.1),
                                     borderRadius: BorderRadius.circular(12),
                                     border: Border.all(
-                                        color: Colors.purple
+                                        color: Theme.of(context).colorScheme.tertiary
                                             .withValues(alpha: 0.3)),
                                   ),
                                   child: Column(
@@ -868,8 +1292,8 @@ class _CreatePoemScreenState extends State<CreatePoemScreen> {
                                                 ? Icons.check_circle
                                                 : Icons.mic_none,
                                             color: _uploadedAudioUrl != null
-                                                ? Colors.green
-                                                : Colors.purple,
+                                                ? context.successColor
+                                                : Theme.of(context).colorScheme.tertiary,
                                             size: 20,
                                           ),
                                           const SizedBox(width: 8),
@@ -887,15 +1311,15 @@ class _CreatePoemScreenState extends State<CreatePoemScreen> {
                                                     fontWeight: FontWeight.w600,
                                                     color: _uploadedAudioUrl !=
                                                             null
-                                                        ? Colors.green
-                                                        : Colors.purple,
+                                                        ? context.successColor
+                                                        : Theme.of(context).colorScheme.tertiary,
                                                   ),
                                                 ),
                                                 Text(
                                                   _recordedAudio!.readableSize,
                                                   style: TextStyle(
                                                     fontSize: 12,
-                                                    color: Colors.purple
+                                                    color: Theme.of(context).colorScheme.tertiary
                                                         .withValues(alpha: 0.7),
                                                   ),
                                                 ),
@@ -931,11 +1355,11 @@ class _CreatePoemScreenState extends State<CreatePoemScreen> {
                                             children: [
                                               LinearProgressIndicator(
                                                 value: _audioUploadProgress,
-                                                backgroundColor: Colors.purple
+                                                backgroundColor: Theme.of(context).colorScheme.tertiary
                                                     .withValues(alpha: 0.2),
                                                 valueColor:
-                                                    const AlwaysStoppedAnimation<
-                                                        Color>(Colors.purple),
+                                                    AlwaysStoppedAnimation<Color>(
+                                                        Theme.of(context).colorScheme.tertiary),
                                               ),
                                               const SizedBox(height: 4),
                                               Row(
@@ -967,14 +1391,14 @@ class _CreatePoemScreenState extends State<CreatePoemScreen> {
                                           child: Row(
                                             children: [
                                               Icon(Icons.check_circle,
-                                                  color: Colors.green,
+                                                  color: context.successColor,
                                                   size: 16),
                                               const SizedBox(width: 8),
                                               Text(
                                                 'تم رفع الملف الصوتي بنجاح',
-                                                style: const TextStyle(
+                                                style: TextStyle(
                                                     fontSize: 12,
-                                                    color: Colors.green),
+                                                    color: context.successColor),
                                               ),
                                             ],
                                           ),
@@ -1001,9 +1425,11 @@ class _CreatePoemScreenState extends State<CreatePoemScreen> {
                                       ),
                                       style: ElevatedButton.styleFrom(
                                         backgroundColor: isRecording
-                                            ? Colors.red
-                                            : Colors.purple,
-                                        foregroundColor: Colors.white,
+                                            ? Theme.of(context).colorScheme.errorContainer
+                                            : Theme.of(context).colorScheme.tertiaryContainer,
+                                        foregroundColor: isRecording
+                                            ? Theme.of(context).colorScheme.onErrorContainer
+                                            : Theme.of(context).colorScheme.onTertiaryContainer,
                                         padding: const EdgeInsets.symmetric(
                                             vertical: 12),
                                         shape: RoundedRectangleBorder(
@@ -1022,50 +1448,183 @@ class _CreatePoemScreenState extends State<CreatePoemScreen> {
 
                     const SizedBox(height: 24),
 
-                    // إضافة موسيقى خلفية
+                    // إضافة صور
                     FadeInUp(
-                      delay: const Duration(milliseconds: 900),
+                      delay: const Duration(milliseconds: 925),
                       child: Container(
                         decoration: BoxDecoration(
-                          color: Theme.of(context).colorScheme.surface,
+                          color: context.cardSurfaceColor,
                           borderRadius: BorderRadius.circular(16),
                           border: Border.all(
-                            color: hasMusic
-                                ? Colors.purple
-                                : AppColors.primary
-                                    .withValues(alpha: isDark ? 0.2 : 0.3),
+                            color: _imageFiles.isNotEmpty
+                                ? context.brandTextColor
+                                : context.borderStrongColor
+                                    .withValues(alpha: 0.55),
                             width: 2,
                           ),
-                          boxShadow: [AppColors.cardShadow],
+                          boxShadow: [context.cardShadow],
                         ),
-                        child: CheckboxListTile(
-                          value: hasMusic,
-                          onChanged: (value) {
-                            setState(() {
-                              hasMusic = value ?? false;
-                            });
-                          },
-                          title: Text(
-                            'إضافة موسيقى خلفية',
-                            style: TextStyle(
-                              fontSize: 16,
-                              fontWeight: FontWeight.bold,
-                              color: context.primaryText,
-                            ),
+                        child: Padding(
+                          padding: const EdgeInsets.all(16),
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Row(
+                                children: [
+                                  Icon(
+                                    Icons.image_outlined,
+                                    color: _imageFiles.isNotEmpty
+                                        ? context.brandTextColor
+                                        : context.secondaryText,
+                                    size: 24,
+                                  ),
+                                  const SizedBox(width: 12),
+                                  Expanded(
+                                    child: Column(
+                                      crossAxisAlignment:
+                                          CrossAxisAlignment.start,
+                                      children: [
+                                        Text(
+                                          'إضافة صور (اختياري)',
+                                          style: TextStyle(
+                                            fontSize: 16,
+                                            fontWeight: FontWeight.bold,
+                                            color: context.primaryText,
+                                          ),
+                                        ),
+                                        const SizedBox(height: 4),
+                                        Text(
+                                          'حتى ${MediaLimits.imageMaxCount} صور — تُعرض بترتيب اختيارها',
+                                          style: TextStyle(
+                                            fontSize: 12,
+                                            color: context.secondaryText,
+                                          ),
+                                        ),
+                                      ],
+                                    ),
+                                  ),
+                                ],
+                              ),
+                              if (_imageFiles.isNotEmpty) ...[
+                                const SizedBox(height: 16),
+                                GridView.builder(
+                                  shrinkWrap: true,
+                                  physics:
+                                      const NeverScrollableScrollPhysics(),
+                                  gridDelegate:
+                                      const SliverGridDelegateWithFixedCrossAxisCount(
+                                    crossAxisCount: 3,
+                                    crossAxisSpacing: 8,
+                                    mainAxisSpacing: 8,
+                                  ),
+                                  itemCount: _imageFiles.length,
+                                  itemBuilder: (context, index) {
+                                    return Stack(
+                                      fit: StackFit.expand,
+                                      children: [
+                                        ClipRRect(
+                                          borderRadius:
+                                              BorderRadius.circular(10),
+                                          child: Image.file(
+                                            _imageFiles[index],
+                                            fit: BoxFit.cover,
+                                          ),
+                                        ),
+                                        PositionedDirectional(
+                                          top: 2,
+                                          end: 2,
+                                          child: IconButton(
+                                            iconSize: 18,
+                                            padding: EdgeInsets.zero,
+                                            constraints:
+                                                const BoxConstraints.tightFor(
+                                                    width: 28, height: 28),
+                                            style: IconButton.styleFrom(
+                                              backgroundColor: context
+                                                  .semanticColors.mediaScrim
+                                                  .withValues(alpha: 0.6),
+                                              foregroundColor: context
+                                                  .mediaForegroundColor,
+                                            ),
+                                            icon: const Icon(Icons.close),
+                                            tooltip: 'إزالة',
+                                            onPressed: () =>
+                                                _removeImageAt(index),
+                                          ),
+                                        ),
+                                        PositionedDirectional(
+                                          bottom: 0,
+                                          start: 0,
+                                          child: Row(
+                                            mainAxisSize: MainAxisSize.min,
+                                            children: [
+                                              IconButton(
+                                                iconSize: 16,
+                                                padding: EdgeInsets.zero,
+                                                constraints:
+                                                    const BoxConstraints
+                                                            .tightFor(
+                                                        width: 26,
+                                                        height: 26),
+                                                style: IconButton.styleFrom(
+                                                  backgroundColor: context
+                                                      .semanticColors
+                                                      .mediaScrim
+                                                      .withValues(alpha: 0.6),
+                                                  foregroundColor: context
+                                                      .mediaForegroundColor,
+                                                ),
+                                                icon: const Icon(
+                                                    Icons.arrow_forward),
+                                                tooltip: 'تقديم',
+                                                onPressed: index == 0
+                                                    ? null
+                                                    : () =>
+                                                        _moveImage(index, -1),
+                                              ),
+                                              IconButton(
+                                                iconSize: 16,
+                                                padding: EdgeInsets.zero,
+                                                constraints:
+                                                    const BoxConstraints
+                                                            .tightFor(
+                                                        width: 26,
+                                                        height: 26),
+                                                style: IconButton.styleFrom(
+                                                  backgroundColor: context
+                                                      .semanticColors
+                                                      .mediaScrim
+                                                      .withValues(alpha: 0.6),
+                                                  foregroundColor: context
+                                                      .mediaForegroundColor,
+                                                ),
+                                                icon: const Icon(
+                                                    Icons.arrow_back),
+                                                tooltip: 'تأخير',
+                                                onPressed: index ==
+                                                        _imageFiles.length - 1
+                                                    ? null
+                                                    : () =>
+                                                        _moveImage(index, 1),
+                                              ),
+                                            ],
+                                          ),
+                                        ),
+                                      ],
+                                    );
+                                  },
+                                ),
+                              ],
+                              const SizedBox(height: 10),
+                              OutlinedButton.icon(
+                                onPressed: _isPublishing ? null : _pickImages,
+                                icon: const Icon(
+                                    Icons.add_photo_alternate_outlined),
+                                label: Text(
+                                    'اختيار صور (${_imageFiles.length}/${MediaLimits.imageMaxCount})'),
+                              ),
+                            ],
                           ),
-                          subtitle: Text(
-                            'اختر موسيقى مناسبة لقصيدتك',
-                            style: TextStyle(
-                              color: context.secondaryText,
-                            ),
-                          ),
-                          secondary: Icon(
-                            Icons.music_note,
-                            color: hasMusic
-                                ? Colors.purple
-                                : context.secondaryText,
-                          ),
-                          activeColor: Colors.purple,
                         ),
                       ),
                     ),
@@ -1077,16 +1636,15 @@ class _CreatePoemScreenState extends State<CreatePoemScreen> {
                       delay: const Duration(milliseconds: 950),
                       child: Container(
                         decoration: BoxDecoration(
-                          color: Theme.of(context).colorScheme.surface,
+                          color: context.cardSurfaceColor,
                           borderRadius: BorderRadius.circular(16),
                           border: Border.all(
                             color: hasVideo
-                                ? Colors.cyan
-                                : AppColors.primary
-                                    .withValues(alpha: isDark ? 0.2 : 0.3),
+                                ? context.infoColor
+                                : context.borderStrongColor.withValues(alpha: 0.55),
                             width: 2,
                           ),
-                          boxShadow: [AppColors.cardShadow],
+                          boxShadow: [context.cardShadow],
                         ),
                         child: Padding(
                           padding: const EdgeInsets.all(16),
@@ -1098,7 +1656,7 @@ class _CreatePoemScreenState extends State<CreatePoemScreen> {
                                   Icon(
                                     Icons.videocam,
                                     color: hasVideo
-                                        ? Colors.cyan
+                                        ? context.infoColor
                                         : context.secondaryText,
                                     size: 24,
                                   ),
@@ -1134,11 +1692,11 @@ class _CreatePoemScreenState extends State<CreatePoemScreen> {
                                 Container(
                                   padding: const EdgeInsets.all(12),
                                   decoration: BoxDecoration(
-                                    color: Colors.cyan.withValues(alpha: 0.1),
+                                    color: context.infoColor.withValues(alpha: 0.1),
                                     borderRadius: BorderRadius.circular(12),
                                     border: Border.all(
                                         color:
-                                            Colors.cyan.withValues(alpha: 0.3)),
+                                            context.infoColor.withValues(alpha: 0.3)),
                                   ),
                                   child: Column(
                                     crossAxisAlignment:
@@ -1146,15 +1704,33 @@ class _CreatePoemScreenState extends State<CreatePoemScreen> {
                                     children: [
                                       Row(
                                         children: [
-                                          Icon(
-                                            _uploadedVideoUrl != null
-                                                ? Icons.check_circle
-                                                : Icons.video_file,
-                                            color: _uploadedVideoUrl != null
-                                                ? Colors.green
-                                                : Colors.cyan,
-                                            size: 20,
-                                          ),
+                                          if (_videoCoverPath != null)
+                                            ClipRRect(
+                                              borderRadius:
+                                                  BorderRadius.circular(8),
+                                              child: Image.file(
+                                                File(_videoCoverPath!),
+                                                width: 44,
+                                                height: 58,
+                                                fit: BoxFit.cover,
+                                                // ملف الغلاف قد يُمسح — أيقونة بدل كسر
+                                                errorBuilder: (_, __, ___) =>
+                                                    const Icon(
+                                                  Icons.video_file,
+                                                  size: 20,
+                                                ),
+                                              ),
+                                            )
+                                          else
+                                            Icon(
+                                              _uploadedVideoUrl != null
+                                                  ? Icons.check_circle
+                                                  : Icons.video_file,
+                                              color: _uploadedVideoUrl != null
+                                                  ? context.successColor
+                                                  : context.infoColor,
+                                              size: 20,
+                                            ),
                                           const SizedBox(width: 8),
                                           Expanded(
                                             child: Column(
@@ -1170,8 +1746,8 @@ class _CreatePoemScreenState extends State<CreatePoemScreen> {
                                                     fontWeight: FontWeight.w600,
                                                     color: _uploadedVideoUrl !=
                                                             null
-                                                        ? Colors.green
-                                                        : Colors.cyan,
+                                                        ? context.successColor
+                                                        : context.infoColor,
                                                   ),
                                                 ),
                                                 FutureBuilder<int>(
@@ -1187,7 +1763,7 @@ class _CreatePoemScreenState extends State<CreatePoemScreen> {
                                                             snapshot.data!),
                                                         style: TextStyle(
                                                           fontSize: 12,
-                                                          color: Colors.cyan
+                                                          color: context.infoColor
                                                               .withValues(
                                                                   alpha: 0.7),
                                                         ),
@@ -1205,6 +1781,8 @@ class _CreatePoemScreenState extends State<CreatePoemScreen> {
                                               onPressed: () {
                                                 setState(() {
                                                   _selectedVideoFile = null;
+                                                  _compressedVideoFile = null;
+                                                  _videoCoverPath = null;
                                                   hasVideo = false;
                                                   _uploadedVideoUrl = null;
                                                   _videoUploadProgress = 0.0;
@@ -1229,11 +1807,11 @@ class _CreatePoemScreenState extends State<CreatePoemScreen> {
                                             children: [
                                               LinearProgressIndicator(
                                                 value: _videoUploadProgress,
-                                                backgroundColor: Colors.cyan
+                                                backgroundColor: context.infoColor
                                                     .withValues(alpha: 0.2),
                                                 valueColor:
-                                                    const AlwaysStoppedAnimation<
-                                                        Color>(Colors.cyan),
+                                                    AlwaysStoppedAnimation<Color>(
+                                                        context.infoColor),
                                               ),
                                               const SizedBox(height: 4),
                                               Row(
@@ -1265,14 +1843,14 @@ class _CreatePoemScreenState extends State<CreatePoemScreen> {
                                           child: Row(
                                             children: [
                                               Icon(Icons.check_circle,
-                                                  color: Colors.green,
+                                                  color: context.successColor,
                                                   size: 16),
                                               const SizedBox(width: 8),
                                               Text(
                                                 'تم رفع الفيديو بنجاح',
-                                                style: const TextStyle(
+                                                style: TextStyle(
                                                     fontSize: 12,
-                                                    color: Colors.green),
+                                                    color: context.successColor),
                                               ),
                                             ],
                                           ),
@@ -1290,8 +1868,8 @@ class _CreatePoemScreenState extends State<CreatePoemScreen> {
                                       icon: const Icon(Icons.video_library),
                                       label: const Text('اختر فيديو'),
                                       style: ElevatedButton.styleFrom(
-                                        backgroundColor: Colors.cyan,
-                                        foregroundColor: Colors.white,
+                                        backgroundColor: context.infoContainerColor,
+                                        foregroundColor: context.onInfoContainerColor,
                                         padding: const EdgeInsets.symmetric(
                                             vertical: 12),
                                         shape: RoundedRectangleBorder(
@@ -1342,16 +1920,16 @@ class _CreatePoemScreenState extends State<CreatePoemScreen> {
                             shape: RoundedRectangleBorder(
                               borderRadius: BorderRadius.circular(16),
                             ),
-                            disabledBackgroundColor: Colors.grey.shade300,
+                            disabledBackgroundColor: context.semanticColors.surfaceSubtle,
                           ),
                           child: Ink(
                             decoration: BoxDecoration(
                               gradient:
-                                  _isPublishing ? null : AppColors.goldGradient,
+                                  _isPublishing ? null : context.brandGradient,
                               color:
-                                  _isPublishing ? Colors.grey.shade300 : null,
+                                  _isPublishing ? context.semanticColors.surfaceSubtle : null,
                               borderRadius: BorderRadius.circular(16),
-                              boxShadow: [AppColors.goldShadow],
+                              boxShadow: [context.subtleShadow],
                             ),
                             child: Container(
                               alignment: Alignment.center,
@@ -1367,32 +1945,35 @@ class _CreatePoemScreenState extends State<CreatePoemScreen> {
                                             strokeWidth: 2,
                                             valueColor:
                                                 AlwaysStoppedAnimation<Color>(
-                                              AppColors.primaryGold,
+                                              context.brandTextColor,
                                             ),
                                           ),
                                         ),
-                                        SizedBox(width: 12),
+                                        const SizedBox(width: 12),
                                         Text(
                                           'جاري النشر...',
                                           style: TextStyle(
-                                            color: Colors.grey.shade700,
+                                            color: context.secondaryText,
                                             fontSize: 18,
                                             fontWeight: FontWeight.bold,
                                           ),
                                         ),
                                       ],
                                     )
-                                  : const Row(
+                                  : Row(
                                       mainAxisAlignment:
                                           MainAxisAlignment.center,
                                       children: [
-                                        Icon(Icons.publish,
-                                            color: Colors.white, size: 24),
-                                        SizedBox(width: 12),
+                                        Icon(
+                                          Icons.publish,
+                                          color: context.brandOnGradientColor,
+                                          size: 24,
+                                        ),
+                                        const SizedBox(width: 12),
                                         Text(
                                           'نشر القصيدة',
                                           style: TextStyle(
-                                            color: Colors.white,
+                                            color: context.brandOnGradientColor,
                                             fontSize: 18,
                                             fontWeight: FontWeight.bold,
                                           ),
@@ -1403,6 +1984,29 @@ class _CreatePoemScreenState extends State<CreatePoemScreen> {
                           ),
                         ),
                       ),
+                    ),
+
+                    const SizedBox(height: 12),
+
+                    // حفظ مسودة / معاينة
+                    Row(
+                      children: [
+                        Expanded(
+                          child: OutlinedButton.icon(
+                            onPressed: _isPublishing ? null : _saveDraft,
+                            icon: const Icon(Icons.save_outlined),
+                            label: const Text('حفظ مسودة'),
+                          ),
+                        ),
+                        const SizedBox(width: 12),
+                        Expanded(
+                          child: OutlinedButton.icon(
+                            onPressed: _isPublishing ? null : _showPreview,
+                            icon: const Icon(Icons.preview_outlined),
+                            label: const Text('معاينة'),
+                          ),
+                        ),
+                      ],
                     ),
 
                     const SizedBox(height: 32),
@@ -1417,32 +2021,23 @@ class _CreatePoemScreenState extends State<CreatePoemScreen> {
   }
 
   Widget _buildSectionTitle(String title, IconData icon) {
-    final isDark = Theme.of(context).brightness == Brightness.dark;
+    final semantic = context.semanticColors;
 
     return Row(
       children: [
         Container(
           padding: const EdgeInsets.all(8),
           decoration: BoxDecoration(
-            gradient: AppColors.goldGradient,
+            gradient: context.brandGradient,
             borderRadius: BorderRadius.circular(8),
           ),
-          child: Icon(icon, color: Colors.white, size: 20),
+          child: Icon(icon, color: semantic.brandOnGradient, size: 20),
         ),
         const SizedBox(width: 12),
         Text(
           title,
           style: Theme.of(context).textTheme.titleLarge?.copyWith(
-                    color: isDark
-                        ? Colors.white.withValues(alpha: 0.95)
-                        : AppColors.textDark,
-                  ) ??
-              TextStyle(
-                fontSize: 18,
-                fontWeight: FontWeight.bold,
-                color: isDark
-                    ? Colors.white.withValues(alpha: 0.95)
-                    : AppColors.textDark,
+                color: semantic.textPrimary,
               ),
         ),
       ],
@@ -1455,13 +2050,17 @@ class _CreatePoemScreenState extends State<CreatePoemScreen> {
     required int maxLines,
     String? fontFamily,
   }) {
-    final isDark = Theme.of(context).brightness == Brightness.dark;
+    final semantic = context.semanticColors;
+    final scheme = Theme.of(context).colorScheme;
+    final textColor =
+        fontFamily == 'Amiri' ? semantic.poetryText : semantic.textPrimary;
 
     return Container(
       decoration: BoxDecoration(
-        color: Theme.of(context).colorScheme.surface,
+        color: semantic.cardSurface,
         borderRadius: BorderRadius.circular(16),
-        boxShadow: [AppColors.cardShadow],
+        border: Border.all(color: semantic.borderSubtle),
+        boxShadow: [context.subtleShadow],
       ),
       child: TextField(
         controller: controller,
@@ -1470,32 +2069,29 @@ class _CreatePoemScreenState extends State<CreatePoemScreen> {
           fontSize: 16,
           height: 1.8,
           fontFamily: fontFamily,
-          color: isDark
-              ? Colors.white.withValues(alpha: 0.95)
-              : AppColors.textDark,
+          color: textColor,
         ),
         decoration: InputDecoration(
           hintText: hint,
           hintStyle: TextStyle(
-            color: isDark ? Colors.grey[400] : Colors.grey[500],
+            color: semantic.textHint,
             fontSize: 16,
           ),
           filled: true,
-          fillColor:
-              isDark ? Colors.black.withValues(alpha: 0.1) : Colors.transparent,
+          fillColor: semantic.inputFill,
           border: OutlineInputBorder(
             borderRadius: BorderRadius.circular(16),
-            borderSide: BorderSide(
-                color: AppColors.primary.withValues(alpha: isDark ? 0.2 : 0.3)),
+            borderSide:
+                BorderSide(color: semantic.borderStrong.withValues(alpha: 0.55)),
           ),
           enabledBorder: OutlineInputBorder(
             borderRadius: BorderRadius.circular(16),
-            borderSide: BorderSide(
-                color: AppColors.primary.withValues(alpha: isDark ? 0.2 : 0.3)),
+            borderSide:
+                BorderSide(color: semantic.borderStrong.withValues(alpha: 0.55)),
           ),
           focusedBorder: OutlineInputBorder(
             borderRadius: BorderRadius.circular(16),
-            borderSide: BorderSide(color: AppColors.primary, width: 2),
+            borderSide: BorderSide(color: scheme.primary, width: 2),
           ),
           contentPadding: const EdgeInsets.all(16),
         ),

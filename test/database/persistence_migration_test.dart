@@ -44,19 +44,22 @@ void main() {
 
         // إعادة فتح نفس الملف (محاكاة إعادة تشغيل التطبيق)
         final second = AppDatabase.forTesting(NativeDatabase(first.file));
-        addTearDown(() => second.close());
+        try {
+          final poems = await second.select(second.poems).get();
+          expect(poems, hasLength(1));
+          expect(poems.single.title, 'تبقى');
 
-        final poems = await second.select(second.poems).get();
-        expect(poems, hasLength(1));
-        expect(poems.single.title, 'تبقى');
+          final queue = await second.select(second.syncQueue).get();
+          expect(queue.single.status, 'pending',
+              reason: 'طابور المزامنة يجب أن يستمر بعد إعادة التشغيل');
 
-        final queue = await second.select(second.syncQueue).get();
-        expect(queue.single.status, 'pending',
-            reason: 'طابور المزامنة يجب أن يستمر بعد إعادة التشغيل');
-
-        // PRAGMAs تُطبَّق في كل اتصال جديد
-        final fk = await second.customSelect('PRAGMA foreign_keys').getSingle();
-        expect(fk.read<int>('foreign_keys'), 1);
+          // PRAGMAs تُطبَّق في كل اتصال جديد
+          final fk =
+              await second.customSelect('PRAGMA foreign_keys').getSingle();
+          expect(fk.read<int>('foreign_keys'), 1);
+        } finally {
+          await second.close();
+        }
       } finally {
         cleanupFile(first.file);
       }
@@ -104,26 +107,31 @@ void main() {
 
         // إعادة تشغيل: نفس المعرفات لا تُرحَّل مرتين (unique بالمعرف)
         final second = AppDatabase.forTesting(NativeDatabase(f.file));
-        addTearDown(() => second.close());
+        try {
+          final migrated = await (second.select(second.migrationLog)
+                ..where((m) => m.status.equals('migrated')))
+              .get();
+          expect(migrated, hasLength(1));
+          expect(migrated.single.entityId, 'poem_1');
 
-        final migrated = await (second.select(second.migrationLog)
-              ..where((m) => m.status.equals('migrated')))
-            .get();
-        expect(migrated, hasLength(1));
-        expect(migrated.single.entityId, 'poem_1');
-
-        // إعادة المحاولة للصف الفاشل مسموحة بصف جديد (id مختلف)
-        await second.into(second.migrationLog).insert(MigrationLogCompanion.insert(
-              source: 'hive',
-              entityType: 'cached_poems',
-              entityId: const Value('poem_2'),
-              status: const Value('migrated'),
-              migratedAt: t0 + 1000,
-            ));
-        final failed = await (second.select(second.migrationLog)
-              ..where((m) => m.status.equals('failed')))
-            .get();
-        expect(failed, hasLength(1), reason: 'السجل الأصلي للفشل يبقى للتدقيق');
+          // إعادة المحاولة للصف الفاشل مسموحة بصف جديد (id مختلف)
+          await second
+              .into(second.migrationLog)
+              .insert(MigrationLogCompanion.insert(
+                source: 'hive',
+                entityType: 'cached_poems',
+                entityId: const Value('poem_2'),
+                status: const Value('migrated'),
+                migratedAt: t0 + 1000,
+              ));
+          final failed = await (second.select(second.migrationLog)
+                ..where((m) => m.status.equals('failed')))
+              .get();
+          expect(failed, hasLength(1),
+              reason: 'السجل الأصلي للفشل يبقى للتدقيق');
+        } finally {
+          await second.close();
+        }
       } finally {
         cleanupFile(f.file);
       }

@@ -1,7 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 import '../providers/connectivity_provider.dart';
-import 'theme_extensions.dart';
+import '../theme/app_semantic_colors.dart';
 
 /// مؤشر حالة الاتصال بالإنترنت
 /// يظهر فقط عند قطع الاتصال
@@ -19,6 +19,8 @@ class OfflineIndicator extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final semantic = context.semanticColors;
+
     return Consumer<ConnectivityProvider>(
       builder: (context, connectivity, _) {
         if (showOnlyWhenOffline && connectivity.isOnline) {
@@ -35,45 +37,44 @@ class OfflineIndicator extends StatelessWidget {
 
         return AnimatedContainer(
           duration: animationDuration,
-          color: context.warningColor.withValues(alpha: 0.95),
+          color: semantic.offlineContainer,
           padding: padding.add(
             const EdgeInsets.symmetric(vertical: 8, horizontal: 16),
           ),
-          child: Row(
-            children: [
-              Icon(
-                Icons.cloud_off_rounded,
-                color: Colors.white,
-                size: 18,
-              ),
-              const SizedBox(width: 12),
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    Text(
-                      'بدون اتصال بالإنترنت',
-                      style: TextStyle(
-                        color: Colors.white,
-                        fontWeight: FontWeight.w600,
-                        fontSize: 14,
-                        fontFamily: 'Cairo',
-                      ),
-                    ),
-                    const SizedBox(height: 2),
-                    Text(
-                      'سيتم المزامنة تلقائياً عند عودة الاتصال',
-                      style: TextStyle(
-                        color: Colors.white.withValues(alpha: 0.9),
-                        fontSize: 12,
-                        fontFamily: 'Cairo',
-                      ),
-                    ),
-                  ],
+          child: Semantics(
+            liveRegion: true,
+            child: Row(
+              children: [
+                Icon(
+                  Icons.cloud_off_rounded,
+                  color: semantic.onOfflineContainer,
+                  size: 18,
                 ),
-              ),
-            ],
+                const SizedBox(width: 12),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Text(
+                        'بدون اتصال بالإنترنت',
+                        style: Theme.of(context).textTheme.titleSmall?.copyWith(
+                              color: semantic.onOfflineContainer,
+                              fontWeight: FontWeight.w700,
+                            ),
+                      ),
+                      const SizedBox(height: 2),
+                      Text(
+                        'سيتم المزامنة تلقائياً عند عودة الاتصال',
+                        style: Theme.of(context).textTheme.bodySmall?.copyWith(
+                              color: semantic.onOfflineContainer,
+                            ),
+                      ),
+                    ],
+                  ),
+                ),
+              ],
+            ),
           ),
         );
       },
@@ -94,6 +95,9 @@ class CompactOfflineIndicator extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final semantic = context.semanticColors;
+    final effectiveText = textColor ?? semantic.onOfflineContainer;
+
     return Consumer<ConnectivityProvider>(
       builder: (context, connectivity, _) {
         if (connectivity.isOnline) {
@@ -102,28 +106,25 @@ class CompactOfflineIndicator extends StatelessWidget {
 
         return Container(
           width: double.infinity,
-          color: backgroundColor ?? context.warningColor,
+          color: backgroundColor ?? semantic.offlineContainer,
           padding: const EdgeInsets.symmetric(vertical: 6, horizontal: 12),
-          child: Row(
-            mainAxisSize: MainAxisSize.min,
-            mainAxisAlignment: MainAxisAlignment.center,
-            children: [
-              Icon(
-                Icons.cloud_off,
-                size: 14,
-                color: textColor ?? Colors.white,
-              ),
-              const SizedBox(width: 6),
-              Text(
-                'بدون إنترنت',
-                style: TextStyle(
-                  color: textColor ?? Colors.white,
-                  fontSize: 12,
-                  fontWeight: FontWeight.w500,
-                  fontFamily: 'Cairo',
+          child: Semantics(
+            liveRegion: true,
+            child: Row(
+              mainAxisSize: MainAxisSize.min,
+              mainAxisAlignment: MainAxisAlignment.center,
+              children: [
+                Icon(Icons.cloud_off, size: 14, color: effectiveText),
+                const SizedBox(width: 6),
+                Text(
+                  'بدون إنترنت',
+                  style: Theme.of(context).textTheme.labelMedium?.copyWith(
+                        color: effectiveText,
+                        fontWeight: FontWeight.w700,
+                      ),
                 ),
-              ),
-            ],
+              ],
+            ),
           ),
         );
       },
@@ -155,9 +156,7 @@ class FloatingOfflineIndicator extends StatelessWidget {
           bottom: alignment == Alignment.bottomCenter ? 0 : null,
           left: 0,
           right: 0,
-          child: OfflineIndicator(
-            padding: EdgeInsets.zero,
-          ),
+          child: const OfflineIndicator(padding: EdgeInsets.zero),
         );
       },
     );

@@ -56,6 +56,32 @@ class PoemsRepository extends BaseRepository {
 
   Future<int> countByPoet(String poetId) => local.countByPoet(poetId);
 
+  /// إدراج صف thumbnail مرفوع لوسائط قصيدة (فيديو) — تفويض للمحلي.
+  Future<void> attachThumbnailRow({
+    required String poemId,
+    required String localPath,
+    required String remoteUrl,
+  }) =>
+      local.attachThumbnailRow(
+        poemId: poemId,
+        localPath: localPath,
+        remoteUrl: remoteUrl,
+      );
+
+  /// القصائد المحفوظة للمستخدم الحالي — محلي بالكامل (دون إنترنت).
+  Future<List<PoemModel>> getSavedPoems({int limit = 50}) async {
+    final uid = currentUserId;
+    if (uid == null) return [];
+    return local.getSavedPoems(uid, limit: limit, currentUserId: uid);
+  }
+
+  /// القصائد المُعجب بها للمستخدم الحالي — محلي بالكامل (دون إنترنت).
+  Future<List<PoemModel>> getLikedPoems({int limit = 50}) async {
+    final uid = currentUserId;
+    if (uid == null) return [];
+    return local.getLikedPoems(uid, limit: limit, currentUserId: uid);
+  }
+
   /// بحث كتدفق: يُغذّي الفهرس المحلي من السحابة عند التوفر ثم يبث نتائج
   /// SQLite — يعمل دون إنترنت بالكامل.
   Stream<List<PoemModel>> watchSearch(String query, {int limit = 50}) {
@@ -115,8 +141,16 @@ class PoemsRepository extends BaseRepository {
 
   // ==================== الكتابة (Local-First) ====================
 
+  void _assertOwnership(String poetId, String action) {
+    final uid = currentUserId;
+    if (uid != null && uid.isNotEmpty && poetId != uid) {
+      throw StateError('لا يمكن $action قصيدة لشاعر آخر');
+    }
+  }
+
   /// إنشاء قصيدة — تعمل فورًا محليًا ثم تُرفع عند توفر الشبكة
   Future<void> createPoem(PoemModel poem) async {
+    _assertOwnership(poem.poetId, 'إنشاء');
     final withId = poem.id.isEmpty
         ? poem.copyWith(id: BaseLocalDataSource.newId())
         : poem;
@@ -125,6 +159,9 @@ class PoemsRepository extends BaseRepository {
   }
 
   Future<void> updatePoem(PoemModel poem) async {
+    _assertOwnership(poem.poetId, 'تعديل');
+    final existing = await local.getEntity(poem.id);
+    if (existing != null) _assertOwnership(existing.poetId, 'تعديل');
     await local.savePoem(poem, userId: poem.poetId);
     await requestDrain();
   }

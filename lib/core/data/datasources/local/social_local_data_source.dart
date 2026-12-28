@@ -115,7 +115,7 @@ class SocialLocalDataSource extends BaseLocalDataSource {
                 l.commentId.equals(commentId) & l.userId.equals(userId)))
           .getSingleOrNull();
       if (exists != null) return; // idempotent
-      // poemId مطلوب للرفع (InteractionsService.likeComment تحتاجه)
+      // poemId مطلوب للرفع (رفع التفاعل يحتاجه)
       final comment = await (db.select(db.comments)
             ..where((c) => c.id.equals(commentId)))
           .getSingleOrNull();
@@ -348,6 +348,26 @@ class SocialLocalDataSource extends BaseLocalDataSource {
               f.followingId.equals(followingId)))
         .getSingleOrNull();
     return row != null;
+  }
+
+  /// عدد المتابعين الحقيقي من جدول follows (مصدر محلي فعلي).
+  Future<int> followersCountOf(String userId) async {
+    final count = db.follows.id.count();
+    final q = db.selectOnly(db.follows)
+      ..addColumns([count])
+      ..where(db.follows.followingId.equals(userId));
+    final row = await q.getSingle();
+    return row.read(count) ?? 0;
+  }
+
+  /// عدد المتابَعين الحقيقي من جدول follows (مصدر محلي فعلي).
+  Future<int> followingCountOf(String userId) async {
+    final count = db.follows.id.count();
+    final q = db.selectOnly(db.follows)
+      ..addColumns([count])
+      ..where(db.follows.followerId.equals(userId));
+    final row = await q.getSingle();
+    return row.read(count) ?? 0;
   }
 
   Future<void> follow(String followerId, String followingId) async {

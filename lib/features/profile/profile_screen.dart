@@ -1,20 +1,22 @@
+
+import 'package:qased/core/widgets/user_avatar.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:animate_do/animate_do.dart';
 import 'package:provider/provider.dart';
-import '../../core/theme/app_colors.dart';
+import '../../core/theme/app_semantic_colors.dart';
 import '../../core/models/user_model.dart';
 import '../../core/models/poem_model.dart';
 import '../../core/models/poem_source.dart';
 import '../../core/data/di/service_locator.dart';
 import '../../core/services/offline_data_service.dart';
+import 'package:qased/core/services/app_logger.dart';
 import '../../core/providers/auth_provider.dart';
-import '../../core/widgets/theme_extensions.dart';
 import '../../core/widgets/offline_indicator.dart';
-import '../../core/utils/image_helper.dart';
-import '../home/widgets/poem_card.dart';
+import '../../core/widgets/post_card.dart';
 import '../poem_details/poem_details_screen.dart';
 import 'edit_profile_screen.dart';
+import '../poetry_matching/widgets/poetry_profile_matches_section.dart';
 
 class ProfileScreen extends StatefulWidget {
   final String? userId; // null = الملف الشخصي الحالي
@@ -29,32 +31,138 @@ class _ProfileScreenState extends State<ProfileScreen>
     with SingleTickerProviderStateMixin {
   late TabController _tabController;
   bool isFollowing = false;
+  bool _followLoaded = false;
   bool isCurrentUser = true;
   late OfflineDataService _offlineData;
   UserModel? user;
-  List<PoemModel> userPoems = [];
   List<PoemModel> savedPoems = [];
   List<PoemModel> likedPoems = [];
+  Stream<UserModel>? _userStreamMemo;
+  String? _userStreamMemoFor;
+  Stream<List<PoemModel>>? _poetPoemsStream;
+  bool _savedLikedLoaded = false;
+  bool _poetPullDone = false;
+  bool _loadingSavedLiked = false;
+  // إحصاءات حقيقية محسوبة من قاعدة البيانات (لا أعمدة denormalized واقفة)
+  int? _statPoems;
+  int? _statFollowers;
+  int? _statFollowing;
+  bool _statsLoading = false;
+  bool _statsLoaded = false;
 
   @override
   void initState() {
     super.initState();
-    _tabController = TabController(length: 3, vsync: this);
-    // (لا توجد خدمات Firestore مباشرة — القراءة عبر المستودع)
     _offlineData = OfflineDataService();
     isCurrentUser = widget.userId == null;
+    // المالك يرى ثلاث تبويبات (القصائد/المحفوظات/الإعجابات)؛ الزائر يرى القصائد فقط
+    _tabController = TabController(
+        length: isCurrentUser ? 3 : 1, vsync: this);
+    _tabController.addListener(_onTabChanged);
+  }
+
+  void _onTabChanged() {
+    // المحفوظات/الإعجابات — تبويبا المالك فقط: يُحمَّلان عند أول وصول إليهما
+    if (!_tabController.indexIsChanging) return;
+    if (isCurrentUser && (_tabController.index == 1 || _tabController.index == 2)) {
+      _loadSavedAndLiked();
+    }
+  }
+
+  /// إحصاءات محسوبة من قاعدة البيانات فعلياً:
+  /// - القصائد: COUNT من جدول poems (countByPoet)
+  /// - المتابعون/المتابَعون: COUNT من جدول follows (محلي) مع الأخذ بالأعلى
+  ///   بين القيمة المحلية وعمود الخادم المنسوخ (غير المتزامن قد يزيد)
+  Future<void> _loadRealStats(String userId, {bool force = false}) async {
+    if (_statsLoading) return;
+    if (_statsLoaded && !force) return; // بلا حلقة setState ↔ build
+    _statsLoading = true;
+    try {
+      final poemsRepo = ServiceLocator.instance.poemsRepository;
+      final social = ServiceLocator.instance.socialRepository;
+      final poems = await poemsRepo.countByPoet(userId);
+      final followers = await social.followersCount(userId);
+      final following = await social.followingCount(userId);
+      if (!mounted) return;
+      setState(() {
+        _statPoems = poems;
+        _statFollowers =
+            followers > (user?.followersCount ?? 0) ? followers : user?.followersCount;
+        _statFollowing =
+            following > (user?.followingCount ?? 0) ? following : user?.followingCount;
+        _statsLoaded = true;
+      });
+    } catch (e) {
+      AppLogger.info('⚠️ Profile stats load failed: $e');
+    } finally {
+      _statsLoading = false;
+    }
+  }
+
+  /// تعبئة تبويبَي المحفوظات والإعجابات من SQLite — بلا بيانات شكلية.
+  Future<void> _loadSavedAndLiked() async {
+    if (_loadingSavedLiked) return;
+    setState(() => _loadingSavedLiked = true);
+    try {
+      final repo = ServiceLocator.instance.poemsRepository;
+      final saved = await repo.getSavedPoems();
+      final liked = await repo.getLikedPoems();
+      if (!mounted) return;
+      setState(() {
+        savedPoems = saved;
+        likedPoems = liked;
+        _savedLikedLoaded = true;
+      });
+    } catch (e) {
+      if (mounted) {
+        setState(() => _savedLikedLoaded = true); // يظهر الفارغ — لا كذب
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text('تعذر تحميل المحفوظات: $e')),
+        );
+      }
+    } finally {
+      if (mounted) setState(() => _loadingSavedLiked = false);
+    }
+  }
+
+  /// تحميل حالة المتابعة الفعلية من القاعدة — كانت تبقى false مهما كانت.
+  Future<void> _loadFollowState(String targetUserId) async {
+    if (_followLoaded || isCurrentUser) return;
+    try {
+      final social = ServiceLocator.instance.socialRepository;
+      final uid = context.read<AuthProvider>().currentUser?.id;
+      if (uid == null) return;
+      social.currentUserId = uid;
+      final following = await social.isFollowing(targetUserId);
+      if (!mounted) return;
+      setState(() {
+        isFollowing = following;
+        _followLoaded = true;
+      });
+    } catch (_) {
+      if (mounted) setState(() => _followLoaded = true);
+    }
   }
 
 
 
-  /// تدفق بيانات المستخدم: سحب من السحابة عند التوفر ثم بث محلي مستمر
-  Stream<UserModel> _userStream(String userId) async* {
+  /// تدفق بيانات المستخدم: سحب من السحابة عند التوفر ثم بث محلي مستمر.
+  /// يُبنى مرة واحدة لكل معرّف (memoized) — كان يُنشأ في build فيعيد
+  /// StreamBuilder الاشتراك، ومعه refreshUser (طلب سحابي) مع كل setState.
+  Stream<UserModel> _userStreamFor(String userId) {
+    if (_userStreamMemoFor == userId && _userStreamMemo != null) {
+      return _userStreamMemo!;
+    }
     final repo = ServiceLocator.instance.usersRepository;
-    await repo.refreshUser(userId); // best-effort pull
-    yield* repo
-        .watchUser(userId)
-        .where((u) => u != null)
-        .cast<UserModel>();
+    _userStreamMemoFor = userId;
+    _userStreamMemo = () async* {
+      await repo.refreshUser(userId); // best-effort pull
+      yield* repo
+          .watchUser(userId)
+          .where((u) => u != null)
+          .cast<UserModel>();
+    }();
+    return _userStreamMemo!;
   }
 
   Future<void> _toggleFollow() async {
@@ -79,12 +187,12 @@ class _ProfileScreenState extends State<ProfileScreen>
         await social.follow(user!.id);
       }
 
+      final following = await social.isFollowing(user!.id);
       if (mounted) {
-        setState(() {
-          isFollowing = !isFollowing;
-          user!.followersCount += isFollowing ? 1 : -1;
-        });
+        setState(() => isFollowing = following);
       }
+      // إعادة حساب إحصاءات المتابعة الحقيقية من جدول follows
+      await _loadRealStats(user!.id, force: true);
 
       HapticFeedback.lightImpact();
     } catch (e) {
@@ -98,6 +206,7 @@ class _ProfileScreenState extends State<ProfileScreen>
 
   @override
   void dispose() {
+    _tabController.removeListener(_onTabChanged);
     _tabController.dispose();
     super.dispose();
   }
@@ -117,7 +226,7 @@ class _ProfileScreenState extends State<ProfileScreen>
               Icon(
                 Icons.error_outline,
                 size: 80,
-                color: Colors.red[400],
+                color: context.errorColor,
               ),
               const SizedBox(height: 20),
               const Text(
@@ -137,7 +246,7 @@ class _ProfileScreenState extends State<ProfileScreen>
     }
 
     return StreamBuilder<UserModel>(
-      stream: _userStream(userId),
+      stream: _userStreamFor(userId),
       builder: (context, snapshot) {
         if (snapshot.connectionState == ConnectionState.waiting) {
           return const Scaffold(
@@ -163,17 +272,17 @@ class _ProfileScreenState extends State<ProfileScreen>
                         right: 0,
                         child: Builder(
                           builder: (ctx) => Container(
-                            color: ctx.warningColor,
+                            color: ctx.warningContainerColor,
                             padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
                             child: Row(
                               children: [
-                                const Icon(Icons.wifi_off, color: Colors.white, size: 20),
+                                Icon(Icons.wifi_off, color: ctx.onWarningContainerColor, size: 20),
                                 const SizedBox(width: 12),
-                                const Expanded(
+                                Expanded(
                                   child: Text(
                                     'عرض من الذاكرة المؤقتة - بدون اتصال بالإنترنت',
                                     style: TextStyle(
-                                      color: Colors.white,
+                                      color: ctx.onWarningContainerColor,
                                       fontSize: 13,
                                       fontWeight: FontWeight.w500,
                                     ),
@@ -198,7 +307,7 @@ class _ProfileScreenState extends State<ProfileScreen>
                       Icon(
                         Icons.error_outline,
                         size: 80,
-                        color: Colors.red[400],
+                        color: context.errorColor,
                       ),
                       const SizedBox(height: 20),
                       Text(
@@ -228,7 +337,7 @@ class _ProfileScreenState extends State<ProfileScreen>
                   Icon(
                     Icons.person_outline,
                     size: 80,
-                    color: Colors.grey[400],
+                    color: context.semanticColors.textTertiary,
                   ),
                   const SizedBox(height: 20),
                   const Text(
@@ -249,8 +358,28 @@ class _ProfileScreenState extends State<ProfileScreen>
   }
 
   Widget _buildProfileContent(BuildContext context) {
-    final isDark = Theme.of(context).brightness == Brightness.dark;
-    
+    // تهيئة المسار البياني مرة واحدة (idempotent):
+    // بث قصائد الشاعر من SQLite + سحب سحابي best-effort + حالة المتابعة
+    final profileUserId = user!.id;
+    _poetPoemsStream ??=
+        ServiceLocator.instance.poemsRepository
+            .watchPoetPoems(profileUserId, limit: 50);
+    _loadFollowState(profileUserId);
+    if (isCurrentUser && !_savedLikedLoaded && !_loadingSavedLiked) {
+      // المالك: تُعبأ المحفوظات والإعجابات من SQLite عند الفتح
+      WidgetsBinding.instance
+          .addPostFrameCallback((_) => _loadSavedAndLiked());
+    }
+    if (!_poetPullDone) {
+      _poetPullDone = true;
+      // سحب سحابي best-effort مرة واحدة عند الفتح
+      ServiceLocator.instance
+          .poemsRepository
+          .refreshPoetPoems(profileUserId, limit: 50)
+          .catchError((_) {});
+    }
+    _loadRealStats(profileUserId);
+
     return Directionality(
       textDirection: TextDirection.rtl,
       child: Scaffold(
@@ -259,7 +388,7 @@ class _ProfileScreenState extends State<ProfileScreen>
             SliverAppBar(
               expandedHeight: 280,
               pinned: true,
-              backgroundColor: isDark ? const Color(0xFF0F0F1E) : AppColors.primary,
+              backgroundColor: context.brandTextColor,
               actions: [
                 if (isCurrentUser)
                   Padding(
@@ -269,11 +398,11 @@ class _ProfileScreenState extends State<ProfileScreen>
                         padding: const EdgeInsets.all(8),
                         decoration: BoxDecoration(
                           shape: BoxShape.circle,
-                          color: Colors.white.withValues(alpha: 0.2),
+                          color: context.semanticColors.cardElevatedSurface.withValues(alpha: 0.92),
                         ),
-                        child: const Icon(
+                        child: Icon(
                           Icons.settings_outlined,
-                          color: Colors.white,
+                          color: context.brandTextColor,
                           size: 20,
                         ),
                       ),
@@ -297,7 +426,7 @@ class _ProfileScreenState extends State<ProfileScreen>
                   children: [
                     Container(
                       decoration: BoxDecoration(
-                        gradient: isDark ? AppColors.darkPoeticGradient : AppColors.goldGradient,
+                        gradient: context.brandGradient,
                       ),
                     ),
 
@@ -312,19 +441,20 @@ class _ProfileScreenState extends State<ProfileScreen>
                               decoration: BoxDecoration(
                                 shape: BoxShape.circle,
                                 border:
-                                    Border.all(color: Colors.white, width: 4),
+                                    Border.all(color: context.brandOnGradientColor, width: 4),
                                 boxShadow: [
                                   BoxShadow(
-                                    color: Colors.black.withValues(alpha: 0.3),
+                                    color: context.semanticColors.shadowColor,
                                     blurRadius: 20,
                                     offset: const Offset(0, 5),
                                   ),
                                 ],
                               ),
-                              child: CircleAvatar(
+                              child: UserAvatar(
                                 radius: 60,
-                                backgroundColor: Colors.grey[300],
-                                backgroundImage: ImageHelper.getImageProvider(user!.getValidAvatarUrl()),
+                                imageRef: user!.getValidAvatarUrl(),
+                                name: user!.name,
+                                userId: user!.id,
                               ),
                             ),
                           ),
@@ -332,13 +462,13 @@ class _ProfileScreenState extends State<ProfileScreen>
                           FadeInUp(
                             child: Text(
                               user!.name,
-                              style: const TextStyle(
-                                color: Colors.white,
+                              style: TextStyle(
+                                color: context.brandOnGradientColor,
                                 fontSize: 24,
                                 fontWeight: FontWeight.bold,
                                 shadows: [
                                   Shadow(
-                                    color: Colors.black45,
+                                    color: context.semanticColors.shadowColor,
                                     blurRadius: 10,
                                   ),
                                 ],
@@ -353,14 +483,14 @@ class _ProfileScreenState extends State<ProfileScreen>
                               children: [
                                 Icon(
                                   Icons.location_on,
-                                  color: Colors.white.withValues(alpha: 0.9),
+                                  color: context.brandOnGradientColor.withValues(alpha: 0.9),
                                   size: 16,
                                 ),
                                 const SizedBox(width: 4),
                                 Text(
                                   user!.country,
                                   style: TextStyle(
-                                    color: Colors.white.withValues(alpha: 0.9),
+                                    color: context.brandOnGradientColor.withValues(alpha: 0.9),
                                     fontSize: 16,
                                   ),
                                 ),
@@ -392,16 +522,19 @@ class _ProfileScreenState extends State<ProfileScreen>
                       decoration: BoxDecoration(
                         color: context.cardBackground,
                         borderRadius: BorderRadius.circular(16),
-                        boxShadow: [AppColors.cardShadow],
+                        boxShadow: [context.cardShadow],
                       ),
                       child: Row(
                         mainAxisAlignment: MainAxisAlignment.spaceAround,
                         children: [
-                          _buildStatItem('القصائد', user!.poemsCount, context),
+                          _buildStatItem(
+                              'القصائد', _statPoems ?? user!.poemsCount, context),
                           _buildDivider(context),
-                          _buildStatItem('المتابعون', user!.followersCount, context),
+                          _buildStatItem('المتابعون',
+                              _statFollowers ?? user!.followersCount, context),
                           _buildDivider(context),
-                          _buildStatItem('المتابَعون', user!.followingCount, context),
+                          _buildStatItem('المتابَعون',
+                              _statFollowing ?? user!.followingCount, context),
                         ],
                       ),
                     );
@@ -424,7 +557,7 @@ class _ProfileScreenState extends State<ProfileScreen>
                         onPressed: _toggleFollow,
                         style: ElevatedButton.styleFrom(
                           backgroundColor: isFollowing
-                              ? Colors.grey[300]
+                              ? context.semanticColors.surfaceSubtle
                               : Colors.transparent,
                           shadowColor: Colors.transparent,
                           padding: EdgeInsets.zero,
@@ -433,31 +566,31 @@ class _ProfileScreenState extends State<ProfileScreen>
                           ),
                         ),
                         child: isFollowing
-                            ? const Text(
+                            ? Text(
                                 'إلغاء المتابعة',
                                 style: TextStyle(
-                                  color: Colors.black87,
+                                  color: context.primaryText,
                                   fontSize: 16,
                                   fontWeight: FontWeight.bold,
                                 ),
                               )
                             : Ink(
                                 decoration: BoxDecoration(
-                                  gradient: AppColors.goldGradient,
+                                  gradient: context.brandGradient,
                                   borderRadius: BorderRadius.circular(12),
                                 ),
                                 child: Container(
                                   alignment: Alignment.center,
-                                  child: const Row(
+                                  child: Row(
                                     mainAxisAlignment: MainAxisAlignment.center,
                                     children: [
                                       Icon(Icons.person_add,
-                                          color: Colors.white),
-                                      SizedBox(width: 8),
+                                          color: context.brandOnGradientColor),
+                                      const SizedBox(width: 8),
                                       Text(
                                         'متابعة',
                                         style: TextStyle(
-                                          color: Colors.white,
+                                          color: context.brandOnGradientColor,
                                           fontSize: 16,
                                           fontWeight: FontWeight.bold,
                                         ),
@@ -472,6 +605,12 @@ class _ProfileScreenState extends State<ProfileScreen>
                 ),
               ),
 
+            // وسائط بانتظار الاستكمال — تظهر للمالك فقط عند وجود ملفات معلّقة أو فاشلة
+            if (isCurrentUser)
+              const SliverToBoxAdapter(
+                child: _PendingMediaRetryCard(),
+              ),
+
             if (user!.bio.isNotEmpty)
               SliverToBoxAdapter(
                 child: FadeInUp(
@@ -484,14 +623,14 @@ class _ProfileScreenState extends State<ProfileScreen>
                         decoration: BoxDecoration(
                           color: context.cardBackground,
                           borderRadius: BorderRadius.circular(16),
-                          boxShadow: [AppColors.cardShadow],
+                          boxShadow: [context.cardShadow],
                         ),
                         child: Column(
                           crossAxisAlignment: CrossAxisAlignment.start,
                           children: [
                             Row(
                               children: [
-                                Icon(Icons.info_outline, color: AppColors.primary),
+                                Icon(Icons.info_outline, color: context.brandTextColor),
                                 const SizedBox(width: 8),
                                 Text(
                                   'نبذة تعريفية',
@@ -532,7 +671,7 @@ class _ProfileScreenState extends State<ProfileScreen>
                         decoration: BoxDecoration(
                           color: context.cardBackground,
                           borderRadius: BorderRadius.circular(16),
-                          boxShadow: [AppColors.cardShadow],
+                          boxShadow: [context.cardShadow],
                         ),
                         child: Column(
                           crossAxisAlignment: CrossAxisAlignment.start,
@@ -540,7 +679,7 @@ class _ProfileScreenState extends State<ProfileScreen>
                             Row(
                               children: [
                                 Icon(Icons.school_outlined,
-                                    color: AppColors.primary),
+                                    color: context.brandTextColor),
                                 const SizedBox(width: 8),
                                 Text(
                                   'المدارس الشعرية',
@@ -559,10 +698,9 @@ class _ProfileScreenState extends State<ProfileScreen>
                               children: user!.poeticSchools
                                   .map((school) => Chip(
                                         label: Text(school),
-                                        backgroundColor: AppColors.primary
-                                            .withValues(alpha: 0.1),
+                                        backgroundColor: context.brandContainerColor,
                                         labelStyle: TextStyle(
-                                          color: AppColors.primary,
+                                          color: context.onBrandContainerColor,
                                           fontWeight: FontWeight.bold,
                                         ),
                                       ))
@@ -590,14 +728,14 @@ class _ProfileScreenState extends State<ProfileScreen>
                         decoration: BoxDecoration(
                           color: context.cardBackground,
                           borderRadius: BorderRadius.circular(16),
-                          boxShadow: [AppColors.cardShadow],
+                          boxShadow: [context.cardShadow],
                         ),
                         child: Column(
                           crossAxisAlignment: CrossAxisAlignment.start,
                           children: [
                             Row(
                               children: [
-                                Icon(Icons.emoji_events, color: AppColors.accent),
+                                Icon(Icons.emoji_events, color: context.brandTextColor),
                                 const SizedBox(width: 8),
                                 Text(
                                   'الجوائز والتكريمات',
@@ -615,7 +753,7 @@ class _ProfileScreenState extends State<ProfileScreen>
                                   child: Row(
                                     children: [
                                       Icon(Icons.star,
-                                          color: AppColors.accent, size: 20),
+                                          color: context.brandTextColor, size: 20),
                                       const SizedBox(width: 8),
                                       Expanded(
                                         child: Text(
@@ -639,21 +777,32 @@ class _ProfileScreenState extends State<ProfileScreen>
 
             const SliverToBoxAdapter(child: SizedBox(height: 16)),
 
+            // المجاريات الشعرية — «مجارَياتي» + «قصائدي التي جُوريت» (للمالك)
+            PoetryMatchProfileSection(
+              profileUserId: user!.id,
+              isCurrentUser: isCurrentUser,
+            ),
+
+            const SliverToBoxAdapter(child: SizedBox(height: 16)),
+
             // التبويبات
             SliverPersistentHeader(
               pinned: true,
               delegate: _SliverAppBarDelegate(
                 TabBar(
                   controller: _tabController,
-                  labelColor: AppColors.primary,
-                  unselectedLabelColor: Colors.grey,
-                  indicatorColor: AppColors.primary,
+                  labelColor: context.brandTextColor,
+                  unselectedLabelColor: context.secondaryText,
+                  dividerColor: context.borderSubtleColor,
+                  indicatorColor: context.brandTextColor,
                   indicatorWeight: 3,
-                  tabs: const [
-                    Tab(text: 'القصائد'),
-                    Tab(text: 'المحفوظات'),
-                    Tab(text: 'الإعجابات'),
-                  ],
+                  tabs: isCurrentUser
+                      ? const [
+                          Tab(text: 'القصائد'),
+                          Tab(text: 'المحفوظات'),
+                          Tab(text: 'الإعجابات'),
+                        ]
+                      : const [Tab(text: 'القصائد')],
                 ),
               ),
             ),
@@ -665,16 +814,32 @@ class _ProfileScreenState extends State<ProfileScreen>
                 child: TabBarView(
                   controller: _tabController,
                   children: [
-                    // قصائد المستخدم
-                    _buildPoemsList(userPoems),
+                    // قصائد المستخدم — بث مباشر من SQLite (تحديث تلقائي بعد النشر)
+                    StreamBuilder<List<PoemModel>>(
+                      stream: _poetPoemsStream,
+                      builder: (context, snap) {
+                        final poems = snap.data ?? const <PoemModel>[];
+                        return _buildPoemsList(poems);
+                      },
+                    ),
 
-                    // المحفوظات
-                    _buildEmptyState(
-                        'لا توجد قصائد محفوظة', Icons.bookmark_border),
+                    // المحفوظات — المالك فقط، من SQLite
+                    if (isCurrentUser)
+                      _loadingSavedLiked && !_savedLikedLoaded
+                          ? const Center(child: CircularProgressIndicator())
+                          : savedPoems.isEmpty
+                              ? _buildEmptyState('لا توجد قصائد محفوظة',
+                                  Icons.bookmark_border)
+                              : _buildPoemsList(savedPoems),
 
-                    // الإعجابات
-                    _buildEmptyState(
-                        'لا توجد قصائد مُعجب بها', Icons.favorite_border),
+                    // الإعجابات — المالك فقط، من SQLite
+                    if (isCurrentUser)
+                      _loadingSavedLiked && !_savedLikedLoaded
+                          ? const Center(child: CircularProgressIndicator())
+                          : likedPoems.isEmpty
+                              ? _buildEmptyState('لا توجد قصائد مُعجب بها',
+                                  Icons.favorite_border)
+                              : _buildPoemsList(likedPoems),
                   ],
                 ),
               ),
@@ -693,7 +858,7 @@ class _ProfileScreenState extends State<ProfileScreen>
           style: TextStyle(
             fontSize: 24,
             fontWeight: FontWeight.bold,
-            color: AppColors.primary,
+            color: context.brandTextColor,
           ),
         ),
         const SizedBox(height: 4),
@@ -722,7 +887,7 @@ class _ProfileScreenState extends State<ProfileScreen>
         child: Column(
           mainAxisAlignment: MainAxisAlignment.center,
           children: [
-            Icon(Icons.library_books_outlined, size: 80, color: Colors.grey[400]),
+            Icon(Icons.library_books_outlined, size: 80, color: context.semanticColors.textTertiary),
             const SizedBox(height: 16),
             Builder(
               builder: (context) => Text(
@@ -741,8 +906,10 @@ class _ProfileScreenState extends State<ProfileScreen>
       itemBuilder: (context, index) {
         final poem = poems[index];
         return FadeInUp(
-          delay: Duration(milliseconds: 100 * index),
-          child: GestureDetector(
+          delay: Duration(milliseconds: (index * 60).clamp(0, 300)),
+          child: PostCard(
+            key: ValueKey(poem.id),
+            poem: poem,
             onTap: () {
               Navigator.push(
                 context,
@@ -751,20 +918,6 @@ class _ProfileScreenState extends State<ProfileScreen>
                 ),
               );
             },
-            child: PoemCard(
-              poem: poem,
-              onTap: () {
-                Navigator.push(
-                  context,
-                  MaterialPageRoute(
-                    builder: (context) => PoemDetailsScreen(poem: PoemModelSource(poem)),
-                  ),
-                );
-              },
-              onLike: () {},
-              onComment: () {},
-              onShare: () {},
-            ),
           ),
         );
       },
@@ -776,7 +929,7 @@ class _ProfileScreenState extends State<ProfileScreen>
       child: Column(
         mainAxisAlignment: MainAxisAlignment.center,
         children: [
-          Icon(icon, size: 80, color: Colors.grey[400]),
+          Icon(icon, size: 80, color: context.semanticColors.textTertiary),
           const SizedBox(height: 16),
           Builder(
             builder: (context) => Text(
@@ -815,9 +968,8 @@ class _SliverAppBarDelegate extends SliverPersistentHeaderDelegate {
   @override
   Widget build(
       BuildContext context, double shrinkOffset, bool overlapsContent) {
-    final isDark = Theme.of(context).brightness == Brightness.dark;
     return Container(
-      color: isDark ? Color(0xFF0F0F1E) : Colors.white,
+      color: context.scaffoldBackgroundColor,
       child: _tabBar,
     );
   }
@@ -825,5 +977,142 @@ class _SliverAppBarDelegate extends SliverPersistentHeaderDelegate {
   @override
   bool shouldRebuild(_SliverAppBarDelegate oldDelegate) {
     return false;
+  }
+}
+
+
+/// بطاقة «استكمال رفع الوسائط» للمالك: تعرض عدد الملفات المعلّقة
+/// والفاشلة في طابور `poem_media` وتتيح إعادة المحاولة فورًا.
+/// تظهر فقط عند وجود شيء تحتاج الانتباه؛ غير ذلك لا تشغل مساحة.
+class _PendingMediaRetryCard extends StatefulWidget {
+  const _PendingMediaRetryCard();
+
+  @override
+  State<_PendingMediaRetryCard> createState() =>
+      _PendingMediaRetryCardState();
+}
+
+class _PendingMediaRetryCardState extends State<_PendingMediaRetryCard> {
+  bool _loading = true;
+  bool _retrying = false;
+  int _pending = 0;
+  int _uploading = 0;
+  int _failed = 0;
+
+  @override
+  void initState() {
+    super.initState();
+    _reload();
+  }
+
+  Future<void> _reload() async {
+    try {
+      final summary = await ServiceLocator.instance.mediaUploadManager
+          .queueSummary();
+      if (!mounted) return;
+      setState(() {
+        _pending = summary['pending'] ?? 0;
+        _uploading = summary['uploading'] ?? 0;
+        _failed = summary['failed'] ?? 0;
+        _loading = false;
+      });
+    } catch (_) {
+      if (mounted) setState(() => _loading = false);
+    }
+  }
+
+  Future<void> _retryNow() async {
+    setState(() => _retrying = true);
+    final messenger = ScaffoldMessenger.of(context);
+    try {
+      await ServiceLocator.instance.mediaUploadManager.retryAll();
+      await _reload();
+      messenger.showSnackBar(
+        const SnackBar(
+          content: Text(
+              'اكتملت محاولة الرفع — أي ملف تعذر سيُعاد في الدفعة القادمة'),
+        ),
+      );
+    } catch (e) {
+      messenger.showSnackBar(
+        SnackBar(content: Text('تعذرت إعادة المحاولة: $e')),
+      );
+    } finally {
+      if (mounted) setState(() => _retrying = false);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    if (_loading) {
+      return const SizedBox(
+        height: 2,
+        child: LinearProgressIndicator(minHeight: 2),
+      );
+    }
+    final total = _pending + _uploading + _failed;
+    if (total == 0) return const SizedBox.shrink();
+
+    return Container(
+      margin: const EdgeInsets.symmetric(horizontal: 16, vertical: 4),
+      padding: const EdgeInsets.all(14),
+      decoration: BoxDecoration(
+        color: context.cardBackground,
+        borderRadius: BorderRadius.circular(16),
+        border: Border.all(color: context.semanticColors.borderSubtle),
+        boxShadow: [context.cardShadow],
+      ),
+      child: Row(
+        children: [
+          Icon(Icons.cloud_sync_outlined,
+              color: context.brandTextColor, size: 28),
+          const SizedBox(width: 12),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  'استكمال رفع الوسائط',
+                  style: TextStyle(
+                    fontWeight: FontWeight.bold,
+                    fontSize: 13.5,
+                    color: context.primaryText,
+                  ),
+                ),
+                const SizedBox(height: 4),
+                Text(
+                  [
+                    if (_uploading > 0) 'قيد الرفع الآن: $_uploading',
+                    if (_pending > 0) 'بانتظار: $_pending',
+                    if (_failed > 0) 'تعذر رفعها: $_failed',
+                  ].join('  •  '),
+                  style: TextStyle(
+                    fontSize: 12,
+                    color: context.secondaryText,
+                  ),
+                ),
+              ],
+            ),
+          ),
+          const SizedBox(width: 8),
+          FilledButton.tonalIcon(
+            onPressed: _retrying ? null : _retryNow,
+            icon: _retrying
+                ? const SizedBox(
+                    width: 16,
+                    height: 16,
+                    child: CircularProgressIndicator(strokeWidth: 2),
+                  )
+                : const Icon(Icons.refresh, size: 18),
+            label: Text(_retrying ? 'جارٍ…' : 'إعادة المحاولة'),
+            style: FilledButton.styleFrom(
+              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+              minimumSize: const Size(0, 40),
+              tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+            ),
+          ),
+        ],
+      ),
+    );
   }
 }

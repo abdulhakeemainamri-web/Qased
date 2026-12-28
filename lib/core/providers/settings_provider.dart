@@ -7,7 +7,11 @@ import 'package:qased/core/services/app_logger.dart';
 
 /// نموذج بيانات الإعدادات
 class SettingsModel {
+  /// Legacy/resolved boolean kept for compatibility with existing cloud data.
   final bool isDarkMode;
+
+  /// Authoritative appearance selection: `light`, `dark`, or `system`.
+  final String themeMode;
   final bool notificationsComments;
   final bool notificationsLikes;
   final bool notificationsFollows;
@@ -16,6 +20,7 @@ class SettingsModel {
 
   SettingsModel({
     this.isDarkMode = false,
+    this.themeMode = 'light',
     this.notificationsComments = true,
     this.notificationsLikes = true,
     this.notificationsFollows = true,
@@ -24,8 +29,17 @@ class SettingsModel {
   });
 
   factory SettingsModel.fromJson(Map<String, dynamic> json) {
+    final storedThemeMode = json['themeMode'] as String?;
+    final legacyDark = json['isDarkMode'] as bool? ?? false;
     return SettingsModel(
-      isDarkMode: json['isDarkMode'] as bool? ?? false,
+      isDarkMode: legacyDark,
+      themeMode: storedThemeMode == 'dark' || storedThemeMode == 'system'
+          ? storedThemeMode!
+          : storedThemeMode == 'light'
+              ? 'light'
+              : legacyDark
+                  ? 'dark'
+                  : 'light',
       notificationsComments: json['notificationsComments'] as bool? ?? true,
       notificationsLikes: json['notificationsLikes'] as bool? ?? true,
       notificationsFollows: json['notificationsFollows'] as bool? ?? true,
@@ -37,6 +51,7 @@ class SettingsModel {
   Map<String, dynamic> toJson() {
     return {
       'isDarkMode': isDarkMode,
+      'themeMode': themeMode,
       'notificationsComments': notificationsComments,
       'notificationsLikes': notificationsLikes,
       'notificationsFollows': notificationsFollows,
@@ -47,6 +62,7 @@ class SettingsModel {
 
   SettingsModel copyWith({
     bool? isDarkMode,
+    String? themeMode,
     bool? notificationsComments,
     bool? notificationsLikes,
     bool? notificationsFollows,
@@ -55,6 +71,7 @@ class SettingsModel {
   }) {
     return SettingsModel(
       isDarkMode: isDarkMode ?? this.isDarkMode,
+      themeMode: themeMode ?? this.themeMode,
       notificationsComments: notificationsComments ?? this.notificationsComments,
       notificationsLikes: notificationsLikes ?? this.notificationsLikes,
       notificationsFollows: notificationsFollows ?? this.notificationsFollows,
@@ -82,6 +99,8 @@ class SettingsProvider extends ChangeNotifier {
   SettingsModel get settings => _settings;
   bool get isLoading => _isLoading;
   bool get isDarkMode => _settings.isDarkMode;
+  String get themeMode => _settings.themeMode;
+  bool get isSystemTheme => _settings.themeMode == 'system';
   bool get notificationsComments => _settings.notificationsComments;
   bool get notificationsLikes => _settings.notificationsLikes;
   bool get notificationsFollows => _settings.notificationsFollows;
@@ -125,8 +144,15 @@ class SettingsProvider extends ChangeNotifier {
   /// تحميل الإعدادات من التخزين المحلي (Bootstrap فوري)
   Future<void> _loadLocalSettings() async {
     try {
-      final isDark =
-          _storageService.getBool('dark_mode', defaultValue: false) ?? false;
+      final storedThemeMode = _storageService.getString('theme_mode');
+      final isDark = _storageService.getBool('dark_mode', defaultValue: false) ?? false;
+      final mode = storedThemeMode == 'dark' || storedThemeMode == 'system'
+          ? storedThemeMode!
+          : storedThemeMode == 'light'
+              ? 'light'
+              : isDark
+                  ? 'dark'
+                  : 'light';
       final notifComments =
           _storageService.getBool('notif_comments', defaultValue: true) ?? true;
       final notifLikes =
@@ -139,7 +165,8 @@ class SettingsProvider extends ChangeNotifier {
           _storageService.getBool('show_email', defaultValue: false) ?? false;
 
       _settings = SettingsModel(
-        isDarkMode: isDark,
+        isDarkMode: mode == 'system' ? isDark : mode == 'dark',
+        themeMode: mode,
         notificationsComments: notifComments,
         notificationsLikes: notifLikes,
         notificationsFollows: notifFollows,
@@ -187,8 +214,18 @@ class SettingsProvider extends ChangeNotifier {
       return v == 'true' || v == '1';
     }
 
+    final legacyDark = pick('isDarkMode', _settings.isDarkMode);
+    final storedMode = map['themeMode'];
+    final mode = storedMode == 'dark' || storedMode == 'system'
+        ? storedMode!
+        : storedMode == 'light'
+            ? 'light'
+            : legacyDark
+                ? 'dark'
+                : 'light';
     return SettingsModel(
-      isDarkMode: pick('isDarkMode', _settings.isDarkMode),
+      isDarkMode: mode == 'system' ? legacyDark : mode == 'dark',
+      themeMode: mode,
       notificationsComments:
           pick('notificationsComments', _settings.notificationsComments),
       notificationsLikes: pick('notificationsLikes', _settings.notificationsLikes),
@@ -201,12 +238,34 @@ class SettingsProvider extends ChangeNotifier {
 
   // ==================== الكتابة (فوري + SQLite + طابور) ====================
 
-  Future<void> setDarkMode(bool isDark) async {
-    _settings = _settings.copyWith(isDarkMode: isDark);
+  bool _legacyDarkForMode(String mode) {
+    if (mode == 'dark') return true;
+    if (mode == 'light') return false;
+    try {
+      return WidgetsBinding.instance.platformDispatcher.platformBrightness ==
+          Brightness.dark;
+    } catch (_) {
+      return _settings.isDarkMode;
+    }
+  }
+
+  Future<void> setThemeMode(String mode) async {
+    final normalized =
+        mode == 'dark' || mode == 'system' ? mode : 'light';
+    final legacyDark = _legacyDarkForMode(normalized);
+    _settings = _settings.copyWith(
+      themeMode: normalized,
+      isDarkMode: legacyDark,
+    );
     await _persistLocal();
-    await _saveSetting('isDarkMode', isDark);
+    await _saveSetting('isDarkMode', legacyDark);
+    await _saveTextSetting('themeMode', normalized);
     notifyListeners();
-    AppLogger.info('🌙 Dark mode updated: $isDark');
+    AppLogger.info('🌙 Theme mode updated: $normalized');
+  }
+
+  Future<void> setDarkMode(bool isDark) {
+    return setThemeMode(isDark ? 'dark' : 'light');
   }
 
   Future<void> setNotificationComments(bool value) async {
@@ -260,9 +319,20 @@ class SettingsProvider extends ChangeNotifier {
     }
   }
 
+  Future<void> _saveTextSetting(String key, String value) async {
+    final uid = _userId;
+    if (uid == null) return;
+    try {
+      await _repo.putSetting(uid, key, value);
+    } catch (e) {
+      AppLogger.info('⚠️ Error saving setting $key: $e');
+    }
+  }
+
   /// حفظ نسخة Bootstrap المحلية (ثيم/إشعارات عند الإقلاع)
   Future<void> _persistLocal() async {
     try {
+      await _storageService.saveString('theme_mode', _settings.themeMode);
       await _storageService.saveBool('dark_mode', _settings.isDarkMode);
       await _storageService.saveBool(
           'notif_comments', _settings.notificationsComments);
@@ -282,12 +352,15 @@ class SettingsProvider extends ChangeNotifier {
   Future<void> resetSettings() async {
     try {
       _settings = SettingsModel();
-      await _storageService.clearAll();
+      // Remove only settings-owned bootstrap keys. Clearing all
+      // SharedPreferences would also erase the local session.
+      await _persistLocal();
 
       final uid = _userId;
       if (uid != null) {
         await _repo.putSettings(uid, {
           'isDarkMode': 'false',
+          'themeMode': 'light',
           'notificationsComments': 'true',
           'notificationsLikes': 'true',
           'notificationsFollows': 'true',

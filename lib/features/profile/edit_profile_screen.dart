@@ -4,13 +4,13 @@ import 'package:flutter/services.dart';
 import 'package:image_picker/image_picker.dart';
 import 'package:animate_do/animate_do.dart';
 import 'package:provider/provider.dart';
-import '../../core/theme/app_colors.dart';
+import '../../core/theme/app_semantic_colors.dart';
 import '../../core/models/user_model.dart';
+import '../../core/services/media_storage_service.dart';
 import '../../core/services/storage_upload_service.dart';
 import '../../core/providers/auth_provider.dart';
-import '../../core/widgets/theme_extensions.dart';
 import '../../core/widgets/offline_indicator.dart';
-import '../../core/utils/image_helper.dart';
+import '../../core/widgets/user_avatar.dart';
 
 class EditProfileScreen extends StatefulWidget {
   final UserModel user;
@@ -62,11 +62,21 @@ class _EditProfileScreenState extends State<EditProfileScreen> {
         source: ImageSource.gallery,
         maxWidth: 500,
         maxHeight: 500,
+        imageQuality: 85,
       );
 
       if (pickedFile != null) {
+        // نسخة دائمة خاصة بالمستخدم: تعمل المعاينة والحفظ دون اتصال،
+        // ولا تعتمد على كاش المنتقي المؤقت ولا على رابط سحابي.
+        final durable = await MediaStorageService.instance.importFile(
+          File(pickedFile.path),
+          kind: 'avatar',
+          userId: widget.user.id,
+          fileName: 'avatar.jpg',
+        );
+        if (!mounted) return;
         setState(() {
-          _selectedImage = File(pickedFile.path);
+          _selectedImage = durable;
           _errorMessage = null;
         });
         HapticFeedback.lightImpact();
@@ -103,35 +113,34 @@ class _EditProfileScreenState extends State<EditProfileScreen> {
       String? avatarUrl = widget.user.avatar;
 
       if (_selectedImage != null) {
-        if (authProvider.status == AuthStatus.localOnly) {
-          // حساب محلي — لا وجود له في السحابة: الصورة تبقى الحالية
-          setState(() {
-            _errorMessage =
-                'الحساب محلي على الجهاز — رفع الصورة إلى السحابة غير متاح. '
-                'سيتم الاحتفاظ بالصورة الحالية.';
-          });
-          avatarUrl = widget.user.avatar;
-        } else if (authProvider.isOnline) {
+        // المحلية الدائمة أولاً (تظهر فوراً دون اتصال)، ثم الرفع عند التوفر:
+        // عند الانقطاع/الحساب المحلي يبقى المسار المحلي في سجل المستخدم
+        // معلّقاً للمزامنة — لا تُستبدل الصورة الجديدة بالقديمة أبداً.
+        final localAvatar = await MediaStorageService.instance.importFile(
+          _selectedImage!,
+          kind: 'avatar',
+          userId: userId,
+          fileName: 'avatar.jpg',
+        );
+        avatarUrl = localAvatar.path;
+        if (authProvider.status != AuthStatus.localOnly &&
+            authProvider.isOnline) {
           try {
             avatarUrl = await _storageUploadService.uploadProfilePhoto(
-              _selectedImage!,
+              localAvatar,
               userId,
             );
           } catch (e) {
-            // إذا فشل الرفع، احتفظ بالصورة القديمة وأظهر تحذير
             setState(() {
               _errorMessage =
-                  'فشل رفع الصورة: $e. سيتم الاحتفاظ بالصورة القديمة.';
+                  'حُفظت الصورة على جهازك وستُزامن عند عودة الاتصال.';
             });
-            avatarUrl = widget.user.avatar; // احتفظ بالقديمة
           }
         } else {
-          // في وضع عدم الاتصال، احتفظ بالصورة القديمة وأظهر رسالة
           setState(() {
             _errorMessage =
-                'لا يمكن تحديث الصورة بدون اتصال بالإنترنت. سيتم الاحتفاظ بالصورة القديمة.';
+                'حُفظت الصورة على جهازك وستُزامن عند عودة الاتصال.';
           });
-          avatarUrl = widget.user.avatar;
         }
       }
 
@@ -226,36 +235,25 @@ class _EditProfileScreenState extends State<EditProfileScreen> {
                               decoration: BoxDecoration(
                                 shape: BoxShape.circle,
                                 border: Border.all(
-                                  color: AppColors.primary,
+                                  color: context.brandTextColor,
                                   width: 3,
                                 ),
                                 boxShadow: [
                                   BoxShadow(
-                                    color: AppColors.primary
+                                    color: context.brandTextColor
                                         .withValues(alpha: 0.2),
                                     blurRadius: 20,
                                     spreadRadius: 2,
                                   ),
                                 ],
                               ),
-                              child: CircleAvatar(
+                              child: UserAvatar(
                                 radius: 70,
-                                backgroundColor: context.secondaryBackground,
-                                backgroundImage: _selectedImage != null
-                                    ? FileImage(_selectedImage!)
-                                    : ImageHelper.getImageProvider(
-                                        widget.user.avatar),
-                                child: _selectedImage == null &&
-                                        (widget.user.avatar.isEmpty ||
-                                            !ImageHelper.isValidImageUrl(
-                                                widget.user.avatar))
-                                    ? Icon(
-                                        Icons.person,
-                                        size: 80,
-                                        color: context.iconColor
-                                            .withValues(alpha: 0.4),
-                                      )
-                                    : null,
+                                imageRef: _selectedImage != null
+                                    ? _selectedImage!.path
+                                    : widget.user.avatar,
+                                name: widget.user.name,
+                                userId: widget.user.id,
                               ),
                             ),
                           ),
@@ -265,18 +263,18 @@ class _EditProfileScreenState extends State<EditProfileScreen> {
                             child: Container(
                               decoration: BoxDecoration(
                                 shape: BoxShape.circle,
-                                color: AppColors.primary,
+                                color: context.brandTextColor,
                                 boxShadow: [
                                   BoxShadow(
-                                    color: Colors.black.withValues(alpha: 0.2),
+                                    color: context.semanticColors.shadowColor,
                                     blurRadius: 8,
                                   ),
                                 ],
                               ),
                               padding: const EdgeInsets.all(8),
-                              child: const Icon(
+                              child: Icon(
                                 Icons.camera_alt,
-                                color: Colors.white,
+                                color: context.brandOnFilledColor,
                                 size: 20,
                               ),
                             ),
@@ -344,7 +342,7 @@ class _EditProfileScreenState extends State<EditProfileScreen> {
                 child: Text(
                   'فصل بين المدارس بفواصل (،)',
                   style: TextStyle(
-                    color: AppColors.textSecondary,
+                    color: context.secondaryText,
                     fontSize: 12,
                   ),
                 ),
@@ -437,7 +435,7 @@ class _EditProfileScreenState extends State<EditProfileScreen> {
                     Expanded(
                       child: Container(
                         decoration: BoxDecoration(
-                          gradient: AppColors.goldGradient,
+                          gradient: context.brandGradient,
                           borderRadius: BorderRadius.circular(12),
                         ),
                         child: ElevatedButton(
@@ -451,20 +449,20 @@ class _EditProfileScreenState extends State<EditProfileScreen> {
                             ),
                           ),
                           child: _isLoading
-                              ? const SizedBox(
+                              ? SizedBox(
                                   height: 20,
                                   width: 20,
                                   child: CircularProgressIndicator(
                                     strokeWidth: 2,
                                     valueColor: AlwaysStoppedAnimation<Color>(
-                                      Colors.white,
+                                      context.brandOnGradientColor,
                                     ),
                                   ),
                                 )
-                              : const Text(
+                              : Text(
                                   'حفظ التغييرات',
                                   style: TextStyle(
-                                    color: Colors.white,
+                                    color: context.brandOnGradientColor,
                                     fontSize: 16,
                                     fontWeight: FontWeight.bold,
                                     fontFamily: 'Cairo',
@@ -513,7 +511,7 @@ class _EditProfileScreenState extends State<EditProfileScreen> {
             color: context.hintText,
             fontFamily: 'Cairo',
           ),
-          prefixIcon: Icon(icon, color: AppColors.primary),
+          prefixIcon: Icon(icon, color: context.brandTextColor),
           border: OutlineInputBorder(
             borderRadius: BorderRadius.circular(12),
             borderSide: BorderSide(color: context.borderColor),
@@ -524,7 +522,7 @@ class _EditProfileScreenState extends State<EditProfileScreen> {
           ),
           focusedBorder: OutlineInputBorder(
             borderRadius: BorderRadius.circular(12),
-            borderSide: BorderSide(color: AppColors.primary, width: 2),
+            borderSide: BorderSide(color: context.brandTextColor, width: 2),
           ),
           contentPadding: const EdgeInsets.symmetric(
             horizontal: 16,

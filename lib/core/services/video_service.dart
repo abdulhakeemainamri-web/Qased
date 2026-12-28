@@ -1,8 +1,8 @@
 import 'dart:io';
 
-import 'package:path/path.dart' as path_util;
-
+import 'package:dio/dio.dart';
 import 'package:qased/core/services/app_logger.dart';
+import 'package:qased/core/services/media_limits.dart';
 import 'package:qased/core/services/storage_upload_service.dart';
 
 /// خدمة رفع الفيديو — Supabase Storage (بدون Firebase).
@@ -18,57 +18,18 @@ class VideoService {
 
   VideoService._internal();
 
-  static const int maxVideoSizeBytes = 500 * 1024 * 1024;
-  static const List<String> allowedVideoFormats = ['mp4', 'mov', 'avi', 'mkv'];
+  static const int maxVideoSizeBytes = MediaLimits.videoMaxBytes;
+  static const List<String> allowedVideoFormats = MediaLimits.videoFormats;
 
-  /// التحقق من صيغة وحجم الفيديو (محلي — بلا شبكة)
+  /// التحقق الشامل (امتداد + حجم + توقيع محتوى MP4/MOV) — بلا شبكة.
   Future<Map<String, dynamic>> validateVideo(File videoFile) async {
-    try {
-      final fileSizeBytes = await videoFile.length();
-      final fileName = path_util.basename(videoFile.path);
-      final extension =
-          path_util.extension(fileName).replaceFirst('.', '').toLowerCase();
-
-      final validations = {
-        'isValid': true,
-        'errors': <String>[],
-        'size': fileSizeBytes,
-        'sizeInMB': (fileSizeBytes / (1024 * 1024)).toStringAsFixed(2),
-        'extension': extension,
-      };
-
-      if (!allowedVideoFormats.contains(extension)) {
-        validations['errors'] = [
-          'صيغة الفيديو غير مدعومة. الصيغ المدعومة: ${allowedVideoFormats.join(', ')}'
-        ];
-        validations['isValid'] = false;
-      }
-
-      if (fileSizeBytes > maxVideoSizeBytes) {
-        validations['errors'] = ['حجم الفيديو كبير جداً. الحد الأقصى: 500 MB'];
-        validations['isValid'] = false;
-      }
-
-      if (fileSizeBytes < 1024 * 100) {
-        validations['errors'] = ['حجم الفيديو صغير جداً'];
-        validations['isValid'] = false;
-      }
-
-      if (validations['isValid'] == true) {
-        AppLogger.info(
-            '✅ Video validation passed: ${validations['sizeInMB']} MB');
-      } else {
-        AppLogger.info('❌ Video validation failed: ${validations['errors']}');
-      }
-
-      return validations;
-    } catch (e) {
-      AppLogger.info('❌ Video validation error: $e');
-      return {
-        'isValid': false,
-        'errors': ['خطأ في التحقق من الفيديو: $e'],
-      };
+    final result = await MediaLimits.validateVideo(videoFile);
+    if (result.isValid) {
+      AppLogger.info('✅ Video validation passed: ${result.sizeBytes} bytes');
+    } else {
+      AppLogger.info('❌ Video validation failed: ${result.errors}');
     }
+    return result.toLegacyMap();
   }
 
   /// رفع فيديو مع مراقبة التقدم
@@ -76,6 +37,7 @@ class VideoService {
     File videoFile,
     String poemId, {
     required Function(double) onProgress,
+    CancelToken? cancelToken,
   }) async {
     try {
       final validation = await validateVideo(videoFile);
@@ -84,11 +46,13 @@ class VideoService {
         throw Exception(errors);
       }
 
+      final ext = MediaLimits.extensionOf(videoFile.path);
       final url = await StorageUploadService().upload(
         file: videoFile,
         folder: 'videos/$poemId',
-        contentType: 'video/mp4',
+        stableName: '${poemId}_video.${ext.isEmpty ? 'mp4' : ext}',
         onProgress: (p) => onProgress(p),
+        cancelToken: cancelToken,
       );
 
       AppLogger.info('✅ Video uploaded successfully: $url');

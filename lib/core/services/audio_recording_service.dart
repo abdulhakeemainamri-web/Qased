@@ -4,6 +4,7 @@ import 'package:path_provider/path_provider.dart';
 import 'package:intl/intl.dart';
 import 'dart:io';
 import 'logger_service.dart';
+import 'media_limits.dart';
 
 /// حالات تسجيل الصوت
 enum RecordingState {
@@ -56,6 +57,10 @@ class AudioRecordingService {
   final _logger = LoggerService();
   final _audioRecorder = AudioRecorder();
   final _audioPlayer = AudioPlayer();
+
+  /// يُستدعى مرة واحدة عند بلوغ الحد الأقصى للتسجيل (30 دقيقة):
+  /// تُوقف الخدمة التسجيل تلقائيًا وتسلّم النسخة المحفوظة للواجهة.
+  void Function(AudioRecording recording)? onAutoStopped;
 
   RecordingState _state = RecordingState.idle;
   String? _currentRecordingPath;
@@ -189,10 +194,18 @@ class AudioRecordingService {
     }
   }
 
-  /// تحديث مدة التسجيل
+  /// تحديث مدة التسجيل + حد أقصى صارم (MediaLimits.audioMaxSeconds)
   void _updateDuration() async {
     while (_state == RecordingState.recording) {
       _currentDuration = _currentDuration + const Duration(milliseconds: 100);
+      if (_currentDuration >=
+          Duration(seconds: MediaLimits.audioMaxSeconds)) {
+        _logger.info('⏹️ بلوغ الحد الأقصى للتسجيل (30 دقيقة) — إيقاف تلقائي');
+        final recording = await stopRecording();
+        final cb = onAutoStopped;
+        if (recording != null && cb != null) cb(recording);
+        return;
+      }
       await Future.delayed(const Duration(milliseconds: 100));
     }
   }

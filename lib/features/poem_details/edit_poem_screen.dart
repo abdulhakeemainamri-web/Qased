@@ -1,0 +1,770 @@
+import 'dart:io';
+
+import 'package:cached_network_image/cached_network_image.dart';
+import 'package:flutter/material.dart';
+import 'package:image_picker/image_picker.dart';
+import 'package:provider/provider.dart';
+
+import 'package:qased/core/data/di/service_locator.dart';
+import 'package:qased/core/models/poem_model.dart';
+import 'package:qased/core/providers/auth_provider.dart';
+import 'package:qased/core/services/app_logger.dart';
+import 'package:qased/core/services/audio_recording_service.dart';
+import 'package:qased/core/services/media_limits.dart';
+import 'package:qased/core/services/media_storage_service.dart';
+import 'package:qased/core/services/storage_upload_service.dart';
+import 'package:qased/core/services/video_compression_service.dart';
+import 'package:qased/core/services/video_selection_service.dart';
+import 'package:qased/core/theme/app_semantic_colors.dart';
+
+/// تعديل قصيدة قائمة (نص + وسائط).
+///
+/// ضوابط الحفظ (بالترتيب المقصود):
+/// 1) رفع الوسائط الجديدة أولاً إلى مسارات ثابتة خاصة بهذه القصيدة.
+/// 2) تحديث صف القصيدة بالروابط الجديدة كاملة (فشل الرفع لوسيطٍ ما
+///    يُرحَّل لمدير الرفع المؤجل ولا يُسقط بقية التعديل).
+/// 3) حذف كائنات الوسائط المستبدَلة/المزالة من التخزين **بعد** نجاح
+///    الخطوة 2 فقط — لا حذف قبلي أبداً، وبلا لمس ملفات قصائد أخرى.
+class EditPoemScreen extends StatefulWidget {
+  final PoemModel poem;
+
+  const EditPoemScreen({super.key, required this.poem});
+
+  @override
+  State<EditPoemScreen> createState() => _EditPoemScreenState();
+}
+
+class _EditPoemScreenState extends State<EditPoemScreen> {
+  late final TextEditingController _titleController;
+  late final TextEditingController _contentController;
+  late final TextEditingController _tagsController;
+  late PoemType _type;
+
+  /// صور حالية (روابط) بترتيب العرض + ملفات جديدة منتقاة.
+  late List<String> _imageUrls;
+  final List<File> _newImageFiles = [];
+
+  File? _newVideoFile;
+  File? _compressedVideoFile;
+  bool _videoRemoved = false;
+  bool _compressingVideo = false;
+  double _compressionProgress = 0;
+
+  File? _newAudioFile;
+  bool _audioRemoved = false;
+  bool _isRecording = false;
+
+  bool _isSaving = false;
+
+  final _videoSelection = VideoSelectionService();
+  final _videoCompression = VideoCompressionService();
+  final _recording = AudioRecordingService();
+
+  @override
+  void initState() {
+    super.initState();
+    _titleController = TextEditingController(text: widget.poem.title);
+    _contentController = TextEditingController(text: widget.poem.content);
+    _tagsController =
+        TextEditingController(text: widget.poem.tags.join(', '));
+    _type = widget.poem.poemType;
+    _imageUrls = List.of(widget.poem.images);
+  }
+
+  @override
+  void dispose() {
+    _titleController.dispose();
+    _contentController.dispose();
+    _tagsController.dispose();
+    super.dispose();
+  }
+
+  void _snack(String message) {
+    if (!mounted) return;
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(
+        content: Text(message, style: const TextStyle(fontFamily: 'Cairo')),
+        behavior: SnackBarBehavior.floating,
+        shape:
+            RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+      ),
+    );
+  }
+
+  int get _totalImages => _imageUrls.length + _newImageFiles.length;
+
+  // ── الصور ──────────────────────────────────────────────────────────
+
+  Future<void> _pickImages() async {
+    final remaining = MediaLimits.imageMaxCount - _totalImages;
+    if (remaining <= 0) {
+      _snack('الحد الأقصى ${MediaLimits.imageMaxCount} صور للمنشور');
+      return;
+    }
+    final picked = await ImagePicker().pickMultiImage(
+      maxWidth: 2048,
+      limit: remaining,
+    );
+    for (final xFile in picked) {
+      final file = File(xFile.path);
+      final validation = await MediaLimits.validateImage(file);
+      if (!validation.isValid) {
+        _snack(validation.errors.join('\n'));
+        continue;
+      }
+      // نسخة دائمة: الرفع المؤجل عند الفشل يحتاج مساراً ينجو من إغلاق التطبيق.
+      final durable = await MediaStorageService.instance.importFile(
+        file,
+        kind: 'image',
+        poemId: widget.poem.id,
+      );
+      if (mounted) setState(() => _newImageFiles.add(durable));
+    }
+  }
+
+  void _moveImage(int index, int delta) {
+    final all = [..._imageUrls, ..._newImageFiles];
+    final target = index + delta;
+    if (target < 0 || target >= all.length) return;
+    setState(() {
+      final item = all.removeAt(index);
+      all.insert(target, item);
+      _imageUrls = all.whereType<String>().toList();
+      _newImageFiles
+        ..clear()
+        ..addAll(all.whereType<File>());
+    });
+  }
+
+  void _removeImageAt(int index) {
+    setState(() {
+      if (index < _imageUrls.length) {
+        _imageUrls.removeAt(index);
+      } else {
+        _newImageFiles.removeAt(index - _imageUrls.length);
+      }
+    });
+  }
+
+  // ── الفيديو ─────────────────────────────────────────────────────────
+
+  Future<void> _pickVideo() async {
+    try {
+      final result =
+          await _videoSelection.selectVideo(source: VideoSource.gallery);
+      if (result == null || !mounted) return;
+      final validation = await MediaLimits.validateVideo(
+        result.videoFile,
+        duration: result.duration,
+      );
+      if (!validation.isValid) {
+        _snack(validation.errors.join('\n'));
+        return;
+      }
+      final durableVideo = await MediaStorageService.instance.importFile(
+        result.videoFile,
+        kind: 'video',
+        poemId: widget.poem.id,
+      );
+      if (!mounted) return;
+      setState(() {
+        _newVideoFile = durableVideo;
+        _compressedVideoFile = null;
+        _videoRemoved = false;
+        _compressionProgress = 0;
+      });
+      _compressNewVideo();
+    } catch (e) {
+      _snack('خطأ في اختيار الفيديو: $e');
+    }
+  }
+
+  Future<void> _compressNewVideo() async {
+    final file = _newVideoFile;
+    if (file == null) return;
+    setState(() => _compressingVideo = true);
+    try {
+      final result = await _videoCompression.compressVideo(
+        file,
+        quality: CompressionQuality.medium,
+        onProgress: (p) {
+          if (mounted) setState(() => _compressionProgress = p);
+        },
+      );
+      if (!mounted) return;
+      setState(() {
+        _compressingVideo = false;
+        _compressedVideoFile = result?.compressedFile;
+      });
+      if (result == null) {
+        _snack('تعذّر ضغط الفيديو — سيُرفع الأصلي عند الحفظ');
+      }
+    } catch (e) {
+      if (mounted) {
+        setState(() => _compressingVideo = false);
+        _snack('تعذّر ضغط الفيديو — سيُرفع الأصلي عند الحفظ');
+      }
+    }
+  }
+
+  // ── الصوت ──────────────────────────────────────────────────────────
+
+  Future<void> _toggleRecording() async {
+    try {
+      if (_isRecording) {
+        final recording = await _recording.stopRecording();
+        if (!mounted) return;
+        setState(() => _isRecording = false);
+        if (recording != null) {
+          setState(() {
+            _newAudioFile = File(recording.filePath);
+            _audioRemoved = false;
+          });
+        }
+      } else {
+        final started = await _recording.startRecording();
+        if (started && mounted) setState(() => _isRecording = true);
+      }
+    } catch (e) {
+      _snack('خطأ في التسجيل: $e');
+    }
+  }
+
+  // ── الحفظ ──────────────────────────────────────────────────────────
+
+  Future<void> _save() async {
+    if (_isSaving) return;
+    final title = _titleController.text.trim();
+    final content = _contentController.text.trim();
+    if (title.isEmpty || content.isEmpty) {
+      _snack('العنوان والمحتوى مطلوبان');
+      return;
+    }
+    final uid = context.read<AuthProvider>().currentUser?.id;
+    if (uid == null || uid != widget.poem.poetId) {
+      _snack('لا يمكنك تعديل قصيدة لشاعر آخر');
+      return;
+    }
+
+    setState(() => _isSaving = true);
+    final failures = <String>[];
+    try {
+      final poemId = widget.poem.id;
+      final storage = StorageUploadService();
+      final manager = ServiceLocator.instance.mediaUploadManager;
+
+      // 1) الصور الجديدة
+      final finalImages = List<String>.of(_imageUrls);
+      for (final file in _newImageFiles) {
+        try {
+          final url = await storage.upload(
+            file: file,
+            folder: 'media/image/$poemId',
+            stableName:
+                '${poemId}_img${finalImages.length}_${file.path.split('/').last}',
+          );
+          finalImages.add(url);
+        } catch (e) {
+          failures.add('صورة');
+          await manager.enqueue(
+            poemId: poemId,
+            localPath: file.path,
+            mediaType: 'image',
+            fileSize: await file.length(),
+          );
+        }
+      }
+
+      // 2) الفيديو الجديد
+      String? finalVideo =
+          _videoRemoved ? null : widget.poem.videoUrl;
+      if (_newVideoFile != null && !_videoRemoved) {
+        final file = await MediaStorageService.instance.importFile(
+          _compressedVideoFile ?? _newVideoFile!,
+          kind: 'video',
+          poemId: poemId,
+        );
+        final ext = MediaLimits.extensionOf(file.path);
+        try {
+          finalVideo = await storage.upload(
+            file: file,
+            folder: 'videos/$poemId',
+            stableName: '${poemId}_video.${ext.isEmpty ? 'mp4' : ext}',
+          );
+        } catch (e) {
+          failures.add('الفيديو');
+          await manager.enqueue(
+            poemId: poemId,
+            localPath: file.path,
+            mediaType: 'video',
+            fileSize: await file.length(),
+          );
+        }
+      }
+
+      // 3) الصوت الجديد
+      String? finalAudio =
+          _audioRemoved ? null : widget.poem.audioUrl;
+      if (_newAudioFile != null && !_audioRemoved) {
+        final file = await MediaStorageService.instance.importFile(
+          _newAudioFile!,
+          kind: 'audio',
+          poemId: poemId,
+        );
+        final ext = MediaLimits.extensionOf(file.path);
+        try {
+          finalAudio = await storage.upload(
+            file: file,
+            folder: 'audios/$poemId',
+            stableName: '${poemId}_audio.${ext.isEmpty ? 'm4a' : ext}',
+          );
+        } catch (e) {
+          failures.add('التسجيل الصوتي');
+          await manager.enqueue(
+            poemId: poemId,
+            localPath: file.path,
+            mediaType: 'audio',
+            fileSize: await file.length(),
+          );
+        }
+      }
+
+      // 4) تحديث البيانات (بناء كامل — لا copyWith لأن إفراغ الحقول
+      //    (null) مستحيل بها، وإزالة الرابط الوهمي القديم تطلب null)
+      final updated = PoemModel(
+        id: poemId,
+        poetId: widget.poem.poetId,
+        poetName: widget.poem.poetName,
+        poetImage: widget.poem.poetImage,
+        title: title,
+        content: content,
+        poemType: _type,
+        audioUrl: finalAudio,
+        videoUrl: finalVideo,
+        images: finalImages,
+        tags: _tagsController.text
+            .split(',')
+            .map((t) => t.trim())
+            .where((t) => t.isNotEmpty)
+            .toList(),
+        createdAt: widget.poem.createdAt,
+        updatedAt: DateTime.now(),
+        likesCount: widget.poem.likesCount,
+        commentsCount: widget.poem.commentsCount,
+        sharesCount: widget.poem.sharesCount,
+        viewsCount: widget.poem.viewsCount,
+        isLiked: widget.poem.isLiked,
+        isSaved: widget.poem.isSaved,
+      );
+      await ServiceLocator.instance.poemsRepository.updatePoem(updated);
+
+      // 5) حذف كائنات مستبدَلة/مزالة — بعد نجاح التحديث فقط
+      final finalUrls = <String>{
+        if (finalVideo != null) finalVideo,
+        if (finalAudio != null) finalAudio,
+        ...finalImages,
+      };
+      final oldUrls = <String>[
+        if (widget.poem.videoUrl != null) widget.poem.videoUrl!,
+        if (widget.poem.audioUrl != null) widget.poem.audioUrl!,
+        ...widget.poem.images,
+      ].where((u) => u.startsWith('http') && !finalUrls.contains(u)).toList();
+      final removedPaths = oldUrls
+          .map(StorageUploadService.objectPathFromSignedUrl)
+          .whereType<String>()
+          .toList();
+      if (removedPaths.isNotEmpty) {
+        await storage.deleteObjects(removedPaths);
+      }
+
+      if (!mounted) return;
+      if (failures.isNotEmpty) {
+        _snack(
+            'حُفظ التعديل، وستُرفع (${failures.join('، ')}) تلقائياً عند توفر الاتصال');
+      }
+      Navigator.pop(context, updated);
+    } catch (e) {
+      AppLogger.info('Edit poem save failed: $e');
+      if (mounted) {
+        setState(() => _isSaving = false);
+        _snack('فشل حفظ التعديلات — حاول مجدداً');
+      }
+    }
+  }
+
+  // ── البناء ─────────────────────────────────────────────────────────
+
+  @override
+  Widget build(BuildContext context) {
+    final semantic = context.semanticColors;
+    return Scaffold(
+      appBar: AppBar(
+        title: const Text('تعديل القصيدة'),
+        actions: [
+          TextButton(
+            onPressed: _isSaving ? null : _save,
+            child: _isSaving
+                ? const SizedBox(
+                    width: 18,
+                    height: 18,
+                    child: CircularProgressIndicator(strokeWidth: 2),
+                  )
+                : const Text('حفظ'),
+          ),
+        ],
+      ),
+      body: ListView(
+        padding: const EdgeInsets.all(16),
+        children: [
+          TextField(
+            controller: _titleController,
+            decoration: const InputDecoration(labelText: 'العنوان'),
+          ),
+          const SizedBox(height: 12),
+          DropdownButtonFormField<PoemType>(
+            value: _type,
+            decoration: const InputDecoration(labelText: 'نوع القصيدة'),
+            items: PoemType.values
+                .map((t) => DropdownMenuItem(
+                      value: t,
+                      child: Text(t.arabicName),
+                    ))
+                .toList(),
+            onChanged: (v) {
+              if (v != null) setState(() => _type = v);
+            },
+          ),
+          const SizedBox(height: 12),
+          TextField(
+            controller: _contentController,
+            minLines: 6,
+            maxLines: null,
+            decoration: const InputDecoration(
+              labelText: 'المحتوى',
+              alignLabelWithHint: true,
+            ),
+          ),
+          const SizedBox(height: 12),
+          TextField(
+            controller: _tagsController,
+            decoration: const InputDecoration(
+              labelText: 'الوسوم (مفصولة بفاصلة)',
+            ),
+          ),
+          const SizedBox(height: 24),
+          _sectionTitle(context, 'الصور', Icons.image_outlined),
+          _buildImagesSection(context),
+          const SizedBox(height: 24),
+          _sectionTitle(context, 'الفيديو', Icons.videocam_outlined),
+          _buildVideoSection(context),
+          const SizedBox(height: 24),
+          _sectionTitle(context, 'التسجيل الصوتي', Icons.mic_outlined),
+          _buildAudioSection(context),
+          const SizedBox(height: 16),
+          Text(
+            'تُرفع الوسائط الجديدة عند الحفظ قبل تحديث البيانات، ولا تُحذف '
+            'الوسائط القديمة إلا بعد نجاح الحفظ.',
+            style: TextStyle(
+              fontSize: 12,
+              color: semantic.textSecondary,
+            ),
+          ),
+          const SizedBox(height: 32),
+        ],
+      ),
+    );
+  }
+
+  Widget _sectionTitle(BuildContext context, String title, IconData icon) {
+    final semantic = context.semanticColors;
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 10),
+      child: Row(
+        children: [
+          Icon(icon, size: 20, color: semantic.brandText),
+          const SizedBox(width: 8),
+          Text(
+            title,
+            style: Theme.of(context).textTheme.titleSmall?.copyWith(
+                  fontWeight: FontWeight.w700,
+                  color: semantic.textPrimary,
+                ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildImagesSection(BuildContext context) {
+    final semantic = context.semanticColors;
+    final all = <Object>[..._imageUrls, ..._newImageFiles];
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        if (all.isEmpty)
+          Text(
+            'لا صور في هذه القصيدة بعد.',
+            style: TextStyle(color: semantic.textSecondary, fontSize: 13),
+          )
+        else
+          GridView.builder(
+            shrinkWrap: true,
+            physics: const NeverScrollableScrollPhysics(),
+            gridDelegate:
+                const SliverGridDelegateWithFixedCrossAxisCount(
+              crossAxisCount: 3,
+              crossAxisSpacing: 8,
+              mainAxisSpacing: 8,
+            ),
+            itemCount: all.length,
+            itemBuilder: (context, index) {
+              final item = all[index];
+              return Stack(
+                fit: StackFit.expand,
+                children: [
+                  ClipRRect(
+                    borderRadius: BorderRadius.circular(10),
+                    child: item is String
+                        ? (MediaStorageService.isRemoteRef(item)
+                            ? CachedNetworkImage(
+                                imageUrl: item,
+                                fit: BoxFit.cover,
+                                errorWidget: (c, u, e) => Container(
+                                  color: semantic.surfaceSubtle,
+                                  child:
+                                      const Icon(Icons.broken_image_outlined),
+                                ),
+                              )
+                            : Image.file(
+                                File(MediaStorageService.stripFileScheme(item)),
+                                fit: BoxFit.cover,
+                                errorBuilder: (c, e, s) => Container(
+                                  color: semantic.surfaceSubtle,
+                                  child:
+                                      const Icon(Icons.broken_image_outlined),
+                                ),
+                              ))
+                        : Image.file(item as File, fit: BoxFit.cover),
+                  ),
+                  PositionedDirectional(
+                    top: 2,
+                    end: 2,
+                    child: IconButton(
+                      iconSize: 18,
+                      padding: EdgeInsets.zero,
+                      constraints: const BoxConstraints.tightFor(
+                          width: 28, height: 28),
+                      style: IconButton.styleFrom(
+                        backgroundColor:
+                            semantic.mediaScrim.withValues(alpha: 0.6),
+                        foregroundColor: semantic.mediaForeground,
+                      ),
+                      icon: const Icon(Icons.close),
+                      tooltip: 'إزالة',
+                      onPressed: () => _removeImageAt(index),
+                    ),
+                  ),
+                  PositionedDirectional(
+                    bottom: 0,
+                    start: 0,
+                    child: Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        IconButton(
+                          iconSize: 16,
+                          padding: EdgeInsets.zero,
+                          constraints: const BoxConstraints.tightFor(
+                              width: 26, height: 26),
+                          style: IconButton.styleFrom(
+                            backgroundColor:
+                                semantic.mediaScrim.withValues(alpha: 0.6),
+                            foregroundColor: semantic.mediaForeground,
+                          ),
+                          icon: const Icon(Icons.arrow_forward),
+                          tooltip: 'تقديم',
+                          onPressed: index == 0
+                              ? null
+                              : () => _moveImage(index, -1),
+                        ),
+                        IconButton(
+                          iconSize: 16,
+                          padding: EdgeInsets.zero,
+                          constraints: const BoxConstraints.tightFor(
+                              width: 26, height: 26),
+                          style: IconButton.styleFrom(
+                            backgroundColor:
+                                semantic.mediaScrim.withValues(alpha: 0.6),
+                            foregroundColor: semantic.mediaForeground,
+                          ),
+                          icon: const Icon(Icons.arrow_back),
+                          tooltip: 'تأخير',
+                          onPressed: index == all.length - 1
+                              ? null
+                              : () => _moveImage(index, 1),
+                        ),
+                      ],
+                    ),
+                  ),
+                ],
+              );
+            },
+          ),
+        const SizedBox(height: 10),
+        OutlinedButton.icon(
+          onPressed: _isSaving ? null : _pickImages,
+          icon: const Icon(Icons.add_photo_alternate_outlined),
+          label: Text(
+              'إضافة صور ($_totalImages/${MediaLimits.imageMaxCount})'),
+        ),
+      ],
+    );
+  }
+
+  Widget _buildVideoSection(BuildContext context) {
+    final semantic = context.semanticColors;
+    final hasCurrent = widget.poem.hasVideo && !_videoRemoved;
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Row(
+          children: [
+            Icon(Icons.videocam,
+                size: 18,
+                color: hasCurrent || _newVideoFile != null
+                    ? semantic.info
+                    : semantic.textSecondary),
+            const SizedBox(width: 8),
+            Expanded(
+              child: Text(
+                _newVideoFile != null
+                    ? 'فيديو جديد منتقى (${_newVideoFile!.path.split('/').last})'
+                    : hasCurrent
+                        ? 'يوجد فيديو حالي في القصيدة'
+                        : 'لا يوجد فيديو',
+                style: TextStyle(fontSize: 13, color: semantic.textSecondary),
+              ),
+            ),
+          ],
+        ),
+        if (_compressingVideo) ...[
+          const SizedBox(height: 10),
+          LinearProgressIndicator(value: _compressionProgress),
+          const SizedBox(height: 4),
+          Text(
+            'جاري ضغط الفيديو… ${(_compressionProgress * 100).toStringAsFixed(0)}%',
+            style: TextStyle(fontSize: 12, color: semantic.textSecondary),
+          ),
+        ],
+        const SizedBox(height: 10),
+        Wrap(
+          spacing: 8,
+          children: [
+            OutlinedButton.icon(
+              onPressed: _isSaving || _compressingVideo ? null : _pickVideo,
+              icon: const Icon(Icons.upload_file),
+              label: Text(hasCurrent || _newVideoFile != null
+                  ? 'استبدال الفيديو'
+                  : 'اختيار فيديو'),
+            ),
+            if (_newVideoFile != null)
+              TextButton.icon(
+                onPressed: _isSaving
+                    ? null
+                    : () async {
+                        await _videoCompression.cancelCompression();
+                        if (!mounted) return;
+                        setState(() {
+                          _newVideoFile = null;
+                          _compressedVideoFile = null;
+                          _compressingVideo = false;
+                        });
+                      },
+                icon: const Icon(Icons.cancel_outlined),
+                label: const Text('إلغاء الجديد'),
+              ),
+            if ((hasCurrent || _newVideoFile != null) && !_videoRemoved)
+              TextButton.icon(
+                onPressed: _isSaving
+                    ? null
+                    : () => setState(() {
+                          _videoRemoved = true;
+                          _newVideoFile = null;
+                          _compressedVideoFile = null;
+                        }),
+                icon: const Icon(Icons.delete_outline),
+                label: const Text('إزالة الفيديو'),
+              ),
+            if (_videoRemoved)
+              TextButton.icon(
+                onPressed: _isSaving
+                    ? null
+                    : () => setState(() => _videoRemoved = false),
+                icon: const Icon(Icons.undo),
+                label: const Text('التراجع عن الإزالة'),
+              ),
+          ],
+        ),
+      ],
+    );
+  }
+
+  Widget _buildAudioSection(BuildContext context) {
+    final semantic = context.semanticColors;
+    final hasCurrent = widget.poem.hasAudio && !_audioRemoved;
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Row(
+          children: [
+            Icon(Icons.mic,
+                size: 18,
+                color: hasCurrent || _newAudioFile != null
+                    ? semantic.brandText
+                    : semantic.textSecondary),
+            const SizedBox(width: 8),
+            Expanded(
+              child: Text(
+                _newAudioFile != null
+                    ? 'تسجيل جديد جاهز للرفع'
+                    : hasCurrent
+                        ? 'يوجد تسجيل صوتي حالي'
+                        : 'لا يوجد تسجيل صوتي',
+                style: TextStyle(fontSize: 13, color: semantic.textSecondary),
+              ),
+            ),
+          ],
+        ),
+        const SizedBox(height: 10),
+        Wrap(
+          spacing: 8,
+          children: [
+            OutlinedButton.icon(
+              onPressed: _isSaving ? null : _toggleRecording,
+              icon: Icon(_isRecording ? Icons.stop : Icons.mic),
+              label: Text(_isRecording ? 'إيقاف التسجيل' : 'تسجيل جديد'),
+            ),
+            if ((hasCurrent || _newAudioFile != null) && !_audioRemoved)
+              TextButton.icon(
+                onPressed: _isSaving
+                    ? null
+                    : () => setState(() {
+                          _audioRemoved = true;
+                          _newAudioFile = null;
+                        }),
+                icon: const Icon(Icons.delete_outline),
+                label: const Text('إزالة الصوت'),
+              ),
+            if (_audioRemoved)
+              TextButton.icon(
+                onPressed: _isSaving
+                    ? null
+                    : () => setState(() => _audioRemoved = false),
+                icon: const Icon(Icons.undo),
+                label: const Text('التراجع عن الإزالة'),
+              ),
+          ],
+        ),
+      ],
+    );
+  }
+}

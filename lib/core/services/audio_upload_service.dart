@@ -1,8 +1,8 @@
 import 'dart:io';
 
-import 'package:path/path.dart' as path_util;
-
+import 'package:dio/dio.dart';
 import 'package:qased/core/services/app_logger.dart';
+import 'package:qased/core/services/media_limits.dart';
 import 'package:qased/core/services/storage_upload_service.dart';
 
 /// خدمة رفع الملفات الصوتية — Supabase Storage (بدون Firebase).
@@ -19,57 +19,18 @@ class AudioUploadService {
 
   AudioUploadService._internal();
 
-  static const int maxAudioSizeBytes = 100 * 1024 * 1024;
-  static const List<String> allowedAudioFormats = ['m4a', 'mp3', 'wav', 'aac'];
+  static const int maxAudioSizeBytes = MediaLimits.audioMaxBytes;
+  static const List<String> allowedAudioFormats = MediaLimits.audioFormats;
 
-  /// التحقق من صيغة وحجم الملف الصوتي (محلي — بلا شبكة)
+  /// التحقق (امتداد + حجم + مدة عند توفرها) — بلا شبكة.
   Future<Map<String, dynamic>> validateAudio(File audioFile) async {
-    try {
-      final fileSizeBytes = await audioFile.length();
-      final fileName = path_util.basename(audioFile.path);
-      final extension =
-          path_util.extension(fileName).replaceFirst('.', '').toLowerCase();
-
-      final validations = {
-        'isValid': true,
-        'errors': <String>[],
-        'size': fileSizeBytes,
-        'sizeInMB': (fileSizeBytes / (1024 * 1024)).toStringAsFixed(2),
-        'extension': extension,
-      };
-
-      if (!allowedAudioFormats.contains(extension)) {
-        validations['errors'] = [
-          'صيغة الصوت غير مدعومة. الصيغ المدعومة: ${allowedAudioFormats.join(', ')}'
-        ];
-        validations['isValid'] = false;
-      }
-
-      if (fileSizeBytes > maxAudioSizeBytes) {
-        validations['errors'] = ['حجم الملف الصوتي كبير جداً. الحد الأقصى: 100 MB'];
-        validations['isValid'] = false;
-      }
-
-      if (fileSizeBytes < 1024 * 50) {
-        validations['errors'] = ['حجم الملف الصوتي صغير جداً'];
-        validations['isValid'] = false;
-      }
-
-      if (validations['isValid'] == true) {
-        AppLogger.info(
-            '✅ Audio validation passed: ${validations['sizeInMB']} MB');
-      } else {
-        AppLogger.info('❌ Audio validation failed: ${validations['errors']}');
-      }
-
-      return validations;
-    } catch (e) {
-      AppLogger.info('❌ Audio validation error: $e');
-      return {
-        'isValid': false,
-        'errors': ['خطأ في التحقق من الملف الصوتي: $e'],
-      };
+    final result = await MediaLimits.validateAudio(audioFile);
+    if (result.isValid) {
+      AppLogger.info('✅ Audio validation passed: ${result.sizeBytes} bytes');
+    } else {
+      AppLogger.info('❌ Audio validation failed: ${result.errors}');
     }
+    return result.toLegacyMap();
   }
 
   /// رفع ملف صوتي مع مراقبة التقدم
@@ -77,6 +38,7 @@ class AudioUploadService {
     File audioFile,
     String poemId, {
     required Function(double) onProgress,
+    CancelToken? cancelToken,
   }) async {
     try {
       final validation = await validateAudio(audioFile);
@@ -85,11 +47,13 @@ class AudioUploadService {
         throw Exception(errors);
       }
 
+      final ext = MediaLimits.extensionOf(audioFile.path);
       final url = await StorageUploadService().upload(
         file: audioFile,
         folder: 'audios/$poemId',
-        contentType: 'audio/mp4',
+        stableName: '${poemId}_audio.${ext.isEmpty ? 'm4a' : ext}',
         onProgress: (p) => onProgress(p),
+        cancelToken: cancelToken,
       );
 
       AppLogger.info('✅ Audio uploaded successfully: $url');

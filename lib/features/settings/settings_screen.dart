@@ -2,11 +2,12 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:provider/provider.dart';
 import 'package:animate_do/animate_do.dart';
-import '../../core/theme/app_colors.dart';
+import '../../core/theme/app_semantic_colors.dart';
 import '../../core/providers/theme_provider.dart';
 import '../../core/providers/settings_provider.dart';
 import '../../core/providers/auth_provider.dart';
 import '../../core/widgets/app_logo.dart';
+import '../../core/services/video_autoplay_service.dart';
 
 /// صفحة الإعدادات
 class SettingsScreen extends StatefulWidget {
@@ -17,13 +18,20 @@ class SettingsScreen extends StatefulWidget {
 }
 
 class _SettingsScreenState extends State<SettingsScreen> {
+  ThemeProvider? _themeProvider;
+  SettingsProvider? _settingsProvider;
+
   @override
   void initState() {
     super.initState();
     WidgetsBinding.instance.addPostFrameCallback((_) {
       final authProvider = context.read<AuthProvider>();
       final settingsProvider = context.read<SettingsProvider>();
-      
+      final themeProvider = context.read<ThemeProvider>();
+      _settingsProvider = settingsProvider;
+      _themeProvider = themeProvider;
+      settingsProvider.addListener(_syncThemeFromSettings);
+
       if (authProvider.currentUser != null) {
         settingsProvider.loadCloudSettings(authProvider.currentUser!.id);
       }
@@ -31,23 +39,43 @@ class _SettingsScreenState extends State<SettingsScreen> {
   }
 
   @override
+  void dispose() {
+    _settingsProvider?.removeListener(_syncThemeFromSettings);
+    super.dispose();
+  }
+
+  void _syncThemeFromSettings() {
+    final settingsProvider = _settingsProvider;
+    final themeProvider = _themeProvider;
+    if (!mounted || settingsProvider == null || themeProvider == null) return;
+    final target = switch (settingsProvider.themeMode) {
+      'dark' => ThemeMode.dark,
+      'system' => ThemeMode.system,
+      _ => ThemeMode.light,
+    };
+    if (themeProvider.themeMode != target) {
+      themeProvider.setThemeMode(target);
+    }
+  }
+
+  String _themeModeName(ThemeMode mode) => switch (mode) {
+        ThemeMode.dark => 'dark',
+        ThemeMode.system => 'system',
+        ThemeMode.light => 'light',
+      };
+
+  @override
   Widget build(BuildContext context) {
     return Directionality(
       textDirection: TextDirection.rtl,
       child: Scaffold(
-        backgroundColor: Theme.of(context).scaffoldBackgroundColor,
         appBar: AppBar(
-          title: const Text(
+          title: Text(
             'الإعدادات',
-            style: TextStyle(
-              fontSize: 24,
-              fontWeight: FontWeight.bold,
-              fontFamily: 'Cairo',
-            ),
+            style: Theme.of(context).appBarTheme.titleTextStyle,
           ),
           centerTitle: true,
           elevation: 0,
-          backgroundColor: Colors.transparent,
           leading: IconButton(
             icon: const Icon(Icons.arrow_back_ios_rounded),
             onPressed: () => Navigator.pop(context),
@@ -65,49 +93,58 @@ class _SettingsScreenState extends State<SettingsScreen> {
                 ),
                 const SizedBox(height: 12),
 
-                // خيار الوضع الليلي
+                // اختيار المظهر: فاتح / داكن / تلقائي (النظام)
                 FadeInUp(
                   duration: const Duration(milliseconds: 400),
-                  child: _buildSettingCard(
-                    icon: Icons.dark_mode_rounded,
-                    title: 'الوضع الليلي',
-                    subtitle: 'تفعيل أو إلغاء الوضع الليلي',
-                    trailing: Transform.scale(
-                      scale: 1.2,
-                      child: Switch(
-                        value: themeProvider.isDarkMode,
-                        onChanged: (value) async {
-                          await themeProvider.setDarkMode(value);
-                          await settingsProvider.setDarkMode(value);
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      _buildSettingCard(
+                        icon: Icons.palette_outlined,
+                        title: 'وضع العرض',
+                        subtitle: 'فاتح، داكن، أو اتباع إعدادات النظام',
+                        trailing: Icon(
+                          themeProvider.isSystemTheme
+                              ? Icons.brightness_auto_rounded
+                              : themeProvider.isDarkMode
+                                  ? Icons.dark_mode_rounded
+                                  : Icons.light_mode_rounded,
+                          color: context.brandTextColor,
+                        ),
+                      ),
+                      const SizedBox(height: 12),
+                      SegmentedButton<ThemeMode>(
+                        showSelectedIcon: true,
+                        segments: const [
+                          ButtonSegment<ThemeMode>(
+                            value: ThemeMode.light,
+                            icon: Icon(Icons.light_mode_rounded, size: 18),
+                            label: Text('فاتح'),
+                          ),
+                          ButtonSegment<ThemeMode>(
+                            value: ThemeMode.dark,
+                            icon: Icon(Icons.dark_mode_rounded, size: 18),
+                            label: Text('داكن'),
+                          ),
+                          ButtonSegment<ThemeMode>(
+                            value: ThemeMode.system,
+                            icon: Icon(Icons.brightness_auto_rounded, size: 18),
+                            label: Text('تلقائي'),
+                          ),
+                        ],
+                        selected: {themeProvider.themeMode},
+                        onSelectionChanged: (selection) async {
+                          final mode = selection.first;
+                          await themeProvider.setThemeMode(mode);
+                          await settingsProvider.setThemeMode(
+                            _themeModeName(mode),
+                          );
                           HapticFeedback.mediumImpact();
                         },
-                        activeColor: AppColors.primaryGold,
                       ),
-                    ),
+                    ],
                   ),
                 ),
-                const SizedBox(height: 12),
-
-                // خيار الوضع التلقائي
-                FadeInUp(
-                  duration: const Duration(milliseconds: 500),
-                  child: _buildSettingCard(
-                    icon: Icons.brightness_auto_rounded,
-                    title: 'الوضع التلقائي',
-                    subtitle: 'اتبع إعدادات النظام',
-                    onTap: () {
-                      themeProvider.setAutoTheme();
-                      HapticFeedback.lightImpact();
-                      ScaffoldMessenger.of(context).showSnackBar(
-                        const SnackBar(
-                          content: Text('تم تفعيل الوضع التلقائي'),
-                          duration: Duration(milliseconds: 2000),
-                        ),
-                      );
-                    },
-                  ),
-                ),
-
                 const SizedBox(height: 32),
 
                 // قسم الإشعارات
@@ -131,8 +168,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
                         await settingsProvider.setNotificationComments(value);
                         HapticFeedback.mediumImpact();
                       },
-                      activeColor: AppColors.primaryGold,
-                    ),
+                                          ),
                   ),
                 ),
                 const SizedBox(height: 12),
@@ -150,8 +186,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
                         await settingsProvider.setNotificationLikes(value);
                         HapticFeedback.mediumImpact();
                       },
-                      activeColor: AppColors.primaryGold,
-                    ),
+                                          ),
                   ),
                 ),
                 const SizedBox(height: 12),
@@ -169,8 +204,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
                         await settingsProvider.setNotificationFollows(value);
                         HapticFeedback.mediumImpact();
                       },
-                      activeColor: AppColors.primaryGold,
-                    ),
+                                          ),
                   ),
                 ),
 
@@ -197,8 +231,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
                         await settingsProvider.setProfilePublic(value);
                         HapticFeedback.mediumImpact();
                       },
-                      activeColor: AppColors.primaryGold,
-                    ),
+                                          ),
                   ),
                 ),
                 const SizedBox(height: 12),
@@ -216,9 +249,22 @@ class _SettingsScreenState extends State<SettingsScreen> {
                         await settingsProvider.setShowEmail(value);
                         HapticFeedback.mediumImpact();
                       },
-                      activeColor: AppColors.primaryGold,
-                    ),
+                                          ),
                   ),
+                ),
+
+                const SizedBox(height: 32),
+
+                // قسم الوسائط
+                FadeInUp(
+                  duration: const Duration(milliseconds: 1250),
+                  child: _buildSectionTitle(
+                      'الوسائط', Icons.play_circle_outline_rounded),
+                ),
+                const SizedBox(height: 12),
+                FadeInUp(
+                  duration: const Duration(milliseconds: 1290),
+                  child: _buildAutoplayCard(),
                 ),
 
                 const SizedBox(height: 32),
@@ -310,88 +356,158 @@ class _SettingsScreenState extends State<SettingsScreen> {
   }
 
   void _showAboutAppDialog(BuildContext context) {
-    final isDark = Theme.of(context).brightness == Brightness.dark;
     showDialog(
       context: context,
-      builder: (dialogContext) => AlertDialog(
-        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
-        content: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            const SizedBox(height: 8),
-            AppLogo(
-              size: 88,
-              onDarkBackground: isDark,
-            ),
-            const SizedBox(height: 16),
-            Text(
-              'اتحاد الشعراء',
-              style: TextStyle(
-                fontSize: 24,
-                fontWeight: FontWeight.bold,
-                color: isDark ? AppColors.primaryGold : AppColors.neutralBrown,
-                fontFamily: 'Amiri',
+      builder: (dialogContext) {
+        final theme = Theme.of(dialogContext);
+        final semantic = dialogContext.semanticColors;
+        return AlertDialog(
+          content: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              const SizedBox(height: 8),
+              AppLogo(
+                size: 88,
+                onDarkBackground: dialogContext.isDarkContent,
               ),
-            ),
-            const SizedBox(height: 6),
-            const Text(
-              'منصة الشعراء العرب — الإصدار 1.0.0',
-              textAlign: TextAlign.center,
-              style: TextStyle(
-                fontSize: 13,
-                color: AppColors.textSecondary,
-                fontFamily: 'Cairo',
+              const SizedBox(height: 16),
+              Text(
+                'اتحاد الشعراء',
+                style: theme.textTheme.headlineMedium?.copyWith(
+                  color: semantic.brandText,
+                ),
               ),
-            ),
-            const SizedBox(height: 12),
-            const Text(
-              'منصة أدبية وثقافية تجمع الشعراء والمهتمين بالشعر العربي الفصيح والنبطي.',
-              textAlign: TextAlign.center,
-              style: TextStyle(
-                fontSize: 13,
-                fontFamily: 'Cairo',
-                height: 1.5,
+              const SizedBox(height: 6),
+              Text(
+                'منصة الشعراء العرب — الإصدار 1.0.0',
+                textAlign: TextAlign.center,
+                style: theme.textTheme.bodySmall?.copyWith(
+                  color: semantic.textSecondary,
+                ),
               ),
+              const SizedBox(height: 12),
+              Text(
+                'منصة أدبية وثقافية تجمع الشعراء والمهتمين بالشعر العربي الفصيح والنبطي.',
+                textAlign: TextAlign.center,
+                style: theme.textTheme.bodyMedium?.copyWith(
+                  color: semantic.textSecondary,
+                  height: 1.6,
+                ),
+              ),
+            ],
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(dialogContext),
+              child: const Text('إغلاق'),
+            ),
+          ],
+        );
+      },
+    );
+  }
+
+  Widget _buildAutoplayCard() {
+    return StatefulBuilder(
+      builder: (context, setLocalState) {
+        return FutureBuilder<String>(
+          future: VideoAutoplayService.instance.current(),
+          builder: (context, snapshot) {
+            final policy =
+                snapshot.data ?? VideoAutoplayService.defaultPolicy;
+            final subtitle = policy == VideoAutoplayService.online
+                ? 'يعمل أول فيديو في التغذية تلقائيًا عند توفر الاتصال'
+                : 'معطلة — الفيديو لا يبدأ إلا بنقرك';
+            return _buildSettingCard(
+              icon: Icons.smart_display_outlined,
+              title: 'التشغيل التلقائي للفيديو',
+              subtitle: subtitle,
+              onTap: () => _showAutoplayDialog(context, policy, setLocalState),
+            );
+          },
+        );
+      },
+    );
+  }
+
+  Future<void> _showAutoplayDialog(
+    BuildContext context,
+    String currentPolicy,
+    void Function(void Function()) setLocalState,
+  ) async {
+    final semantic = context.semanticColors;
+    var selected = currentPolicy;
+    await showDialog<void>(
+      context: context,
+      builder: (dialogContext) => StatefulBuilder(
+        builder: (dialogContext, setDialogState) => AlertDialog(
+          backgroundColor: semantic.cardSurface,
+          title: Text(
+            'التشغيل التلقائي للفيديو',
+            style: TextStyle(color: semantic.textPrimary, fontSize: 17),
+          ),
+          content: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              RadioListTile<String>(
+                value: VideoAutoplayService.disabled,
+                groupValue: selected,
+                onChanged: (v) => setDialogState(() => selected = v!),
+                title: const Text('معطلة (افتراضي)'),
+                subtitle: const Text('لا يستهلك الفيديو بيانات دون نقر'),
+                activeColor: semantic.brand,
+              ),
+              RadioListTile<String>(
+                value: VideoAutoplayService.online,
+                groupValue: selected,
+                onChanged: (v) => setDialogState(() => selected = v!),
+                title: const Text('عند توفر الاتصال'),
+                subtitle: const Text('يبدأ أول فيديو في التغذية تلقائيًا'),
+                activeColor: semantic.brand,
+              ),
+              Padding(
+                padding: const EdgeInsets.only(top: 8),
+                child: Text(
+                  'خيار «عند Wi-Fi فقط» غير متوفر بعد — لا تتوفر في المشروع حزمة تكشف نوع الشبكة، ولن تُضاف دون موافقتك.',
+                  style: TextStyle(
+                    fontSize: 11,
+                    color: semantic.textTertiary,
+                  ),
+                ),
+              ),
+            ],
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(dialogContext),
+              child: const Text('إلغاء'),
+            ),
+            TextButton(
+              onPressed: () async {
+                await VideoAutoplayService.instance.set(selected);
+                if (dialogContext.mounted) Navigator.pop(dialogContext);
+                setLocalState(() {});
+                HapticFeedback.selectionClick();
+              },
+              child: const Text('حفظ'),
             ),
           ],
         ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(dialogContext),
-            child: const Text(
-              'إغلاق',
-              style: TextStyle(
-                fontFamily: 'Cairo',
-                fontWeight: FontWeight.bold,
-                color: AppColors.primaryGold,
-              ),
-            ),
-          ),
-        ],
       ),
     );
   }
 
   Widget _buildSectionTitle(String title, IconData icon) {
+    final theme = Theme.of(context);
+    final semantic = context.semanticColors;
     return Padding(
       padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 8),
       child: Row(
         children: [
-          Icon(
-            icon,
-            color: AppColors.primaryGold,
-            size: 20,
-          ),
+          Icon(icon, color: semantic.brandText, size: 20),
           const SizedBox(width: 12),
-          Text(
-            title,
-            style: TextStyle(
-              fontSize: 16,
-              fontWeight: FontWeight.bold,
-              color: Theme.of(context).textTheme.titleMedium?.color,
-              fontFamily: 'Cairo',
-            ),
-          ),
+          Text(title, style: theme.textTheme.titleMedium),
         ],
       ),
     );
@@ -404,32 +520,22 @@ class _SettingsScreenState extends State<SettingsScreen> {
     Widget? trailing,
     VoidCallback? onTap,
   }) {
+    final theme = Theme.of(context);
+    final semantic = context.semanticColors;
+    final radius = BorderRadius.circular(16);
+
     return Container(
       decoration: BoxDecoration(
-        color: Theme.of(context).brightness == Brightness.dark
-            ? AppColors.cardBackgroundDark
-            : Colors.white,
-        borderRadius: BorderRadius.circular(12),
-        border: Border.all(
-          color: Theme.of(context).brightness == Brightness.dark
-              ? Colors.grey.shade800
-              : Colors.grey.shade200,
-        ),
-        boxShadow: [
-          BoxShadow(
-            color: Colors.black.withValues(alpha: 
-              Theme.of(context).brightness == Brightness.dark ? 0.2 : 0.05,
-            ),
-            blurRadius: 8,
-            offset: const Offset(0, 2),
-          ),
-        ],
+        color: semantic.cardSurface,
+        borderRadius: radius,
+        border: Border.all(color: semantic.borderSubtle),
+        boxShadow: [context.subtleShadow],
       ),
       child: Material(
         color: Colors.transparent,
         child: InkWell(
           onTap: onTap,
-          borderRadius: BorderRadius.circular(12),
+          borderRadius: radius,
           child: Padding(
             padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 16),
             child: Row(
@@ -437,36 +543,22 @@ class _SettingsScreenState extends State<SettingsScreen> {
                 Container(
                   padding: const EdgeInsets.all(10),
                   decoration: BoxDecoration(
-                    color: AppColors.primaryGold.withValues(alpha: 0.1),
-                    borderRadius: BorderRadius.circular(10),
+                    color: semantic.brandContainer,
+                    borderRadius: BorderRadius.circular(12),
                   ),
-                  child: Icon(
-                    icon,
-                    color: AppColors.primaryGold,
-                    size: 20,
-                  ),
+                  child: Icon(icon, color: semantic.onBrandContainer, size: 20),
                 ),
                 const SizedBox(width: 16),
                 Expanded(
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
-                      Text(
-                        title,
-                        style: TextStyle(
-                          fontSize: 16,
-                          fontWeight: FontWeight.bold,
-                          color: Theme.of(context).textTheme.titleMedium?.color,
-                          fontFamily: 'Cairo',
-                        ),
-                      ),
+                      Text(title, style: theme.textTheme.titleMedium),
                       const SizedBox(height: 4),
                       Text(
                         subtitle,
-                        style: TextStyle(
-                          fontSize: 13,
-                          color: Theme.of(context).textTheme.bodySmall?.color,
-                          fontFamily: 'Cairo',
+                        style: theme.textTheme.bodySmall?.copyWith(
+                          color: semantic.textSecondary,
                         ),
                       ),
                     ],
@@ -482,19 +574,17 @@ class _SettingsScreenState extends State<SettingsScreen> {
   }
 
   Widget _buildLogoutButton(BuildContext context) {
+    final theme = Theme.of(context);
+    final scheme = theme.colorScheme;
+    final semantic = context.semanticColors;
+    final radius = BorderRadius.circular(16);
+
     return Container(
       decoration: BoxDecoration(
-        borderRadius: BorderRadius.circular(12),
-        border: Border.all(
-          color: Colors.red.withValues(alpha: 0.3),
-        ),
-        boxShadow: [
-          BoxShadow(
-            color: Colors.red.withValues(alpha: 0.1),
-            blurRadius: 8,
-            offset: const Offset(0, 2),
-          ),
-        ],
+        color: scheme.errorContainer,
+        borderRadius: radius,
+        border: Border.all(color: scheme.error.withValues(alpha: 0.35)),
+        boxShadow: [context.subtleShadow],
       ),
       child: Material(
         color: Colors.transparent,
@@ -503,7 +593,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
             HapticFeedback.mediumImpact();
             _showLogoutDialog(context);
           },
-          borderRadius: BorderRadius.circular(12),
+          borderRadius: radius,
           child: Padding(
             padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 16),
             child: Row(
@@ -511,12 +601,12 @@ class _SettingsScreenState extends State<SettingsScreen> {
                 Container(
                   padding: const EdgeInsets.all(10),
                   decoration: BoxDecoration(
-                    color: Colors.red.withValues(alpha: 0.1),
-                    borderRadius: BorderRadius.circular(10),
+                    color: scheme.errorContainer,
+                    borderRadius: BorderRadius.circular(12),
                   ),
-                  child: const Icon(
+                  child: Icon(
                     Icons.logout_rounded,
-                    color: Colors.red,
+                    color: scheme.onErrorContainer,
                     size: 20,
                   ),
                 ),
@@ -526,20 +616,15 @@ class _SettingsScreenState extends State<SettingsScreen> {
                   children: [
                     Text(
                       'تسجيل الخروج',
-                      style: TextStyle(
-                        fontSize: 16,
-                        fontWeight: FontWeight.bold,
-                        color: Colors.red,
-                        fontFamily: 'Cairo',
+                      style: theme.textTheme.titleMedium?.copyWith(
+                        color: scheme.onErrorContainer,
                       ),
                     ),
                     const SizedBox(height: 4),
                     Text(
                       'سيتم حذف بيانات الدخول',
-                      style: TextStyle(
-                        fontSize: 13,
-                        color: Theme.of(context).textTheme.bodySmall?.color,
-                        fontFamily: 'Cairo',
+                      style: theme.textTheme.bodySmall?.copyWith(
+                        color: semantic.textSecondary,
                       ),
                     ),
                   ],
@@ -555,42 +640,40 @@ class _SettingsScreenState extends State<SettingsScreen> {
   void _showLogoutDialog(BuildContext context) {
     showDialog(
       context: context,
-      builder: (context) => AlertDialog(
-        title: const Text(
-          'تسجيل الخروج',
-          style: TextStyle(fontFamily: 'Cairo'),
-        ),
-        content: const Text(
-          'هل تريد فعلاً تسجيل الخروج؟',
-          style: TextStyle(fontFamily: 'Cairo'),
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(context),
-            child: const Text(
-              'إلغاء',
-              style: TextStyle(fontFamily: 'Cairo', color: Colors.grey),
+      builder: (dialogContext) {
+        final theme = Theme.of(dialogContext);
+        final semantic = dialogContext.semanticColors;
+        return AlertDialog(
+          title: const Text('تسجيل الخروج'),
+          content: const Text('هل تريد فعلاً تسجيل الخروج؟'),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(dialogContext),
+              child: Text(
+                'إلغاء',
+                style: TextStyle(color: semantic.textSecondary),
+              ),
             ),
-          ),
-          TextButton(
-            onPressed: () async {
-              Navigator.pop(context);
-              final authProvider = context.read<AuthProvider>();
-              await authProvider.signOut();
-              if (context.mounted) {
-                Navigator.of(context).pushNamedAndRemoveUntil(
-                  '/auth',
-                  (route) => false,
-                );
-              }
-            },
-            child: const Text(
-              'تسجيل الخروج',
-              style: TextStyle(fontFamily: 'Cairo', color: Colors.red),
+            TextButton(
+              onPressed: () async {
+                Navigator.pop(dialogContext);
+                final authProvider = context.read<AuthProvider>();
+                await authProvider.signOut();
+                if (context.mounted) {
+                  Navigator.of(context).pushNamedAndRemoveUntil(
+                    '/auth',
+                    (route) => false,
+                  );
+                }
+              },
+              child: Text(
+                'تسجيل الخروج',
+                style: TextStyle(color: theme.colorScheme.error),
+              ),
             ),
-          ),
-        ],
-      ),
+          ],
+        );
+      },
     );
   }
 }

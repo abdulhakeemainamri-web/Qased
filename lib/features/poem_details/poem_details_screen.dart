@@ -1,16 +1,29 @@
+
+import 'package:qased/core/widgets/user_avatar.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:animate_do/animate_do.dart';
 import 'package:timeago/timeago.dart' as timeago;
 import 'package:provider/provider.dart';
-import '../../core/theme/app_colors.dart';
+import '../../core/theme/app_semantic_colors.dart';
+import '../../core/models/poem_model.dart';
 import '../../core/models/poem_source.dart';
 import '../../core/models/comment_model.dart';
+import '../../core/data/di/service_locator.dart';
 import '../../core/providers/auth_provider.dart';
 import '../../core/providers/interactions_provider.dart';
 import '../../core/widgets/offline_indicator.dart';
-import '../home/widgets/video_player_widget.dart';
+import '../../core/services/poem_management_service.dart';
+import '../../core/services/share_service.dart';
+import '../../core/widgets/audio_player_widget.dart';
+import '../../core/widgets/post_media_gallery.dart';
+import '../../core/widgets/video_player_widget.dart';
 import 'package:qased/core/services/app_logger.dart';
+import '../../core/models/poetry_match_model.dart';
+import '../../core/services/poetry_match_service.dart';
+import '../poetry_matching/poetry_match_composer_screen.dart';
+import '../poetry_matching/widgets/original_poem_reference_card.dart';
+import '../poetry_matching/widgets/poetry_replies_section.dart';
 
 class PoemDetailsScreen extends StatefulWidget {
   final PoemSource poem;
@@ -23,14 +36,29 @@ class PoemDetailsScreen extends StatefulWidget {
 
 class _PoemDetailsScreenState extends State<PoemDetailsScreen> {
   final TextEditingController _commentController = TextEditingController();
+  final FocusNode _commentFocus = FocusNode();
   late ScrollController _scrollController;
   bool isLiked = false;
   bool isSaved = false;
-  bool isPlaying = false;
   bool _isLikeLoading = false;
   bool _isLoadingComments = true;
+  bool _isFollowingPoet = false;
+  bool _followBusy = false;
+
+  /// رباط هذه القصيدة كمجاراة لأصل آخر (إن وُجد) — يُحمَّل من SQLite محليًا.
+  PoeticReply? _linkedReply;
+  PoemModel? _linkedOriginal;
+  bool _linkLoaded = false;
+
+  /// يُمرَّر كمفتاح للقسم لإعادة تحميل المجاريات بعد العودة من الإنشاء.
+  int _matchReloadToken = 0;
 
   late List<CommentModel> comments;
+
+  /// نسخة النموذج الكاملة لإدارة المالك (تعديل/حذف/مشاركة الوسائط)
+  late final PoemModel _poemModel = widget.poem.toPoemModel();
+  bool get _isOwnerPost =>
+      PoemManagementService.isOwner(context, _poemModel);
 
   String get poemId => widget.poem.id;
   String get poemTitle => widget.poem.title;
@@ -48,6 +76,9 @@ class _PoemDetailsScreenState extends State<PoemDetailsScreen> {
   bool get hasMusic => widget.poem.hasMusic;
   bool get hasVideo => widget.poem.hasVideo;
   String? get videoUrl => widget.poem.videoUrl;
+  String? get videoThumbnail => widget.poem.videoThumbnail;
+  String? get audioUrl => widget.poem.audioUrl;
+  List<String> get images => widget.poem.images;
 
   @override
   void initState() {
@@ -66,17 +97,120 @@ class _PoemDetailsScreenState extends State<PoemDetailsScreen> {
       _loadCounts();
       _loadComments();
       _recordView();
+      _loadPoetFollowState();
+      _loadLinkedReply();
     });
+  }
+
+  /// حالة متابعة صاحب القصيدة من قاعدة البيانات — لا افتراضاً.
+  Future<void> _loadPoetFollowState() async {
+    final currentUserId = context.read<AuthProvider>().currentUser?.id;
+    if (currentUserId == null || currentUserId == _poemModel.poetId) return;
+    try {
+      final social = ServiceLocator.instance.socialRepository
+        ..currentUserId = currentUserId;
+      final following = await social.isFollowing(_poemModel.poetId);
+      if (!mounted) return;
+      setState(() => _isFollowingPoet = following);
+    } catch (e) {
+      AppLogger.info('⚠️ Follow state load failed: $e');
+    }
+  }
+
+  Future<void> _toggleFollowPoet() async {
+    if (_followBusy) return;
+    final authProvider = context.read<AuthProvider>();
+    final currentUserId = authProvider.currentUser?.id;
+    if (currentUserId == null) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('يجب تسجيل الدخول أولاً')),
+      );
+      return;
+    }
+    setState(() => _followBusy = true);
+    try {
+      final social = ServiceLocator.instance.socialRepository
+        ..currentUserId = currentUserId;
+      if (_isFollowingPoet) {
+        await social.unfollow(_poemModel.poetId);
+      } else {
+        await social.follow(_poemModel.poetId);
+      }
+      final following = await social.isFollowing(_poemModel.poetId);
+      if (!mounted) return;
+      setState(() {
+        _isFollowingPoet = following;
+        _followBusy = false;
+      });
+      HapticFeedback.lightImpact();
+    } catch (e) {
+      if (!mounted) return;
+      setState(() => _followBusy = false);
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text('تعذر تحديث المتابعة: $e')),
+      );
+    }
+  }
+
+  /// قراءة رباط المجاراة لهذه القصيدة (إن وُجد) + القصيدة الأساس نفسها.
+  Future<void> _loadLinkedReply() async {
+    try {
+      final reply = await PoetryMatchService.instance.replyFor(poemId);
+      PoemModel? original;
+      if (reply != null) {
+        original =
+            await ServiceLocator.instance.poemsRepository.getPoem(reply.originalPoemId);
+      }
+      if (!mounted) return;
+      setState(() {
+        _linkedReply = reply;
+        _linkedOriginal = original;
+        _linkLoaded = true;
+      });
+    } catch (e) {
+      AppLogger.info('⚠️ Linked reply load failed: $e');
+      if (mounted) setState(() => _linkLoaded = true);
+    }
+  }
+
+  /// فتح شاشة الإنشاء مربوطة بهذه القصيدة كقصيدة أساس.
+  Future<void> _openMatchComposer() async {
+    final user = context.read<AuthProvider>().currentUser;
+    if (user == null) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('يجب تسجيل الدخول أولًا للمجاراة')),
+      );
+      return;
+    }
+    final published = await Navigator.push<bool>(
+      context,
+      MaterialPageRoute(
+        builder: (_) =>
+            PoetryMatchComposerScreen(originalPoem: widget.poem),
+      ),
+    );
+    if (published == true && mounted) {
+      setState(() => _matchReloadToken++);
+    }
+  }
+
+  /// فتح القصيدة الأساس (لمستخدمي بطاقة المرجع).
+  void _openLinkedOriginal() {
+    final original = _linkedOriginal;
+    if (original == null) return;
+    Navigator.push(
+      context,
+      MaterialPageRoute(
+        builder: (_) =>
+            PoemDetailsScreen(poem: PoemModelSource(original)),
+      ),
+    );
   }
 
   Future<void> _loadCounts() async {
     final interactionsProvider = context.read<InteractionsProvider>();
-    await Future.wait([
-      interactionsProvider.loadLikeCount(poemId),
-      interactionsProvider.loadCommentCount(poemId),
-      interactionsProvider.loadShareCount(poemId),
-      interactionsProvider.loadViewCount(poemId),
-    ]);
+    // استدعاء واحد يكفي: الأربعة كانت تقرأ نفس الصف من القاعدة أربع مرات.
+    await interactionsProvider.loadLikeCount(poemId);
   }
 
   Future<void> _recordView() async {
@@ -123,6 +257,7 @@ class _PoemDetailsScreenState extends State<PoemDetailsScreen> {
   @override
   void dispose() {
     _commentController.dispose();
+    _commentFocus.dispose();
     _scrollController.dispose();
     super.dispose();
   }
@@ -192,53 +327,31 @@ class _PoemDetailsScreenState extends State<PoemDetailsScreen> {
     }
   }
 
-  void _toggleAudioPlay() {
-    setState(() {
-      isPlaying = !isPlaying;
-    });
-  }
-
   Future<void> _sharePoem() async {
     final interactionsProvider = context.read<InteractionsProvider>();
     final authProvider = context.read<AuthProvider>();
-    
-    try {
-      final shareText = _buildShareText();
-      
-      Clipboard.setData(ClipboardData(text: shareText));
-      
-      await interactionsProvider.sharePoem(poemId, authProvider.currentUser?.id ?? 'anonymous');
-      
-      if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(
-            content: Text('✅ تم نسخ رابط المشاركة إلى الحافظة'),
-            duration: Duration(seconds: 2),
-          ),
-        );
-      }
-    } catch (e) {
-      AppLogger.info('❌ Share error: $e');
-      if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text('خطأ في المشاركة: $e')),
-        );
-      }
+
+    // مشاركة نظام حقيقية (نص + وسائط عند توفرها) — لا ادعاء «رابط»
+    // وهمي كما كان. العدّاد يزيد عند النجاح الفعلي فقط.
+    final outcome = await ShareService().sharePoemWithMedia(_poemModel);
+    if (!mounted) return;
+
+    if (outcome == ShareOutcome.sharedWithFiles ||
+        outcome == ShareOutcome.sharedTextOnly) {
+      await interactionsProvider.sharePoem(
+          poemId, authProvider.currentUser?.id ?? 'anonymous');
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text('تمت مشاركة القصيدة'),
+          duration: Duration(seconds: 2),
+        ),
+      );
+    } else if (outcome == ShareOutcome.failed) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('تعذّرت المشاركة — حاول مجدداً')),
+      );
     }
-  }
-
-  String _buildShareText() {
-    final text = '''
-📖 $poemTitle
-✍️ للشاعر: $authorName
-
-🎬 ${hasVideo ? 'يتضمن فيديو' : ''}
-
-"${poemContent.substring(0, (poemContent.length > 100 ? 100 : poemContent.length))}..."
-
-#الشعر #قاسد #Qased
-''';
-    return text.trim();
   }
 
   Future<void> _addComment() async {
@@ -282,12 +395,10 @@ class _PoemDetailsScreenState extends State<PoemDetailsScreen> {
 
   @override
   Widget build(BuildContext context) {
-    final isDark = Theme.of(context).brightness == Brightness.dark;
 
     return Directionality(
       textDirection: TextDirection.rtl,
       child: Scaffold(
-        backgroundColor: Theme.of(context).scaffoldBackgroundColor,
         body: CustomScrollView(
           controller: _scrollController,
           slivers: [
@@ -295,25 +406,92 @@ class _PoemDetailsScreenState extends State<PoemDetailsScreen> {
             SliverAppBar(
               expandedHeight: 200,
               pinned: true,
-              backgroundColor: AppColors.primary,
+              backgroundColor: context.brandTextColor,
+              actions: [
+                if (_isOwnerPost)
+                  PopupMenuButton<String>(
+                    icon: Icon(
+                      Icons.more_vert,
+                      color: context.brandOnGradientColor,
+                    ),
+                    tooltip: 'إدارة القصيدة',
+                    onSelected: (value) async {
+                      if (value == 'edit') {
+                        final updated =
+                            await PoemManagementService.openEdit(
+                                context, _poemModel);
+                        if (updated != null && context.mounted) {
+                          Navigator.pushReplacement(
+                            context,
+                            MaterialPageRoute(
+                              builder: (_) => PoemDetailsScreen(
+                                poem: PoemModelSource(updated),
+                              ),
+                            ),
+                          );
+                        }
+                      } else if (value == 'delete') {
+                        final deleted =
+                            await PoemManagementService.confirmAndDelete(
+                                context, _poemModel);
+                        if (deleted) {
+                          // احترم استقلالية الجوابية: احذف الرباط فقط لا القصيدة الأصلية
+                          await PoetryMatchService.instance
+                              .unlinkReply(_poemModel.id);
+                          if (context.mounted) {
+                            Navigator.pop(context);
+                          }
+                        }
+                      }
+                    },
+                    itemBuilder: (context) => [
+                      const PopupMenuItem(
+                        value: 'edit',
+                        child: Row(
+                          children: [
+                            Icon(Icons.edit_outlined, size: 20),
+                            SizedBox(width: 10),
+                            Text('تعديل القصيدة'),
+                          ],
+                        ),
+                      ),
+                      PopupMenuItem(
+                        value: 'delete',
+                        child: Row(
+                          children: [
+                            Icon(
+                              Icons.delete_outline,
+                              size: 20,
+                              color: Theme.of(context).colorScheme.error,
+                            ),
+                            const SizedBox(width: 10),
+                            Text(
+                              'حذف القصيدة',
+                              style: TextStyle(
+                                color: Theme.of(context).colorScheme.error,
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                    ],
+                  ),
+              ],
               flexibleSpace: FlexibleSpaceBar(
                 background: Container(
                   decoration: BoxDecoration(
-                    gradient: AppColors.goldGradient,
+                    gradient: context.brandGradient,
                   ),
                   child: Column(
                     mainAxisAlignment: MainAxisAlignment.center,
                     children: [
                       const SizedBox(height: 40),
                       FadeInDown(
-                        child: CircleAvatar(
+                        child: UserAvatar(
                           radius: 40,
-                          backgroundColor: Colors.grey[300],
-                          backgroundImage: NetworkImage(authorAvatar),
-                          onBackgroundImageError: (exception, stackTrace) {
-                            AppLogger.info(
-                                '⚠️ Failed to load author avatar: $exception');
-                          },
+                          imageRef: authorAvatar.isEmpty ? null : authorAvatar,
+                          name: authorName,
+                          userId: _poemModel.poetId,
                         ),
                       ),
                       const SizedBox(height: 12),
@@ -321,8 +499,8 @@ class _PoemDetailsScreenState extends State<PoemDetailsScreen> {
                         delay: const Duration(milliseconds: 200),
                         child: Text(
                           authorName,
-                          style: const TextStyle(
-                            color: Colors.white,
+                          style: TextStyle(
+                            color: context.brandOnGradientColor,
                             fontSize: 20,
                             fontWeight: FontWeight.bold,
                           ),
@@ -333,11 +511,48 @@ class _PoemDetailsScreenState extends State<PoemDetailsScreen> {
                         child: Text(
                           timeago.format(createdAt, locale: 'ar'),
                           style: TextStyle(
-                            color: Colors.white.withValues(alpha: 0.9),
+                            color: context.brandOnGradientColor.withValues(alpha: 0.9),
                             fontSize: 14,
                           ),
                         ),
                       ),
+                      if (!_isOwnerPost)
+                        FadeInDown(
+                          delay: const Duration(milliseconds: 400),
+                          child: Padding(
+                            padding: const EdgeInsets.only(top: 8),
+                            child: TextButton.icon(
+                              onPressed: _followBusy ? null : _toggleFollowPoet,
+                              style: TextButton.styleFrom(
+                                foregroundColor: context.brandOnGradientColor,
+                                backgroundColor: context.brandOnGradientColor
+                                    .withValues(alpha: 0.18),
+                                padding: const EdgeInsets.symmetric(
+                                    horizontal: 16, vertical: 4),
+                                shape: RoundedRectangleBorder(
+                                  borderRadius: BorderRadius.circular(20),
+                                ),
+                              ),
+                              icon: Icon(
+                                _isFollowingPoet
+                                    ? Icons.person_remove_outlined
+                                    : Icons.person_add_outlined,
+                                size: 18,
+                              ),
+                              label: Text(
+                                _followBusy
+                                    ? '...'
+                                    : (_isFollowingPoet
+                                        ? 'إلغاء المتابعة'
+                                        : 'متابعة الشاعر'),
+                                style: const TextStyle(
+                                  fontFamily: 'Cairo',
+                                  fontWeight: FontWeight.w600,
+                                ),
+                              ),
+                            ),
+                          ),
+                        ),
                     ],
                   ),
                 ),
@@ -351,6 +566,39 @@ class _PoemDetailsScreenState extends State<PoemDetailsScreen> {
               ),
             ),
 
+            // بطاقة «هذه مجاراة لـ» — تظهر فقط إن كان هذه القصيدة جوابية
+            if (_linkLoaded && _linkedReply != null)
+              SliverToBoxAdapter(
+                child: _linkedOriginal != null
+                    ? InkWell(
+                        onTap: _openLinkedOriginal,
+                        child: OriginalPoemReferenceCard(
+                          originalPoem: PoemModelSource(_linkedOriginal!),
+                          titleOverride: 'هذه مجاراة لـ',
+                        ),
+                      )
+                    : Padding(
+                        padding: const EdgeInsets.fromLTRB(16, 4, 16, 0),
+                        child: Row(
+                          children: [
+                            Icon(Icons.link_off,
+                                size: 16,
+                                color: context.semanticColors.textSecondary),
+                            const SizedBox(width: 6),
+                            Expanded(
+                              child: Text(
+                                'القصيدة الأساس غير متاحة على هذا الجهاز',
+                                style: TextStyle(
+                                  fontSize: 12,
+                                  color: context.semanticColors.textSecondary,
+                                ),
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+              ),
+
             // محتوى القصيدة
             SliverToBoxAdapter(
               child: Column(
@@ -362,8 +610,8 @@ class _PoemDetailsScreenState extends State<PoemDetailsScreen> {
                       width: double.infinity,
                       padding: const EdgeInsets.all(20),
                       decoration: BoxDecoration(
-                        color: Theme.of(context).colorScheme.surface,
-                        boxShadow: [AppColors.cardShadow],
+                        color: context.cardSurfaceColor,
+                        boxShadow: [context.cardShadow],
                       ),
                       child: Column(
                         crossAxisAlignment: CrossAxisAlignment.start,
@@ -377,14 +625,14 @@ class _PoemDetailsScreenState extends State<PoemDetailsScreen> {
                                       fontFamily: 'Amiri',
                                       fontSize: 28,
                                       fontWeight: FontWeight.bold,
-                                      color: AppColors.primary,
+                                      color: context.brandTextColor,
                                       height: 1.8,
                                     ) ??
                                 TextStyle(
                                   fontFamily: 'Amiri',
                                   fontSize: 28,
                                   fontWeight: FontWeight.bold,
-                                  color: AppColors.primary,
+                                  color: context.brandTextColor,
                                   height: 1.8,
                                 ),
                           ),
@@ -395,25 +643,31 @@ class _PoemDetailsScreenState extends State<PoemDetailsScreen> {
                             children: [
                               _buildChip(
                                 poemType,
-                                AppColors.primary,
+                                context.brandTextColor,
                                 Icons.category_outlined,
                               ),
+                              if (_linkLoaded && _linkedReply != null)
+                                _buildChip(
+                                  'مجاراة شعرية',
+                                  context.brandTextColor,
+                                  Icons.auto_awesome,
+                                ),
                               if (hasAudio)
                                 _buildChip(
                                   'تسجيل صوتي',
-                                  AppColors.accent,
+                                  Theme.of(context).colorScheme.tertiary,
                                   Icons.mic,
                                 ),
                               if (hasMusic)
                                 _buildChip(
                                   'موسيقى',
-                                  Colors.purple,
+                                  Theme.of(context).colorScheme.tertiary,
                                   Icons.music_note,
                                 ),
                               if (hasVideo)
                                 _buildChip(
                                   'فيديو',
-                                  Colors.cyan,
+                                  context.infoColor,
                                   Icons.videocam,
                                 ),
                             ],
@@ -423,60 +677,20 @@ class _PoemDetailsScreenState extends State<PoemDetailsScreen> {
                     ),
                   ),
 
-                  // مشغل الصوت (إذا كان متوفراً)
-                  if (hasAudio)
+                  // مشغل الصوت (إذا كان متوفراً) — مشغّل حقيقي؛ السابق كان وهمياً (أيقونة + شريط تقدّم ثابت)
+                  if (hasAudio && audioUrl != null)
                     FadeInUp(
                       delay: const Duration(milliseconds: 100),
                       child: Container(
                         margin: const EdgeInsets.all(16),
-                        padding: const EdgeInsets.all(16),
-                        decoration: BoxDecoration(
-                          gradient: AppColors.poeticGradient,
-                          borderRadius: BorderRadius.circular(16),
-                          boxShadow: [AppColors.cardShadow],
-                        ),
-                        child: Row(
-                          children: [
-                            IconButton(
-                              onPressed: _toggleAudioPlay,
-                              icon: Icon(
-                                isPlaying
-                                    ? Icons.pause_circle_filled
-                                    : Icons.play_circle_filled,
-                                size: 48,
-                                color: Colors.white,
-                              ),
-                            ),
-                            Expanded(
-                              child: Column(
-                                crossAxisAlignment: CrossAxisAlignment.start,
-                                children: [
-                                  const Text(
-                                    'استمع للقصيدة بصوت الشاعر',
-                                    style: TextStyle(
-                                      color: Colors.white,
-                                      fontSize: 16,
-                                      fontWeight: FontWeight.bold,
-                                    ),
-                                  ),
-                                  const SizedBox(height: 4),
-                                  LinearProgressIndicator(
-                                    value: isPlaying ? 0.3 : 0,
-                                    backgroundColor:
-                                        Colors.white.withValues(alpha: 0.3),
-                                    valueColor:
-                                        const AlwaysStoppedAnimation<Color>(
-                                            Colors.white),
-                                  ),
-                                ],
-                              ),
-                            ),
-                          ],
+                        child: AudioPlayerWidget(
+                          audioUrl: audioUrl!,
+                          title: 'استمع للقصيدة بصوت الشاعر',
                         ),
                       ),
                     ),
 
-                  // مشغل الفيديو (إذا كان متوفراً)
+                  // مشغل الفيديو (إذا كان متوفراً) — محلي دون اتصال أو سحابي
                   if (hasVideo && videoUrl != null && videoUrl!.isNotEmpty)
                     FadeInUp(
                       delay: const Duration(milliseconds: 150),
@@ -484,12 +698,47 @@ class _PoemDetailsScreenState extends State<PoemDetailsScreen> {
                         margin: const EdgeInsets.all(16),
                         decoration: BoxDecoration(
                           borderRadius: BorderRadius.circular(16),
-                          boxShadow: [AppColors.cardShadow],
+                          boxShadow: [context.cardShadow],
                         ),
                         child: VideoPlayerWidget(
                           videoUrl: videoUrl!,
-                          isDark: Theme.of(context).brightness == Brightness.dark,
                           lazy: false,
+                          videoThumbnail: videoThumbnail,
+                        ),
+                      ),
+                    ),
+
+                  // معرض الصور — يعمل من ملفات محلية دون إنترنت عبر PostMediaGallery
+                  if (images.isNotEmpty)
+                    FadeInUp(
+                      delay: const Duration(milliseconds: 175),
+                      child: Padding(
+                        padding: const EdgeInsets.symmetric(
+                            horizontal: 16, vertical: 4),
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Padding(
+                              padding: const EdgeInsets.only(bottom: 8),
+                              child: Row(
+                                children: [
+                                  Icon(Icons.photo_library_outlined,
+                                      size: 18, color: context.brandTextColor),
+                                  const SizedBox(width: 6),
+                                  Text(
+                                    'معرض الصور (${images.length})',
+                                    style: TextStyle(
+                                      fontFamily: 'Cairo',
+                                      fontWeight: FontWeight.w700,
+                                      fontSize: 14,
+                                      color: context.brandTextColor,
+                                    ),
+                                  ),
+                                ],
+                              ),
+                            ),
+                            PostMediaGallery(images: images),
+                          ],
                         ),
                       ),
                     ),
@@ -501,15 +750,12 @@ class _PoemDetailsScreenState extends State<PoemDetailsScreen> {
                       margin: const EdgeInsets.symmetric(horizontal: 16),
                       padding: const EdgeInsets.all(20),
                       decoration: BoxDecoration(
-                        color: isDark
-                            ? Theme.of(context).colorScheme.surface
-                            : AppColors.secondaryCream,
+                        color: context.semanticColors.poetrySurface,
                         borderRadius: BorderRadius.circular(16),
                         border: Border.all(
-                            color: AppColors.primary
-                                .withValues(alpha: isDark ? 0.2 : 0.3),
+                            color: context.brandTextColor.withValues(alpha: 0.25),
                             width: 2),
-                        boxShadow: [AppColors.cardShadow],
+                        boxShadow: [context.cardShadow],
                       ),
                       child: Text(
                         poemContent,
@@ -517,9 +763,7 @@ class _PoemDetailsScreenState extends State<PoemDetailsScreen> {
                           fontFamily: 'Amiri',
                           fontSize: 20,
                           height: 2.2,
-                          color: isDark
-                              ? Colors.white.withValues(alpha: 0.9)
-                              : AppColors.textDark,
+                          color: context.poetryTextColor,
                         ),
                         textAlign: TextAlign.center,
                       ),
@@ -538,10 +782,9 @@ class _PoemDetailsScreenState extends State<PoemDetailsScreen> {
                           children: tags
                               .map((tag) => Chip(
                                     label: Text('#$tag'),
-                                    backgroundColor: AppColors.primary
-                                        .withValues(alpha: 0.1),
+                                    backgroundColor: context.brandContainerColor,
                                     labelStyle: TextStyle(
-                                      color: AppColors.primary,
+                                      color: context.onBrandContainerColor,
                                       fontSize: 14,
                                     ),
                                   ))
@@ -557,8 +800,8 @@ class _PoemDetailsScreenState extends State<PoemDetailsScreen> {
                       padding: const EdgeInsets.symmetric(
                           horizontal: 16, vertical: 12),
                       decoration: BoxDecoration(
-                        color: Theme.of(context).colorScheme.surface,
-                        boxShadow: [AppColors.cardShadow],
+                        color: context.cardSurfaceColor,
+                        boxShadow: [context.cardShadow],
                       ),
                       child: Consumer<InteractionsProvider>(
                         builder: (context, interactionsProvider, _) {
@@ -581,7 +824,7 @@ class _PoemDetailsScreenState extends State<PoemDetailsScreen> {
                                 label: _formatNumber(likesCount > 0
                                     ? likesCount
                                     : this.likesCount),
-                                color: Colors.red,
+                                color: context.likeColor,
                                 onTap: _toggleLike,
                                 isLoading: _isLikeLoading,
                               ),
@@ -590,15 +833,16 @@ class _PoemDetailsScreenState extends State<PoemDetailsScreen> {
                                 label: _formatNumber(commentsCount > 0
                                     ? commentsCount
                                     : this.commentsCount),
-                                color: Colors.blue,
-                                onTap: () {},
+                                color: context.commentColor,
+                                // يركّز حقل التعليق في الشريط السفلي بدل سكوت شكلي
+                                onTap: () => _commentFocus.requestFocus(),
                               ),
                               _buildActionButton(
                                 icon: Icons.share_outlined,
                                 label: _formatNumber(sharesCount > 0
                                     ? sharesCount
                                     : this.sharesCount),
-                                color: Colors.green,
+                                color: context.shareColor,
                                 onTap: _sharePoem,
                               ),
                               _buildActionButton(
@@ -606,7 +850,7 @@ class _PoemDetailsScreenState extends State<PoemDetailsScreen> {
                                     ? Icons.bookmark
                                     : Icons.bookmark_border,
                                 label: isSaved ? 'محفوظة' : 'حفظ',
-                                color: AppColors.primary,
+                                color: context.brandTextColor,
                                 onTap: _toggleSave,
                               ),
                             ],
@@ -616,6 +860,47 @@ class _PoemDetailsScreenState extends State<PoemDetailsScreen> {
                     ),
                   ),
 
+                  // زر «جارِ هذه القصيدة» — مرتبط بالسياق؛
+                  // العمق = 1 في هذا الإصدار (لا مجاراة-لمجاراة)
+                  if (!(_linkLoaded && _linkedReply != null))
+                  FadeInUp(
+                    delay: const Duration(milliseconds: 425),
+                    child: Padding(
+                      padding: const EdgeInsets.fromLTRB(16, 4, 16, 0),
+                      child: Container(
+                        decoration: BoxDecoration(
+                          borderRadius: BorderRadius.circular(14),
+                          border: Border.all(
+                            color: context.brandTextColor.withValues(alpha: 0.4),
+                          ),
+                        ),
+                        child: TextButton.icon(
+                          onPressed: _openMatchComposer,
+                          style: TextButton.styleFrom(
+                            foregroundColor: context.brandTextColor,
+                            minimumSize: const Size.fromHeight(48),
+                            textStyle: const TextStyle(
+                              fontFamily: 'Cairo',
+                              fontWeight: FontWeight.w700,
+                              fontSize: 15,
+                            ),
+                          ),
+                          icon: const Icon(Icons.auto_awesome, size: 20),
+                          label: const Text('جارِ هذه القصيدة'),
+                        ),
+                      ),
+                    ),
+                  ),
+
+                  // قسم «مجاريات هذه القصيدة» — الأحدث أولًا؛
+                  // مخفي إن كانت هذه القصيدة نفسها جوابية (العمق = 1)
+                  if (!(_linkLoaded && _linkedReply != null))
+                  PoetryRepliesSection(
+                    key: ValueKey('replies_$_matchReloadToken'),
+                    originalPoemId: poemId,
+                    onCompose: _openMatchComposer,
+                  ),
+
                   const SizedBox(height: 8),
 
                   // قسم التعليقات
@@ -623,13 +908,13 @@ class _PoemDetailsScreenState extends State<PoemDetailsScreen> {
                     delay: const Duration(milliseconds: 500),
                     child: Container(
                       padding: const EdgeInsets.all(16),
-                      color: Theme.of(context).colorScheme.surface,
+                      color: context.cardSurfaceColor,
                       child: Column(
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
                           Row(
                             children: [
-                              Icon(Icons.comment, color: AppColors.primary),
+                              Icon(Icons.comment, color: context.brandTextColor),
                               const SizedBox(width: 8),
                               Text(
                                 'التعليقات (${comments.length})',
@@ -641,14 +926,12 @@ class _PoemDetailsScreenState extends State<PoemDetailsScreen> {
                                                   .textTheme
                                                   .titleLarge
                                                   ?.color ??
-                                              AppColors.textDark,
+                                              context.primaryText,
                                         ) ??
                                     TextStyle(
                                       fontSize: 18,
                                       fontWeight: FontWeight.bold,
-                                      color: isDark
-                                          ? Colors.white.withValues(alpha: 0.95)
-                                          : AppColors.textDark,
+                                      color: context.primaryText,
                                     ),
                               ),
                             ],
@@ -675,9 +958,7 @@ class _PoemDetailsScreenState extends State<PoemDetailsScreen> {
                                     Text(
                                       'لا توجد تعليقات بعد',
                                       style: TextStyle(
-                                        color: isDark
-                                            ? Colors.grey[400]
-                                            : Colors.grey[600],
+                                        color: context.secondaryText,
                                         fontSize: 14,
                                       ),
                                     ),
@@ -685,9 +966,7 @@ class _PoemDetailsScreenState extends State<PoemDetailsScreen> {
                                     Text(
                                       'كن أول من يعلق على هذه القصيدة',
                                       style: TextStyle(
-                                        color: isDark
-                                            ? Colors.grey[500]
-                                            : Colors.grey[500],
+                                        color: context.semanticColors.textTertiary,
                                         fontSize: 12,
                                       ),
                                     ),
@@ -730,9 +1009,8 @@ class _PoemDetailsScreenState extends State<PoemDetailsScreen> {
                                             label: const Text(
                                                 'تحميل المزيد من التعليقات'),
                                             style: ElevatedButton.styleFrom(
-                                              backgroundColor:
-                                                  AppColors.primary,
-                                              foregroundColor: Colors.white,
+                                              backgroundColor: context.brandTextColor,
+                                              foregroundColor: context.brandOnFilledColor,
                                               padding:
                                                   const EdgeInsets.symmetric(
                                                 horizontal: 24,
@@ -759,17 +1037,15 @@ class _PoemDetailsScreenState extends State<PoemDetailsScreen> {
         ),
         bottomSheet: Builder(builder: (context) {
           final authProvider = context.read<AuthProvider>();
-          final userAvatar = authProvider.currentUser?.getValidAvatarUrl() ??
-              'https://i.pravatar.cc/150?img=10';
-          final isDark = Theme.of(context).brightness == Brightness.dark;
+          final userAvatar = authProvider.currentUser?.getValidAvatarUrl() ?? '';
 
           return Container(
             padding: const EdgeInsets.all(12),
             decoration: BoxDecoration(
-              color: Theme.of(context).colorScheme.surface,
+              color: context.cardSurfaceColor,
               boxShadow: [
                 BoxShadow(
-                  color: Colors.black.withValues(alpha: isDark ? 0.3 : 0.1),
+                  color: context.semanticColors.shadowColor,
                   blurRadius: 10,
                   offset: const Offset(0, -2),
                 ),
@@ -778,46 +1054,41 @@ class _PoemDetailsScreenState extends State<PoemDetailsScreen> {
             child: SafeArea(
               child: Row(
                 children: [
-                  CircleAvatar(
+                  UserAvatar(
                     radius: 20,
-                    backgroundColor: Theme.of(context)
-                        .colorScheme
-                        .secondary
-                        .withValues(alpha: 0.3),
-                    backgroundImage: NetworkImage(userAvatar),
+                    imageRef: userAvatar.isEmpty ? null : userAvatar,
+                    name: authProvider.currentUser?.name ?? '',
+                    userId: authProvider.currentUser?.id,
                   ),
                   const SizedBox(width: 12),
                   Expanded(
                     child: TextField(
                       controller: _commentController,
+                      focusNode: _commentFocus,
                       style: TextStyle(
-                        color: isDark
-                            ? Colors.white.withValues(alpha: 0.95)
-                            : AppColors.textDark,
+                        color: context.primaryText,
                       ),
                       decoration: InputDecoration(
                         hintText: 'اكتب تعليقك...',
                         hintStyle: TextStyle(
-                          color: isDark ? Colors.grey[400] : Colors.grey[500],
+                          color: context.secondaryText,
                         ),
                         filled: true,
-                        fillColor: isDark
-                            ? Colors.black.withValues(alpha: 0.2)
-                            : Colors.grey[50],
+                        fillColor: context.semanticColors.inputFill,
                         border: OutlineInputBorder(
                           borderRadius: BorderRadius.circular(24),
                           borderSide: BorderSide(
-                              color: AppColors.primary.withValues(alpha: 0.2)),
+                              color: context.brandTextColor.withValues(alpha: 0.2)),
                         ),
                         enabledBorder: OutlineInputBorder(
                           borderRadius: BorderRadius.circular(24),
                           borderSide: BorderSide(
-                              color: AppColors.primary.withValues(alpha: 0.2)),
+                              color: context.brandTextColor.withValues(alpha: 0.2)),
                         ),
                         focusedBorder: OutlineInputBorder(
                           borderRadius: BorderRadius.circular(24),
                           borderSide:
-                              BorderSide(color: AppColors.primary, width: 2),
+                              BorderSide(color: context.brandTextColor, width: 2),
                         ),
                         contentPadding: const EdgeInsets.symmetric(
                             horizontal: 16, vertical: 12),
@@ -827,13 +1098,13 @@ class _PoemDetailsScreenState extends State<PoemDetailsScreen> {
                   const SizedBox(width: 8),
                   Container(
                     decoration: BoxDecoration(
-                      gradient: AppColors.goldGradient,
+                      gradient: context.brandGradient,
                       shape: BoxShape.circle,
-                      boxShadow: [AppColors.goldShadow],
+                      boxShadow: [context.cardShadow],
                     ),
                     child: IconButton(
                       onPressed: _addComment,
-                      icon: const Icon(Icons.send, color: Colors.white),
+                      icon: Icon(Icons.send, color: context.brandOnGradientColor),
                     ),
                   ),
                 ],
@@ -901,17 +1172,17 @@ class _PoemDetailsScreenState extends State<PoemDetailsScreen> {
   Widget _buildCommentItem(CommentModel comment) {
     return Builder(
       builder: (context) {
-        final isDark = Theme.of(context).brightness == Brightness.dark;
 
         return Container(
           margin: const EdgeInsets.only(bottom: 16),
           child: Row(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              CircleAvatar(
+              UserAvatar(
                 radius: 20,
-                backgroundColor: Colors.grey[300],
-                backgroundImage: NetworkImage(comment.getValidAvatarUrl()),
+                imageRef: comment.getValidAvatarUrl(),
+                name: comment.userName,
+                userId: comment.userId,
               ),
               const SizedBox(width: 12),
               Expanded(
@@ -926,13 +1197,13 @@ class _PoemDetailsScreenState extends State<PoemDetailsScreen> {
                           style: TextStyle(
                             fontWeight: FontWeight.bold,
                             fontSize: 14,
-                            color: isDark ? Colors.white : Colors.black87,
+                            color: context.primaryText,
                           ),
                         ),
                         Text(
                           timeago.format(comment.createdAt, locale: 'ar'),
                           style: TextStyle(
-                            color: isDark ? Colors.grey[500] : Colors.grey[600],
+                            color: context.secondaryText,
                             fontSize: 12,
                           ),
                         ),
@@ -944,7 +1215,7 @@ class _PoemDetailsScreenState extends State<PoemDetailsScreen> {
                       style: TextStyle(
                         fontSize: 14,
                         height: 1.5,
-                        color: isDark ? Colors.grey[300] : Colors.black87,
+                        color: context.primaryText,
                       ),
                     ),
                     const SizedBox(height: 8),
@@ -956,16 +1227,12 @@ class _PoemDetailsScreenState extends State<PoemDetailsScreen> {
                             children: [
                               Icon(Icons.favorite_border,
                                   size: 16,
-                                  color: isDark
-                                      ? Colors.grey[500]
-                                      : Colors.grey[600]),
+                                  color: context.secondaryText),
                               const SizedBox(width: 4),
                               Text(
                                 _formatNumber(comment.likesCount),
                                 style: TextStyle(
-                                    color: isDark
-                                        ? Colors.grey[500]
-                                        : Colors.grey[600],
+                                    color: context.secondaryText,
                                     fontSize: 12),
                               ),
                             ],
@@ -977,7 +1244,7 @@ class _PoemDetailsScreenState extends State<PoemDetailsScreen> {
                           child: Text(
                             'رد',
                             style: TextStyle(
-                              color: AppColors.primary,
+                              color: context.brandTextColor,
                               fontSize: 12,
                               fontWeight: FontWeight.bold,
                             ),

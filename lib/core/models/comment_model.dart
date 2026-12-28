@@ -88,15 +88,22 @@ class CommentModel {
   int get repliesCount => replies.length;
 
   String getValidAvatarUrl() {
-    if (userImage != null && userImage!.isNotEmpty && userImage != 'null') {
+    final raw = (userImage ?? '').trim();
+    if (raw.isEmpty || raw == 'null') return '';
+    if (raw.startsWith('file://')) {
       try {
-        Uri.parse(userImage!);
-        return userImage!;
-      } catch (e) {
-        return 'https://i.pravatar.cc/150?img=12';
+        return Uri.parse(raw).toFilePath();
+      } catch (_) {
+        return '';
       }
     }
-    return 'https://i.pravatar.cc/150?img=12';
+    // رابط شبكة أو مسار ملف محلي دائم — كلاهما صورة حقيقية تُعرض.
+    if (raw.startsWith('http://') ||
+        raw.startsWith('https://') ||
+        raw.contains('/')) {
+      return raw;
+    }
+    return '';
   }
 }
 
