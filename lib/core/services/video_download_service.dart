@@ -110,6 +110,8 @@ class VideoDownloadService extends ChangeNotifier {
   final List<VideoDownloadItem> _items = [];
   final Map<String, CancelToken> _tokens = {};
   bool _loaded = false;
+  DateTime _lastProgressNotify = DateTime.fromMillisecondsSinceEpoch(0);
+  double _lastNotifiedFraction = -1;
 
   List<VideoDownloadItem> get items => List.unmodifiable(_items);
   List<VideoDownloadItem> get active =>
@@ -246,6 +248,7 @@ class VideoDownloadService extends ChangeNotifier {
         cancelToken: token,
         options: Options(headers: {'accept': 'video/*,*/*'}),
         onReceiveProgress: (received, total) {
+          final previous = item.progress;
           if (total > 0) {
             item.progress = received / total;
             item.totalBytes = total;
@@ -253,8 +256,18 @@ class VideoDownloadService extends ChangeNotifier {
             item.totalBytes = null;
             item.progress = 0;
           }
-          // إشعار خفيف للواجهة — لا حفظ قرص في كل tick
-          notifyListeners();
+          // إشعار مخفّض: كل 2% نمو أو كل 400ms كحد أقصى (لا إغراق UI)
+          final now = DateTime.now();
+          final fractionChanged =
+              (item.progress - _lastNotifiedFraction).abs() >= 0.02;
+          final stepBig = (item.progress - previous) >= 0.02;
+          final elapsedOk =
+              now.difference(_lastProgressNotify).inMilliseconds >= 400;
+          if (fractionChanged || stepBig || elapsedOk) {
+            _lastProgressNotify = now;
+            _lastNotifiedFraction = item.progress;
+            notifyListeners();
+          }
         },
       );
       if (response.statusCode == null ||
