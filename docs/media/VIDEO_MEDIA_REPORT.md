@@ -74,6 +74,23 @@
 
 ---
 
+## 2.5 تحديث بعد أول تشغيل على جهاز المستخدم (2026-12-26)
+
+- **`flutter pub get` نجح** على جهاز المستخدم: ثُبِّتت `connectivity_plus 6.1.5`
+  (+ platform interfaces و`dbus`/`nm` للينكس) — التحذير السابق بشأن القفل صار دون أثر.
+- **`flutter analyze` وجد 9 مشاكل** في كود هذا العمل: 5 أخطاء `unchecked_use_of_nullable_value`
+  في `video_pre_publish_screen.dart` (`seekTo`/`play`/`setVolume` على متحكم قابل للعدم)،
+  3 معلومات `use_build_context_synchronously` (نفس الملف)، ومعلومة واحدة
+  `unnecessary_brace_in_string_interps` في `video_download_service.dart`.
+  **عولجت كلها** في `a4321a0` — لم تُتحقق بقراءة الجهاز بعد، وأُعيد دفعها إليه.
+- **PowerShell على ويندوز لا تقبل `&&`** بين الأوامر — استخدم `;`.
+- من سجل الجهاز: توقف التشغيل ظهر كـ `Lost connection to device` (انقطاع اتصال — ليس بالضرورة
+  انهيارًا)، ورسائل `CCodec ... 0x80000000` و`BufferQueue ... abandoned` تظهر عادة عند تدمير
+  السطح/المستدعي أثناء فك الترميز وغالبًا لا دلالة لها؛ إن ارتبطت بشاشة سوداء أو انهيار
+  حقيقي فالأولوية للتبليغ عنها مع الخطوات.
+- **ما زال غير مؤكد**: نجاح `analyze` بعد الإصلاح، ومرور `flutter test test/publishing`،
+  وسلوك المشغّل/القص/التنزيل على الجهاز.
+
 ## 3. ما لم يُتحقق منه (بصراحة)
 
 1. **لا `flutter pub get`** — أُضيفت `connectivity_plus: ^6.1.5` إلى `pubspec.yaml` (بموافقتك)
