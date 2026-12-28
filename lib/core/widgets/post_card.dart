@@ -412,7 +412,8 @@ class _PostCardState extends State<PostCard> {
     return AnimatedSize(
       duration: const Duration(milliseconds: 220),
       curve: Curves.easeInOut,
-      alignment: Alignment.topRight,
+      // النمو رأسي بحت (العرض ثابت) — مرساة محايدة لا تنحاز للغة.
+      alignment: Alignment.topCenter,
       child: Text(
         widget.poem.content,
         maxLines: collapsed ? 4 : null,
@@ -432,22 +433,40 @@ class _PostCardState extends State<PostCard> {
     final semantic = context.semanticColors;
     return Align(
       alignment: AlignmentDirectional.centerStart,
-      child: TextButton(
-        onPressed: () {
-          HapticFeedback.lightImpact();
-          setState(() => _isExpanded = !_isExpanded);
-        },
-        style: TextButton.styleFrom(
-          padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 8),
-          minimumSize: const Size(0, 36),
-          tapTargetSize: MaterialTapTargetSize.shrinkWrap,
-        ),
-        child: Text(
-          _isExpanded ? 'عرض أقل' : 'عرض المزيد',
-          style: TextStyle(
-            fontSize: 13,
-            fontWeight: FontWeight.w600,
-            color: semantic.brandText,
+      child: Semantics(
+        button: true,
+        label: _isExpanded ? 'طي القصيدة' : 'عرض القصيدة كاملة',
+        child: TextButton(
+          onPressed: () {
+            HapticFeedback.lightImpact();
+            setState(() => _isExpanded = !_isExpanded);
+          },
+          style: TextButton.styleFrom(
+            padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 8),
+            minimumSize: const Size(0, 40),
+            tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+          ),
+          child: Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Text(
+                _isExpanded ? 'عرض أقل' : 'عرض المزيد',
+                style: TextStyle(
+                  fontSize: 13,
+                  fontWeight: FontWeight.w600,
+                  color: semantic.brandText,
+                ),
+              ),
+              const SizedBox(width: 2),
+              // مؤشر اتجاه يدور 180° — يتوقع المستخدم ما سيحدث قبل الضغط
+              AnimatedRotation(
+                duration: const Duration(milliseconds: 220),
+                curve: Curves.easeOutCubic,
+                turns: _isExpanded ? 0.5 : 0.0,
+                child: Icon(Icons.expand_more_rounded,
+                    size: 18, color: semantic.brandText),
+              ),
+            ],
           ),
         ),
       ),

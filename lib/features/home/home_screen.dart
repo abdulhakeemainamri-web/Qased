@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import '../../core/theme/app_design_tokens.dart';
 import 'package:flutter/services.dart';
 import 'package:animate_do/animate_do.dart';
 import 'package:shimmer/shimmer.dart';
@@ -352,17 +353,17 @@ class _EnhancedHomeScreenState extends State<EnhancedHomeScreen>
             ),
 
             // مسافة في الأسفل لحساب شريط التنقل
-            const SliverPadding(
-              padding: EdgeInsets.only(bottom: 104),
+            SliverPadding(
+              padding: EdgeInsets.only(bottom: AppSpacing.bottomNavClearance),
             ),
           ],
         ),
 
         // زر التمرير للأعلى
         if (_scrollOffset > 300)
-          Positioned(
+          PositionedDirectional(
             bottom: 100,
-            right: 20,
+            end: 16,
             child: FadeInRight(
               child: FloatingActionButton.small(
                 onPressed: () {
@@ -373,6 +374,7 @@ class _EnhancedHomeScreenState extends State<EnhancedHomeScreen>
                   );
                   HapticFeedback.lightImpact();
                 },
+                tooltip: 'العودة إلى الأعلى',
                 backgroundColor: context.brandTextColor,
                 foregroundColor: context.brandOnFilledColor,
                 elevation: 8,

@@ -147,9 +147,9 @@ class AppNavigationBar extends StatelessWidget {
             children: [
               _NavIcon(icon: shown, isSelected: isSelected),
               if (count > 0)
-                Positioned(
+                PositionedDirectional(
                   top: -6,
-                  left: 16,
+                  end: 16,
                   child: Container(
                     constraints:
                         const BoxConstraints(minWidth: 20, minHeight: 20),
@@ -189,7 +189,9 @@ class AppNavigationBar extends StatelessWidget {
         button: true,
         selected: isSelected,
         label: label,
-        child: InkWell(
+        child: Tooltip(
+          message: label,
+          child: InkWell(
           onTap: () => onDestinationSelected(index),
           splashColor: semantic.brandContainer.withValues(alpha: 0.55),
           highlightColor: Colors.transparent,
@@ -236,6 +238,7 @@ class AppNavigationBar extends StatelessWidget {
             ),
           ),
         ),
+        ),
       ),
     );
   }
@@ -263,50 +266,69 @@ class _NavIcon extends StatelessWidget {
   }
 }
 
-class _GoldenCreateButton extends StatelessWidget {
+/// زر الإنشاء الذهبي — مرساة بصرية في منتصف الكبسولة.
+///
+/// حركة ضغطة واحدة (120ms تصغير 0.92) + هوبطик متوسط: استجابة فورية
+/// دون إزاحة تخطيط. التسمية الدلالية تصف ما يحدث فعلًا — يفتح منشئ
+/// المنشور الكامل (نص/صور/فيديو/صوت) وليس كتابة قصيدة فقط.
+class _GoldenCreateButton extends StatefulWidget {
   const _GoldenCreateButton({required this.onTap});
 
   final VoidCallback onTap;
+
+  @override
+  State<_GoldenCreateButton> createState() => _GoldenCreateButtonState();
+}
+
+class _GoldenCreateButtonState extends State<_GoldenCreateButton> {
+  bool _pressed = false;
 
   @override
   Widget build(BuildContext context) {
     final semantic = context.semanticColors;
     return Semantics(
       button: true,
-      label: 'كتابة قصيدة جديدة',
-      child: Material(
-        color: Colors.transparent,
-        child: InkWell(
+      label: 'إنشاء منشور جديد',
+      child: Tooltip(
+        message: 'إنشاء منشور جديد',
+        child: GestureDetector(
+          behavior: HitTestBehavior.opaque,
+          onTapDown: (_) => setState(() => _pressed = true),
+          onTapUp: (_) => setState(() => _pressed = false),
+          onTapCancel: () => setState(() => _pressed = false),
           onTap: () {
             HapticFeedback.mediumImpact();
-            onTap();
+            widget.onTap();
           },
-          customBorder: const CircleBorder(),
-          splashColor: semantic.brandOnFilled.withValues(alpha: 0.25),
-          child: Ink(
-            decoration: BoxDecoration(
-              gradient: semantic.brandGradient,
-              shape: BoxShape.circle,
-              border: Border.all(
-                color: Theme.of(context).colorScheme.surface,
-                width: 3,
-              ),
-              boxShadow: [
-                BoxShadow(
-                  color: semantic.brandText.withValues(alpha: 0.45),
-                  blurRadius: 18,
-                  offset: const Offset(0, 6),
-                  spreadRadius: 0,
+          child: AnimatedScale(
+            scale: _pressed ? 0.92 : 1.0,
+            duration: const Duration(milliseconds: 120),
+            curve: Curves.easeOut,
+            child: Container(
+              decoration: BoxDecoration(
+                gradient: semantic.brandGradient,
+                shape: BoxShape.circle,
+                border: Border.all(
+                  color: Theme.of(context).colorScheme.surface,
+                  width: 3,
                 ),
-              ],
-            ),
-            child: SizedBox(
-              width: 64,
-              height: 64,
-              child: Icon(
-                Icons.edit_rounded,
-                color: semantic.brandOnGradient,
-                size: 28,
+                boxShadow: [
+                  BoxShadow(
+                    color: semantic.brandText.withValues(alpha: 0.45),
+                    blurRadius: 18,
+                    offset: const Offset(0, 6),
+                    spreadRadius: 0,
+                  ),
+                ],
+              ),
+              child: SizedBox(
+                width: 64,
+                height: 64,
+                child: Icon(
+                  Icons.edit_rounded,
+                  color: semantic.brandOnGradient,
+                  size: 28,
+                ),
               ),
             ),
           ),
