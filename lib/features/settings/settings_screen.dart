@@ -436,7 +436,9 @@ class _SettingsScreenState extends State<SettingsScreen> {
                 snapshot.data ?? VideoAutoplayService.defaultPolicy;
             final subtitle = policy == VideoAutoplayService.online
                 ? 'يعمل أول فيديو في التغذية تلقائيًا عند توفر الاتصال'
-                : 'معطلة — الفيديو لا يبدأ إلا بنقرك';
+                : policy == VideoAutoplayService.wifi
+                    ? 'يعمل أول فيديو في التغذية تلقائيًا على Wi-Fi فقط'
+                    : 'معطلة — الفيديو لا يبدأ إلا بنقرك';
             return _buildSettingCard(
               icon: Icons.smart_display_outlined,
               title: 'التشغيل التلقائي للفيديو',
@@ -485,15 +487,13 @@ class _SettingsScreenState extends State<SettingsScreen> {
                 subtitle: const Text('يبدأ أول فيديو في التغذية تلقائيًا'),
                 activeColor: semantic.brand,
               ),
-              Padding(
-                padding: const EdgeInsets.only(top: 8),
-                child: Text(
-                  'خيار «عند Wi-Fi فقط» غير متوفر بعد — لا تتوفر في المشروع حزمة تكشف نوع الشبكة، ولن تُضاف دون موافقتك.',
-                  style: TextStyle(
-                    fontSize: 11,
-                    color: semantic.textTertiary,
-                  ),
-                ),
+              RadioListTile<String>(
+                value: VideoAutoplayService.wifi,
+                groupValue: selected,
+                onChanged: (v) => setDialogState(() => selected = v!),
+                title: const Text('عند Wi-Fi فقط'),
+                subtitle: const Text('يبدأ أول فيديو فقط على Wi-Fi — لا يستهلك باقة الجوال'),
+                activeColor: semantic.brand,
               ),
             ],
           ),

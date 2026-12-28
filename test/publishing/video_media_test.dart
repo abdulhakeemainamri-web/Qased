@@ -130,9 +130,21 @@ void main() {
     });
 
     test('set يرفض قيمًا غير معروفة', () async {
-      await VideoAutoplayService.instance.set('wifi');
+      await VideoAutoplayService.instance.set('cellular-magic');
       expect(await VideoAutoplayService.instance.current(),
           VideoAutoplayService.disabled);
+    });
+
+    test('خيار wifi يُحفظ ويُسترجع، ويفشل مغلقًا بلا إضافة متاحة', () async {
+      await VideoAutoplayService.instance.set(VideoAutoplayService.wifi);
+      expect(await VideoAutoplayService.instance.current(),
+          VideoAutoplayService.wifi);
+      VideoAutoplayService.resetCacheForTesting();
+      expect(await VideoAutoplayService.instance.current(),
+          VideoAutoplayService.wifi);
+      // في بيئة الاختبار لا تعمل إضافة connectivity_plus (لا قناة منصة)
+      // — السياسة تفشل مغلقًا ولا تبدأ الفيديو تلقائيًا.
+      expect(await VideoAutoplayService.instance.shouldAutoplay(), isFalse);
     });
   });
 

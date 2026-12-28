@@ -71,6 +71,9 @@ dependencies:
 
   # File utilities
   path: ^1.9.0
+
+  # Network (كشف Wi-Fi لخيار «التشغيل التلقائي على Wi-Fi فقط»)
+  connectivity_plus: ^6.1.5
   
   # Localizations
   flutter_localizations:

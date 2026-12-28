@@ -1,22 +1,22 @@
+import 'package:connectivity_plus/connectivity_plus.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 /// سياسة التشغيل التلقائي للفيديو في التغذية — محلية على الجهاز فقط
 /// (لا مزامنة سحابية — قرار استخدام الشبكة لكل جهاز على حدة).
 ///
-/// الخيارات الحالية:
+/// الخيارات:
 /// - `off` (الافتراضي): الفيديو لا يبدأ إلا بنقر المستخدم.
-/// - `online`: بمجرد فتح التغذية يبدأ أول فيديو مرئي تلقائيًا.
-///
-/// **قيد موثق**: خيار «عند Wi-Fi فقط» يتطلب حزمة تكشف نوع الشبكة
-/// (مثل connectivity_plus) غير المثبتة في المشروع، ولا تُضاف دون موافقة
-/// صريحة و`pub get` ناجح على جهاز المستخدم. إلى حينها الخياران
-/// الصادقان هما أعلاه — لا نعامل أي اتصال كـ Wi-Fi ولا ندّعي خلاف ذلك.
+/// - `online`: بمجرد فتح التغذية يبدأ أول فيديو مرئي تلقائيًا أيًا كان نوع الشبكة.
+/// - `wifi`: مثل `online` لكن فقط على Wi-Fi — لا يستهلك باقة بيانات الجوال.
+///   عند تعذر تحديد الشبكة (استثناء من الإضافة) يُعامل الاتصال كأنه غير
+///   Wi-Fi ولا يبدأ الفيديو تلقائيًا.
 class VideoAutoplayService {
   VideoAutoplayService._();
   static final VideoAutoplayService instance = VideoAutoplayService._();
 
   static const String disabled = 'off';
   static const String online = 'online';
+  static const String wifi = 'wifi';
 
   static const String defaultPolicy = disabled;
   static const String _key = 'video_autoplay_policy';
@@ -29,18 +29,32 @@ class VideoAutoplayService {
     try {
       final prefs = await SharedPreferences.getInstance();
       final value = prefs.getString(_key);
-      _cached = (value == disabled || value == online) ? value : defaultPolicy;
+      _cached = (value == disabled || value == online || value == wifi)
+          ? value
+          : defaultPolicy;
     } catch (_) {
       _cached = defaultPolicy;
     }
     return _cached!;
   }
 
-  /// هل يبدأ الفيديو تلقائيًا عند توفر الاتصال؟
-  Future<bool> shouldAutoplay() async => (await current()) == online;
+  /// هل يبدأ الفيديو تلقائيًا وفق السياسة والشبكة الحالية؟
+  Future<bool> shouldAutoplay() async {
+    final policy = await current();
+    if (policy == online) return true;
+    if (policy != wifi) return false;
+    try {
+      final results = await Connectivity().checkConnectivity();
+      return results.contains(ConnectivityResult.wifi) ||
+          results.contains(ConnectivityResult.ethernet);
+    } catch (_) {
+      // تعذر اكتشاف نوع الشبكة — لا نفترض Wi-Fi
+      return false;
+    }
+  }
 
   Future<void> set(String policy) async {
-    if (policy != disabled && policy != online) return;
+    if (policy != disabled && policy != online && policy != wifi) return;
     _cached = policy;
     try {
       final prefs = await SharedPreferences.getInstance();
