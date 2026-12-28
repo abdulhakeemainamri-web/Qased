@@ -200,7 +200,8 @@ class _EditPoemScreenState extends State<EditPoemScreen> {
         _videoWidth = edit.width;
         _videoHeight = edit.height;
         _videoAspectRatio = edit.aspectRatio;
-        _videoDurationMs = edit.durationMs;
+        // بعد القص: مدة المقطع المحفوظ هي الأدق في poem_media_meta
+      _videoDurationMs = edit.trimDurationMs ?? edit.durationMs;
         _videoFileSizeBytes = edit.fileSizeBytes;
         _videoRemoved = false;
       });

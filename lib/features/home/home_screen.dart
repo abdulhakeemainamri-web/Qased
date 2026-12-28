@@ -315,12 +315,12 @@ class _EnhancedHomeScreenState extends State<EnhancedHomeScreen>
                       (context, index) {
                         final poem = poems[index];
                         final isReply = _feedReplyIds.contains(poem.id);
-                        return FadeInUp(
-                          duration: const Duration(milliseconds: 400),
-                          delay: Duration(milliseconds: (index * 60).clamp(0, 300)),
-                          child: Container(
-                            margin: const EdgeInsets.only(bottom: 16),
-                            child: Column(
+                        // بلا حركة ظهور متدرجة: تُعيد تشغيل الحركة على كل
+                        // إعادة تركيب وتضيف وميضًا عند التمرير — البطاقات
+                        // يجب أن تظهر فورًا بثبات.
+                        return Container(
+                          margin: const EdgeInsets.only(bottom: 16),
+                          child: Column(
                               mainAxisSize: MainAxisSize.min,
                               crossAxisAlignment: CrossAxisAlignment.stretch,
                               children: [
@@ -342,8 +342,7 @@ class _EnhancedHomeScreenState extends State<EnhancedHomeScreen>
                                 ),
                               ],
                             ),
-                          ),
-                        );
+                          );
                       },
                       childCount: poems.length,
                     ),
@@ -427,10 +426,7 @@ class _EnhancedHomeScreenState extends State<EnhancedHomeScreen>
                   _scheduleFeedReplyIdsLoad(_poems);
                   final poem = _poems[index];
                   final isReply = _feedReplyIds.contains(poem.id);
-                  return FadeInUp(
-                    duration: const Duration(milliseconds: 400),
-                    delay: Duration(milliseconds: (index * 60).clamp(0, 300)),
-                    child: Container(
+                  return Container(
                       margin: const EdgeInsets.only(bottom: 16),
                       child: Column(
                         mainAxisSize: MainAxisSize.min,
@@ -452,8 +448,7 @@ class _EnhancedHomeScreenState extends State<EnhancedHomeScreen>
                           ),
                         ],
                       ),
-                    ),
-                  );
+                    );
                 },
                 childCount: _poems.length,
               ),

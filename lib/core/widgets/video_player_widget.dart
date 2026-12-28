@@ -668,6 +668,7 @@ class _VideoPlayerWidgetState extends State<VideoPlayerWidget>
   Widget _buildErrorState() {
     final semantic = context.semanticColors;
     return _shell(
+      ratio: _displayRatio,
       child: Center(
         child: Column(
           mainAxisSize: MainAxisSize.min,

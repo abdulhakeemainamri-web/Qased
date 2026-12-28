@@ -319,8 +319,6 @@ class _PostCardState extends State<PostCard> {
   Widget _buildMenu(BuildContext context, {required bool isOwnPost}) {
     final semantic = context.semanticColors;
     final poem = widget.poem;
-    final isSaved =
-        context.read<InteractionsProvider>().isSaved(poem.id);
 
     PopupMenuItem<String> item(
       String value,
@@ -365,7 +363,10 @@ class _PostCardState extends State<PostCard> {
             widget.onReport?.call();
         }
       },
-      itemBuilder: (context) => [
+      // تُقرأ الحالة وقت فتح القائمة لا وقت بناء البطاقة — فلا تتقادم.
+      itemBuilder: (context) {
+        final isSaved = context.read<InteractionsProvider>().isSaved(poem.id);
+        return [
         item(
           'save',
           isSaved ? Icons.bookmark : Icons.bookmark_border,
@@ -381,7 +382,8 @@ class _PostCardState extends State<PostCard> {
         if (widget.onReport != null)
           item('report', Icons.flag_outlined, 'الإبلاغ عن المنشور',
               color: context.errorColor),
-      ],
+        ];
+      },
     );
   }
 
