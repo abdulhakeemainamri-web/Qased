@@ -1,5 +1,6 @@
 
 import 'package:qased/core/widgets/user_avatar.dart';
+import '../../core/navigation/profile_navigation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:animate_do/animate_do.dart';
@@ -488,22 +489,31 @@ class _PoemDetailsScreenState extends State<PoemDetailsScreen> {
                     children: [
                       const SizedBox(height: 40),
                       FadeInDown(
-                        child: UserAvatar(
-                          radius: 40,
-                          imageRef: authorAvatar.isEmpty ? null : authorAvatar,
-                          name: authorName,
-                          userId: _poemModel.poetId,
+                        child: GestureDetector(
+                          onTap: () => openProfile(context, _poemModel.poetId),
+                          child: UserAvatar(
+                            radius: 40,
+                            imageRef: authorAvatar.isEmpty ? null : authorAvatar,
+                            name: authorName,
+                            userId: _poemModel.poetId,
+                          ),
                         ),
                       ),
                       const SizedBox(height: 12),
                       FadeInDown(
                         delay: const Duration(milliseconds: 200),
-                        child: Text(
-                          authorName,
-                          style: TextStyle(
-                            color: context.brandOnGradientColor,
-                            fontSize: 20,
-                            fontWeight: FontWeight.bold,
+                        child: GestureDetector(
+                          onTap: () => openProfile(context, _poemModel.poetId),
+                          child: Text(
+                            authorName,
+                            style: TextStyle(
+                              color: context.brandOnGradientColor,
+                              fontSize: 20,
+                              fontWeight: FontWeight.bold,
+                              decoration: TextDecoration.underline,
+                              decorationColor: context.brandOnGradientColor
+                                  .withValues(alpha: 0.5),
+                            ),
                           ),
                         ),
                       ),
@@ -1182,11 +1192,14 @@ class _PoemDetailsScreenState extends State<PoemDetailsScreen> {
           child: Row(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              UserAvatar(
-                radius: 20,
-                imageRef: comment.getValidAvatarUrl(),
-                name: comment.userName,
-                userId: comment.userId,
+              GestureDetector(
+                onTap: () => openProfile(context, comment.userId),
+                child: UserAvatar(
+                  radius: 20,
+                  imageRef: comment.getValidAvatarUrl(),
+                  name: comment.userName,
+                  userId: comment.userId,
+                ),
               ),
               const SizedBox(width: 12),
               Expanded(
@@ -1196,12 +1209,18 @@ class _PoemDetailsScreenState extends State<PoemDetailsScreen> {
                     Row(
                       mainAxisAlignment: MainAxisAlignment.spaceBetween,
                       children: [
-                        Text(
-                          comment.userName,
-                          style: TextStyle(
-                            fontWeight: FontWeight.bold,
-                            fontSize: 14,
-                            color: context.primaryText,
+                        GestureDetector(
+                          onTap: () => openProfile(context, comment.userId),
+                          child: Text(
+                            comment.userName,
+                            style: TextStyle(
+                              fontWeight: FontWeight.bold,
+                              fontSize: 14,
+                              color: context.primaryText,
+                              decoration: TextDecoration.underline,
+                              decorationColor: context.secondaryText
+                                  .withValues(alpha: 0.4),
+                            ),
                           ),
                         ),
                         Text(

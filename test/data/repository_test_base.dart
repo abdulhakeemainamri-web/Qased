@@ -175,6 +175,38 @@ class FakeCloud
     _log('unfollow:$followerId:$followingId');
   }
 
+  /// صفحات قائمة المتابعة المعادة من «السحابة» — تُضبط من الاختبار.
+  List<RemoteFollowRow> followListToReturn = [];
+
+  @override
+  Future<List<RemoteFollowRow>> fetchFollowList({
+    required String userId,
+    required String direction,
+    required int limit,
+    required int offset,
+    String query = '',
+  }) async {
+    _log('fetchFollowList:$direction:$userId:$limit:$offset:$query');
+    final rows = followListToReturn
+        .where((r) =>
+            direction == 'followers'
+                ? r.followingId == userId
+                : r.followerId == userId)
+        .toList();
+    if (query.trim().isNotEmpty) {
+      final q = query.trim().toLowerCase();
+      return rows
+          .where((r) =>
+              r.user.name.toLowerCase().contains(q) ||
+              (r.user.email.isNotEmpty && r.user.email.toLowerCase().contains(q)) ||
+              (r.user.username ?? '').toLowerCase().contains(q))
+          .skip(offset)
+          .take(limit)
+          .toList();
+    }
+    return rows.skip(offset).take(limit).toList();
+  }
+
   // ==================== Archive ====================
   @override
   Future<void> createNote(PoetryNote note) async {
@@ -195,6 +227,41 @@ class FakeCloud
   Future<List<PoetryNote>> getNotes() async {
     _log('getNotes');
     return notesToReturn;
+  }
+
+  @override
+  Future<List<UserModel>> listPoets({
+    required String sort,
+    required int limit,
+    required int offset,
+    String? school,
+  }) async {
+    _log('listPoets:$sort:$limit:$offset:${school ?? ''}');
+    var poets =
+        usersToReturn.where((u) => u.userType == UserType.poet).toList();
+    final schoolSafe = school?.trim().toLowerCase() ?? '';
+    if (schoolSafe.isNotEmpty) {
+      poets = poets
+          .where((u) => u.poeticSchools
+              .any((s) => s.toLowerCase().contains(schoolSafe)))
+          .toList();
+    }
+    if (sort == 'active') {
+      poets.sort((a, b) => b.poemsCount.compareTo(a.poemsCount));
+    } else {
+      poets.sort((a, b) => b.createdAt.compareTo(a.createdAt));
+    }
+    return poets.skip(offset).take(limit).toList();
+  }
+
+  @override
+  Future<UserModel?> findUserByUsername(String username) async {
+    _log('findUserByUsername:$username');
+    final q = username.trim().toLowerCase();
+    for (final u in usersToReturn) {
+      if ((u.username ?? '').toLowerCase() == q) return u;
+    }
+    return null;
   }
 
   // ==================== Notifications ====================

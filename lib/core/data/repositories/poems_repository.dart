@@ -21,8 +21,16 @@ class PoemsRepository extends BaseRepository {
 
   // ==================== القراءة (محلي دائمًا) ====================
 
-  Stream<List<PoemModel>> watchFeed({int limit = 20}) =>
-      local.watchFeed(limit: limit, currentUserId: currentUserId);
+  Stream<List<PoemModel>> watchFeed({int limit = 20, String? poemType}) =>
+      local.watchFeed(limit: limit, currentUserId: currentUserId, poemType: poemType);
+
+  /// خلاصة المفضلة — القصائد التي حفظها المستخدم الحالي (محلي، لحظي).
+  Stream<List<PoemModel>> watchSavedFeed({int limit = 20}) =>
+      local.watchSavedFeed(limit: limit, currentUserId: currentUserId);
+
+  /// خلاصة المتابَعين — قصائد من يتابعهم المستخدم الحالي (محلي، لحظي).
+  Stream<List<PoemModel>> watchFollowingFeed({int limit = 20}) =>
+      local.watchFollowingFeed(limit: limit, currentUserId: currentUserId);
 
   Stream<PoemModel?> watchPoem(String poemId) =>
       local.watchPoem(poemId, currentUserId: currentUserId);

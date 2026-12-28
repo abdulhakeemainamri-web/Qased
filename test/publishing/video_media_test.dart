@@ -7,6 +7,8 @@ import 'package:qased/core/services/video_autoplay_service.dart';
 import 'package:qased/core/services/video_compression_service.dart';
 import 'package:qased/core/services/video_download_service.dart';
 import 'package:qased/core/services/media_limits.dart';
+import 'package:qased/core/data/mappers/supabase_row_mappers.dart';
+import 'package:qased/core/data/mappers/entity_mappers.dart';
 
 /// اختبارات وحدوية لمكوّنات الفيديو القابلة للعزل.
 /// لا شبكة ولا منصات — تُشغَّل بـ `flutter test test/publishing`.
@@ -27,7 +29,7 @@ void main() {
           createdAt: DateTime(2026, 1, 1),
         );
 
-    test('افتراضيًا null ولا تظهر في toJson/toSyncJson', () {
+    test('افتراضيًا null — ولا تظهر في toJson (toSyncJson تحملها عمدًا لمسار التأجيل)', () {
       final poem = build();
       expect(poem.videoThumbnail, isNull);
       expect(poem.toJson().containsKey('videoThumbnail'), isFalse);
@@ -53,6 +55,77 @@ void main() {
       expect(build().hasVideo, isTrue);
       expect(build().copyWith(videoUrl: '').hasVideo, isFalse);
       expect(build().copyWith(videoUrl: null).hasVideo, isFalse);
+    });
+  });
+
+  group('خرائط الصفوف/JSON — وسائط الفيديو (ترحيل 0008)', () {
+    PoemModel build({
+      String? videoUrl = 'https://cdn.example.com/videos/p1/v.mp4',
+      String? thumbnail = 'https://cdn.example.com/thumbs/p1/t.jpg',
+      double? ratio = 9 / 16,
+    }) =>
+        PoemModel(
+          id: 'p1',
+          poetId: 'u1',
+          poetName: 'شاعر',
+          title: 'قصيدة',
+          content: 'نص',
+          poemType: PoemType.free,
+          videoUrl: videoUrl,
+          videoThumbnail: thumbnail,
+          videoAspectRatio: ratio,
+          videoWidth: 1080,
+          videoHeight: 1920,
+          videoDurationMs: 12345,
+          createdAt: DateTime(2026, 12, 26),
+        );
+
+    test('poemToRow يدفع النسبة والأبعاد والمصدّر السحابي', () {
+      final row = poemToRow(build());
+      expect(row['video_aspect_ratio'], closeTo(9 / 16, 0.0001));
+      expect(row['video_width'], 1080);
+      expect(row['video_height'], 1920);
+      expect(row['video_duration_ms'], 12345);
+      expect(row['video_thumbnail'], startsWith('https://'));
+    });
+
+    test('لا تُدفع مسارات محلية إلى الخادم (thumbnail/video محلية)', () {
+      final poem = build(
+        videoUrl: '/local/qased_media/p1/video.mp4',
+        thumbnail: '/local/qased_media/p1/thumb.jpg',
+      );
+      final row = poemToRow(poem);
+      expect(row['video_url'], isNull);
+      expect(row['video_thumbnail'], isNull);
+      // النسبة ليست مسارًا — تُدفع دائمًا عندما تُعرف
+      expect(row['video_aspect_ratio'], closeTo(9 / 16, 0.0001));
+    });
+
+    test('poemFromRow يعيد النسبة والأبعاد — تغيب المفاتيح القديمة بلا كسر',
+        () {
+      final legacyRow = poemToRow(build())
+        ..remove('video_aspect_ratio')
+        ..remove('video_width')
+        ..remove('video_height')
+        ..remove('video_duration_ms')
+        ..remove('video_thumbnail');
+      final restored = poemFromRow(legacyRow);
+      expect(restored.videoAspectRatio, isNull);
+      expect(restored.videoThumbnail, isNull);
+
+      final full = poemFromRow(poemToRow(build()));
+      expect(full.videoAspectRatio, closeTo(9 / 16, 0.0001));
+      expect(full.videoWidth, 1080);
+      expect(full.videoDurationMs, 12345);
+    });
+
+    test('toSyncJson → fromJson يحفظ وسائط الفيديو (مسار التأجيل)', () {
+      final sync = build().toSyncJson();
+      expect(sync['videoAspectRatio'], closeTo(9 / 16, 0.0001));
+      final restored = PoemModel.fromJson(sync);
+      expect(restored.videoAspectRatio, closeTo(9 / 16, 0.0001));
+      expect(restored.videoWidth, 1080);
+      expect(restored.videoThumbnail, contains('https://'));
     });
   });
 

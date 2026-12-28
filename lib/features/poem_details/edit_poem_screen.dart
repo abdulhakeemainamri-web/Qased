@@ -12,6 +12,7 @@ import 'package:qased/core/services/app_logger.dart';
 import 'package:qased/core/services/audio_recording_service.dart';
 import 'package:qased/core/services/media_limits.dart';
 import 'package:qased/core/services/media_storage_service.dart';
+import 'package:qased/core/services/video_compression_service.dart';
 import 'package:qased/core/services/storage_upload_service.dart';
 import 'package:qased/core/services/video_selection_service.dart';
 import '../create_poem/video_pre_publish_screen.dart';
@@ -281,6 +282,7 @@ class _EditPoemScreenState extends State<EditPoemScreen> {
       // 2) الفيديو الجديد
       String? finalVideo =
           _videoRemoved ? null : widget.poem.videoUrl;
+      String? newVideoThumbUrl;
       if (_newVideoFile != null && !_videoRemoved) {
         final file = await MediaStorageService.instance.importFile(
           _compressedVideoFile ?? _newVideoFile!,
@@ -315,6 +317,7 @@ class _EditPoemScreenState extends State<EditPoemScreen> {
                 stableName:
                     '${poemId}_cover_${DateTime.now().millisecondsSinceEpoch}.${coverExt.isEmpty ? 'jpg' : coverExt}',
               );
+              newVideoThumbUrl = thumbUrl;
               await ServiceLocator.instance.poemsRepository
                   .attachThumbnailRow(
                 poemId: poemId,
@@ -323,6 +326,30 @@ class _EditPoemScreenState extends State<EditPoemScreen> {
               );
             } catch (e) {
               AppLogger.info('Video cover upload skipped: $e');
+            }
+          } else {
+            // لا غلاف مختار لفيديو مستبدل — ولّد مصغرة من الفيديو الجديد
+            // وإلا ستبقى المصغرة القديمة مع فيديو جديد (خطأ ظاهر).
+            try {
+              final auto = await VideoCompressionService()
+                  .generateThumbnail(file);
+              if (auto != null) {
+                final thumbUrl = await storage.upload(
+                  file: auto,
+                  folder: 'media/thumbnail/$poemId',
+                  stableName:
+                      '${poemId}_thumb_${DateTime.now().millisecondsSinceEpoch}.jpg',
+                );
+                newVideoThumbUrl = thumbUrl;
+                await ServiceLocator.instance.poemsRepository
+                    .attachThumbnailRow(
+                  poemId: poemId,
+                  localPath: auto.path,
+                  remoteUrl: thumbUrl,
+                );
+              }
+            } catch (e) {
+              AppLogger.info('Video thumbnail auto-generate skipped: $e');
             }
           }
         } catch (e) {
@@ -376,6 +403,18 @@ class _EditPoemScreenState extends State<EditPoemScreen> {
         poemType: _type,
         audioUrl: finalAudio,
         videoUrl: finalVideo,
+        // وسائط الفيديو لا تُمسح بإعادة البناء: الجديد يفوز، وإلا القديم
+        videoThumbnail: _videoRemoved
+            ? null
+            : (_newVideoFile != null
+                ? newVideoThumbUrl
+                : widget.poem.videoThumbnail),
+        videoAspectRatio: (_newVideoFile != null || _videoRemoved)
+            ? _videoAspectRatio
+            : (widget.poem.videoAspectRatio),
+        videoWidth: _videoWidth,
+        videoHeight: _videoHeight,
+        videoDurationMs: _videoDurationMs,
         images: finalImages,
         tags: _tagsController.text
             .split(',')

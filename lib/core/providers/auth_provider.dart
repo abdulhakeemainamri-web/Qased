@@ -393,6 +393,7 @@ class AuthProvider with ChangeNotifier {
     String? country,
     String? avatar,
     List<String>? poeticSchools,
+    String? username,
   }) async {
     if (_currentUser == null) return false;
 
@@ -407,6 +408,7 @@ class AuthProvider with ChangeNotifier {
         bio: bio,
         avatar: avatar,
         poeticSchools: poeticSchools,
+        username: username,
       );
       await ServiceLocator.instance.usersRepository
           .saveProfile(_currentUser!);
@@ -426,6 +428,7 @@ class AuthProvider with ChangeNotifier {
             country: country,
             avatar: serverAvatar,
             poeticSchools: poeticSchools,
+            username: username,
           );
         } catch (e) {
           AppLogger.info(

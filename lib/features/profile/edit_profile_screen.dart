@@ -11,6 +11,7 @@ import '../../core/services/storage_upload_service.dart';
 import '../../core/providers/auth_provider.dart';
 import '../../core/widgets/offline_indicator.dart';
 import '../../core/widgets/user_avatar.dart';
+import '../../core/data/di/service_locator.dart';
 
 class EditProfileScreen extends StatefulWidget {
   final UserModel user;
@@ -23,6 +24,7 @@ class EditProfileScreen extends StatefulWidget {
 
 class _EditProfileScreenState extends State<EditProfileScreen> {
   late TextEditingController _nameController;
+  late TextEditingController _usernameController;
   late TextEditingController _bioController;
   late TextEditingController _countryController;
   late TextEditingController _schoolsController;
@@ -40,6 +42,8 @@ class _EditProfileScreenState extends State<EditProfileScreen> {
     super.initState();
     _storageUploadService = StorageUploadService();
     _nameController = TextEditingController(text: widget.user.name);
+    _usernameController =
+        TextEditingController(text: widget.user.username ?? '');
     _bioController = TextEditingController(text: widget.user.bio);
     _countryController = TextEditingController(text: widget.user.country);
     _schoolsController = TextEditingController(
@@ -50,6 +54,7 @@ class _EditProfileScreenState extends State<EditProfileScreen> {
   @override
   void dispose() {
     _nameController.dispose();
+    _usernameController.dispose();
     _bioController.dispose();
     _countryController.dispose();
     _schoolsController.dispose();
@@ -88,11 +93,37 @@ class _EditProfileScreenState extends State<EditProfileScreen> {
     }
   }
 
+  /// تنسيق اسم المستخدم: ٣–٢٠ حرفًا (حروف/أرقام/_/.) — يدعم العربية.
+  static final RegExp _usernamePattern =
+      RegExp(r'^[\p{L}\p{N}_.]{3,20}$', unicode: true);
+
+  String? _usernameFormatError(String value) {
+    if (value.isEmpty) return null; // الحقل اختياري — الفارغ يعني «بدون تغيير»
+    if (!_usernamePattern.hasMatch(value)) {
+      return 'اسم المستخدم: 3–20 حرفًا من الحروف أو الأرقام أو _ أو . فقط';
+    }
+    if (value.startsWith('.') || value.endsWith('.') ||
+        value.startsWith('_') || value.endsWith('_')) {
+      return 'لا يبدأ/ينتهي باسم المستخدم بنقطة أو شرطة سفلية';
+    }
+    if (value.contains('..') || value.contains('__')) {
+      return 'لا يُسمح بتكرار النقطة أو الشرطة السفلية متتاليتين';
+    }
+    return null;
+  }
+
   Future<void> _saveProfile() async {
     if (_nameController.text.isEmpty) {
       setState(() {
         _errorMessage = 'الاسم لا يمكن أن يكون فارغاً';
       });
+      return;
+    }
+
+    final username = _usernameController.text.trim();
+    final formatError = _usernameFormatError(username);
+    if (formatError != null) {
+      setState(() => _errorMessage = formatError);
       return;
     }
 
@@ -108,6 +139,17 @@ class _EditProfileScreenState extends State<EditProfileScreen> {
 
       if (userId == null) {
         throw Exception('لم يتم تسجيل الدخول');
+      }
+
+      // تفرد اسم المستخدم — محلي أولًا ثم سحابي (best-effort) قبل الحفظ
+      final currentUsername = widget.user.username ?? '';
+      if (username.isNotEmpty &&
+          username.toLowerCase() != currentUsername.toLowerCase()) {
+        final repo = ServiceLocator.instance.usersRepository;
+        final taken = await repo.isUsernameTaken(username, userId);
+        if (taken) {
+          throw Exception('اسم المستخدم «$username» مستخدم بالفعل — اختر غيره');
+        }
       }
 
       String? avatarUrl = widget.user.avatar;
@@ -156,6 +198,7 @@ class _EditProfileScreenState extends State<EditProfileScreen> {
         country: _countryController.text,
         avatar: avatarUrl,
         poeticSchools: schools,
+        username: username.isEmpty ? null : username,
       );
 
       if (!success) {
@@ -302,6 +345,16 @@ class _EditProfileScreenState extends State<EditProfileScreen> {
                   label: 'الاسم',
                   icon: Icons.person_outline,
                   hint: 'ادخل اسمك الكامل',
+                ),
+              ),
+              const SizedBox(height: 16),
+              FadeInUp(
+                delay: const Duration(milliseconds: 125),
+                child: _buildTextField(
+                  controller: _usernameController,
+                  label: 'اسم المستخدم (اختياري)',
+                  icon: Icons.alternate_email,
+                  hint: 'مثال: nawwar_poet — 3–20 حرفًا',
                 ),
               ),
               const SizedBox(height: 16),

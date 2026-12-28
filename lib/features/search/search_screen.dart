@@ -10,8 +10,11 @@ import '../../core/providers/connectivity_provider.dart';
 import '../../core/models/poem_source.dart';
 import '../../core/widgets/post_card.dart';
 import '../../core/services/poetry_match_service.dart';
+import '../../core/navigation/profile_navigation.dart';
 import '../poetry_matching/widgets/match_badge.dart';
 import '../poem_details/poem_details_screen.dart';
+import '../../core/data/di/service_locator.dart';
+import '../../core/models/user_model.dart';
 
 class SearchScreen extends StatefulWidget {
   const SearchScreen({super.key});
@@ -32,14 +35,24 @@ class _SearchScreenState extends State<SearchScreen>
   String? _replyIdsSignature;
   bool _repliesOnly = false;
 
+  /// قسم «اكتشف الشعراء» في الحالة الفارغة — بيانات حقيقية من users/الخادم.
+  List<UserModel>? _discoverPoets;
+  bool _discoverLoading = false;
+  String? _discoverError;
+  int _discoverSort = 0; // 0 = حديثو الانضمام | 1 = الأنشط (الأكثر قصائد)
+  String? _discoverSchool;
+  final TextEditingController _discoverSchoolController =
+      TextEditingController();
+
   @override
   void initState() {
     super.initState();
     _tabController = TabController(length: 2, vsync: this);
     _poemsScrollController = ScrollController();
     _searchFocusNode = FocusNode();
-    
+
     _poemsScrollController.addListener(_onPoemsScroll);
+    _loadDiscover();
   }
 
   void _onPoemsScroll() {
@@ -57,6 +70,7 @@ class _SearchScreenState extends State<SearchScreen>
   @override
   void dispose() {
     _searchController.dispose();
+    _discoverSchoolController.dispose();
     _searchFocusNode.dispose();
     _tabController.dispose();
     _poemsScrollController.dispose();
@@ -350,8 +364,9 @@ class _SearchScreenState extends State<SearchScreen>
             ),
             const SizedBox(height: 32),
           ],
+          _buildDiscoverPoets(context),
           FadeInUp(
-            delay: const Duration(milliseconds: 300),
+            delay: const Duration(milliseconds: 350),
             duration: const Duration(milliseconds: 500),
             child: Text(
               'الاقتراحات الشهيرة',
@@ -383,6 +398,212 @@ class _SearchScreenState extends State<SearchScreen>
             ),
           ),
         ],
+      ),
+    );
+  }
+
+  Future<void> _loadDiscover() async {
+    if (_discoverLoading) return;
+    setState(() {
+      _discoverLoading = true;
+      _discoverError = null;
+    });
+    try {
+      final repo = ServiceLocator.instance.usersRepository;
+      final poets = await repo.discoverPoets(
+        sort: _discoverSort == 0 ? 'new' : 'active',
+        school: _discoverSchool,
+        limit: 10,
+      );
+      if (!mounted) return;
+      setState(() {
+        _discoverPoets = poets;
+        _discoverLoading = false;
+      });
+    } catch (_) {
+      if (!mounted) return;
+      setState(() {
+        _discoverError = 'تعذر تحميل الشعراء — تحقق من الاتصال';
+        _discoverLoading = false;
+      });
+    }
+  }
+
+  /// قسم «اكتشف الشعراء» — حقيقي بالكامل (لا قوائم وهمية، لا «الأكثر شهرة»).
+  Widget _buildDiscoverPoets(BuildContext context) {
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        FadeInUp(
+          delay: const Duration(milliseconds: 300),
+          duration: const Duration(milliseconds: 500),
+          child: Row(
+            children: [
+              Expanded(
+                child: Text(
+                  'اكتشف الشعراء',
+                  style: TextStyle(
+                    fontSize: 18,
+                    fontWeight: FontWeight.bold,
+                    color: context.primaryText,
+                    fontFamily: 'Cairo',
+                  ),
+                ),
+              ),
+              ChoiceChip(
+                label: const Text('حديثو الانضمام'),
+                selected: _discoverSort == 0,
+                onSelected: (v) {
+                  if (_discoverSort == 0) return;
+                  setState(() => _discoverSort = 0);
+                  _loadDiscover();
+                },
+              ),
+              const SizedBox(width: 6),
+              ChoiceChip(
+                label: const Text('الأنشط'),
+                selected: _discoverSort == 1,
+                onSelected: (v) {
+                  if (_discoverSort == 1) return;
+                  setState(() => _discoverSort = 1);
+                  _loadDiscover();
+                },
+              ),
+            ],
+          ),
+        ),
+        const SizedBox(height: 10),
+        TextField(
+          controller: _discoverSchoolController,
+          textInputAction: TextInputAction.search,
+          decoration: InputDecoration(
+            hintText: 'الترشيح حسب المدرسة الشعرية (اختياري)',
+            prefixIcon: const Icon(Icons.school_outlined, size: 20),
+            suffixIcon: _discoverSchoolController.text.isNotEmpty
+                ? IconButton(
+                    icon: const Icon(Icons.clear, size: 20),
+                    tooltip: 'مسح',
+                    onPressed: () {
+                      _discoverSchoolController.clear();
+                      setState(() => _discoverSchool = null);
+                      _loadDiscover();
+                    },
+                  )
+                : null,
+            filled: true,
+            fillColor: context.cardBackground,
+            isDense: true,
+            border: OutlineInputBorder(
+              borderRadius: BorderRadius.circular(12),
+              borderSide: BorderSide(color: context.borderSubtleColor),
+            ),
+            enabledBorder: OutlineInputBorder(
+              borderRadius: BorderRadius.circular(12),
+              borderSide: BorderSide(color: context.borderSubtleColor),
+            ),
+            contentPadding: const EdgeInsets.symmetric(vertical: 8),
+          ),
+          style: const TextStyle(fontFamily: 'Cairo', fontSize: 13),
+          onSubmitted: (v) {
+            setState(() =>
+                _discoverSchool = v.trim().isEmpty ? null : v.trim());
+            _loadDiscover();
+          },
+          onChanged: (v) => setState(() {}),
+        ),
+        const SizedBox(height: 12),
+        if (_discoverLoading)
+          const Padding(
+            padding: EdgeInsets.symmetric(vertical: 24),
+            child: Center(child: CircularProgressIndicator.adaptive()),
+          )
+        else if (_discoverError != null)
+          Column(
+            children: [
+              Text(
+                _discoverError!,
+                style: TextStyle(
+                  color: context.secondaryText,
+                  fontFamily: 'Cairo',
+                ),
+              ),
+              const SizedBox(height: 8),
+              TextButton.icon(
+                onPressed: _loadDiscover,
+                icon: const Icon(Icons.refresh),
+                label: const Text('إعادة المحاولة'),
+              ),
+            ],
+          )
+        else if (_discoverPoets != null && _discoverPoets!.isEmpty)
+          Padding(
+            padding: const EdgeInsets.symmetric(vertical: 12),
+            child: Text(
+              'لا يوجد شعراء مسجّلون بعد — كن أول شاعر على قاصد',
+              style: TextStyle(
+                color: context.secondaryText,
+                fontFamily: 'Cairo',
+              ),
+            ),
+          )
+        else if (_discoverPoets != null)
+          ..._discoverPoets!.map((poet) => _buildDiscoverPoetTile(poet)),
+        const SizedBox(height: 32),
+      ],
+    );
+  }
+
+  Widget _buildDiscoverPoetTile(UserModel poet) {
+    return FadeInUp(
+      duration: const Duration(milliseconds: 400),
+      child: Card(
+        color: context.cardBackground,
+        margin: const EdgeInsets.only(bottom: 10),
+        shape: RoundedRectangleBorder(
+          borderRadius: BorderRadius.circular(14),
+          side: BorderSide(color: context.borderSubtleColor),
+        ),
+        child: ListTile(
+          contentPadding:
+              const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
+          leading: UserAvatar(
+            radius: 26,
+            imageRef: poet.getValidAvatarUrl(),
+            name: poet.name,
+            userId: poet.id,
+          ),
+          title: Text(
+            poet.name,
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+            style: TextStyle(
+              fontFamily: 'Cairo',
+              fontWeight: FontWeight.w700,
+              color: context.primaryText,
+            ),
+          ),
+          subtitle: Text(
+            [
+              if (poet.username != null && poet.username!.isNotEmpty)
+                '@${poet.username}',
+              '${poet.followersCount} متابع • ${poet.poemsCount} قصيدة',
+            ].join(' • '),
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+            style: TextStyle(
+              fontSize: 12,
+              color: context.secondaryText,
+              fontFamily: 'Cairo',
+            ),
+          ),
+          trailing: const Icon(Icons.chevron_left),
+          onTap: () {
+            HapticFeedback.lightImpact();
+            if (canOpenProfile(poet.id)) {
+              openProfile(context, poet.id);
+            }
+          },
+        ),
       ),
     );
   }
@@ -647,6 +868,9 @@ class _SearchScreenState extends State<SearchScreen>
               ),
               onTap: () {
                 HapticFeedback.lightImpact();
+                if (canOpenProfile(poet.id)) {
+                  openProfile(context, poet.id);
+                }
               },
             ),
           ),
@@ -823,6 +1047,7 @@ class _SearchScreenState extends State<SearchScreen>
                     ),
                   );
                 },
+                onAuthorTap: () => openProfile(context, poem.poetId),
               ),
             ],
           ),

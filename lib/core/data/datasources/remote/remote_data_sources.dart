@@ -23,6 +23,18 @@ abstract class UsersRemoteDataSource {
   Future<void> createUser(UserModel user);
   Future<void> updateUser(UserModel user);
   Future<List<UserModel>> searchUsers(String query, {int limit});
+
+  /// بحث دقيق باسم المستخدم (غير حساس للحالة) — لفحص التفرد قبل الحفظ.
+  Future<UserModel?> findUserByUsername(String username);
+
+  /// صفحة شعراء لـ«اكتشف الشعراء» — sort: 'new' | 'active'
+  /// [school]: ترشيح حسب المدرسة الشعرية (poetic_schools JSON contains) — اختياري.
+  Future<List<UserModel>> listPoets({
+    required String sort,
+    required int limit,
+    required int offset,
+    String? school,
+  });
 }
 
 abstract class CommentsRemoteDataSource {
@@ -35,6 +47,24 @@ abstract class CommentsRemoteDataSource {
       String commentId, String poemId, String userId);
 }
 
+/// صف متابعة من الخادم مربوط بهوية العرض — أساس قوائم المتابعين/المتابَعين
+/// عبر الأجهزة (لا أسماء نصية — الكل بمعرّفات).
+class RemoteFollowRow {
+  const RemoteFollowRow({
+    required this.followerId,
+    required this.followingId,
+    required this.createdAt,
+    required this.user,
+  });
+
+  final String followerId;
+  final String followingId;
+  final DateTime createdAt;
+
+  /// مستخدم كامل من الخادم (users.*) — آمن للترطيب محليًا.
+  final UserModel user;
+}
+
 abstract class InteractionsRemoteDataSource {
   Future<void> likePoem(String poemId, String userId);
   Future<void> unlikePoem(String poemId, String userId);
@@ -44,6 +74,18 @@ abstract class InteractionsRemoteDataSource {
   Future<void> recordView(String poemId, String userId);
   Future<void> follow(String followerId, String followingId);
   Future<void> unfollow(String followerId, String followingId);
+
+  /// صفحة علاقات متابعة من الخادم (الأحدث أولًا).
+  /// [direction]: 'followers' = المتابِعون لـ [userId]، 'following' = المتابَعون.
+  /// [query]: ترشيح على name/username (ilike) — يُقتطع داخليًا للحد الأمثل.
+  /// يُفترض أن يعيد الصفوف بنفس ترتيب `follows.created_at desc`.
+  Future<List<RemoteFollowRow>> fetchFollowList({
+    required String userId,
+    required String direction,
+    required int limit,
+    required int offset,
+    String query,
+  });
 }
 
 abstract class ArchiveRemoteDataSource {

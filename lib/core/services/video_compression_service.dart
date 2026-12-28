@@ -257,10 +257,24 @@ class VideoCompressionService {
   /// `File` مباشرة — أما `getThumbnailUri` فغير موجودة في هذا الإصدار
   /// (تحقق بأول بناء حقيقي؛ انظر docs/publishing/COMPILE_FIX_REPORT.md).
   Future<File?> generateThumbnail(File videoFile) async {
+    // استراتيجية الإطار: نتجنب الإطار الصفري (غالبًا أسود/فارغ في
+    // تسجيلات التلاوة والمحتوى) — عيّن بعد بداية الفيديو بفترة قصيرة.
+    int positionMs = 0;
+    try {
+      final info = await VideoCompress.getMediaInfo(videoFile.path);
+      final durationMs = info.duration?.round() ?? 0;
+      if (durationMs > 0) {
+        positionMs = (durationMs * 0.15).round().clamp(500, 3000);
+      }
+    } catch (_) {
+      // تعذرت القراءة — نعود للإطار الأول بدل الفشل
+      positionMs = 0;
+    }
     try {
       final thumb = await VideoCompress.getFileThumbnail(
         videoFile.path,
-        quality: 50,
+        quality: 65,
+        position: positionMs,
       );
       return await thumb.exists() ? thumb : null;
     } catch (e) {

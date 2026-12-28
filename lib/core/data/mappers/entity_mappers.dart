@@ -79,6 +79,11 @@ extension PoemModelMapper on PoemModel {
         'audioUrl': audioUrl,
         'backgroundMusic': backgroundMusic,
         'videoUrl': videoUrl,
+        'videoAspectRatio': videoAspectRatio,
+        'videoWidth': videoWidth,
+        'videoHeight': videoHeight,
+        'videoDurationMs': videoDurationMs,
+        'videoThumbnail': videoThumbnail,
         'images': images,
         'tags': tags,
         'createdAt': createdAt.toIso8601String(),
@@ -139,6 +144,8 @@ extension UserModelMapper on UserModel {
       poeticSchools: Value(listToJson(poeticSchools)),
       awards: Value(awards != null ? listToJson(awards!) : null),
       joinedAt: Value(dtToMs(joinedAt)),
+      // لا نكتب null فوق قيمة موجودة — Value.absent يُبقي ما في القاعدة
+      username: username == null ? const Value.absent() : Value(username),
       followersCount: Value(followersCount),
       followingCount: Value(followingCount),
       poemsCount: Value(poemsCount),
@@ -164,6 +171,7 @@ extension UserModelMapper on UserModel {
         'followingCount': followingCount,
         'poemsCount': poemsCount,
         'createdAt': createdAt.toIso8601String(),
+        'username': username,
       };
 }
 
@@ -185,6 +193,7 @@ extension UserEntityMapper on UserEntity {
       poemsCount: poemsCount,
       awards: awards != null ? jsonToList(awards) : null,
       country: country,
+      username: username,
     );
   }
 }

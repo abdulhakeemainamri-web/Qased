@@ -79,6 +79,11 @@ class _VideoPlayerWidgetState extends State<VideoPlayerWidget>
 
   /// مؤقت إخفاء التحكمات أثناء التشغيل (3.5 ثوانٍ من آخر تفاعل)
   Timer? _hideTimer;
+
+  /// سحب المؤشر: تثبيت القيمة أثناء السحب ولا نطلب seek إلا عند الإفلات
+  /// (منع عاصفة طلبات Seek + القفزات أثناء التمرير الأفقي).
+  bool _seekDragging = false;
+  double _seekDragMs = 0;
   bool _wasPlaying = false;
   bool _volumeMuted = false;
   double _resumeVolume = 1.0;
@@ -548,7 +553,7 @@ class _VideoPlayerWidgetState extends State<VideoPlayerWidget>
     if (MediaStorageService.classifyRef(ref) == MediaRefKind.localFile) {
       return Image.file(
         File(MediaStorageService.stripFileScheme(ref)),
-        fit: BoxFit.cover,
+        fit: BoxFit.contain,
         width: double.infinity,
         height: double.infinity,
         errorBuilder: (_, __, ___) => fallback,
@@ -556,7 +561,7 @@ class _VideoPlayerWidgetState extends State<VideoPlayerWidget>
     }
     return CachedNetworkImage(
       imageUrl: ref,
-      fit: BoxFit.cover,
+      fit: BoxFit.contain,
       width: double.infinity,
       height: double.infinity,
       placeholder: (context, url) => Container(color: context.semanticColors.mediaScrim),
@@ -574,7 +579,12 @@ class _VideoPlayerWidgetState extends State<VideoPlayerWidget>
     final hasPoster = widget.videoThumbnail?.trim().isNotEmpty ?? false;
     return _shell(
       ratio: _displayRatio,
-      child: Stack(
+      child: GestureDetector(
+        // نقرة على أي جزء من البطاقة تبدأ التشغيل — وليست تنقلًا للتفاصيل؛
+        // ويُمتص النقر هنا فلا تتسرب لبطاقة المنشور (AppCard.onTap).
+        behavior: HitTestBehavior.opaque,
+        onTap: _togglePlayPause,
+        child: Stack(
         alignment: Alignment.center,
         fit: StackFit.expand,
         children: [
@@ -614,6 +624,7 @@ class _VideoPlayerWidgetState extends State<VideoPlayerWidget>
             ),
           ),
         ],
+        ),
       ),
     );
   }
@@ -628,7 +639,11 @@ class _VideoPlayerWidgetState extends State<VideoPlayerWidget>
     final hasPoster = widget.videoThumbnail?.trim().isNotEmpty ?? false;
     return _shell(
       ratio: _displayRatio,
-      child: Stack(
+      child: GestureDetector(
+        // أثناء التهيئة: نمتص النقر (لا تنقل إلى التفاصيل ولا إعادة إنشاء)
+        behavior: HitTestBehavior.opaque,
+        onTap: () {},
+        child: Stack(
         alignment: Alignment.center,
         fit: StackFit.expand,
         children: [
@@ -661,6 +676,7 @@ class _VideoPlayerWidgetState extends State<VideoPlayerWidget>
             ),
           ),
         ],
+        ),
       ),
     );
   }
@@ -669,7 +685,11 @@ class _VideoPlayerWidgetState extends State<VideoPlayerWidget>
     final semantic = context.semanticColors;
     return _shell(
       ratio: _displayRatio,
-      child: Center(
+      child: GestureDetector(
+        // نقر على الخلفية لا يتنقل للتفاصيل — زر إعادة المحاولة يعمل كما هو
+        behavior: HitTestBehavior.opaque,
+        onTap: () {},
+        child: Center(
         child: Column(
           mainAxisSize: MainAxisSize.min,
           children: [
@@ -695,6 +715,7 @@ class _VideoPlayerWidgetState extends State<VideoPlayerWidget>
             ),
           ],
         ),
+        ),
       ),
     );
   }
@@ -717,6 +738,7 @@ class _VideoPlayerWidgetState extends State<VideoPlayerWidget>
     return _shell(
       ratio: _displayRatio,
       child: GestureDetector(
+        behavior: HitTestBehavior.opaque,
         onTap: () {
           if (_showControls) {
             setState(() => _showControls = false);
@@ -820,17 +842,37 @@ class _VideoPlayerWidgetState extends State<VideoPlayerWidget>
                                     overlayRadius: 12),
                               ),
                               child: Slider(
-                                value: position.inMilliseconds
-                                    .clamp(0, duration.inMilliseconds)
-                                    .toDouble(),
+                                value: _seekDragging
+                                    ? _seekDragMs.clamp(
+                                        0, duration.inMilliseconds.toDouble())
+                                    : position.inMilliseconds
+                                        .clamp(0, duration.inMilliseconds)
+                                        .toDouble(),
                                 max: duration.inMilliseconds > 0
                                     ? duration.inMilliseconds.toDouble()
                                     : 1,
-                                onChanged: (value) {
+                                onChangeStart: (_) {
+                                  setState(() => _seekDragging = true);
                                   _pokeControls();
-                                  controller.seekTo(
-                                    Duration(milliseconds: value.toInt()),
-                                  );
+                                },
+                                onChanged: (value) {
+                                  // تحديث الواجهة فقط أثناء السحب — لا seek لكل بكسل
+                                  setState(() => _seekDragMs = value);
+                                  _pokeControls();
+                                },
+                                onChangeEnd: (value) {
+                                  final target = Duration(milliseconds: value.toInt());
+                                  controller.seekTo(target).then((_) {
+                                    if (mounted) {
+                                      setState(() => _seekDragging = false);
+                                    }
+                                  }).catchError((e) {
+                                    AppLogger.info('Seek error: $e');
+                                    if (mounted) {
+                                      setState(() => _seekDragging = false);
+                                    }
+                                  });
+                                  _pokeControls();
                                 },
                                 activeColor: semantic.mediaAccent,
                                 inactiveColor: semantic.mediaForeground
@@ -841,7 +883,9 @@ class _VideoPlayerWidgetState extends State<VideoPlayerWidget>
                               mainAxisAlignment: MainAxisAlignment.spaceBetween,
                               children: [
                                 Text(
-                                  _formatDuration(position),
+                                  _formatDuration(_seekDragging
+                                      ? Duration(milliseconds: _seekDragMs.toInt())
+                                      : position),
                                   style: TextStyle(
                                     fontSize: 11,
                                     color: semantic.mediaForeground
@@ -950,6 +994,8 @@ class _FullScreenVideoPlayerState extends State<FullScreenVideoPlayer>
   bool _volumeMuted = false;
   double _resumeVolume = 1.0;
   bool _wasPlaying = false;
+  bool _seekDragging = false;
+  double _seekDragMs = 0;
 
   @override
   void initState() {
@@ -1281,19 +1327,46 @@ class _FullScreenVideoPlayerState extends State<FullScreenVideoPlayer>
                                                 elevation: 0),
                                       ),
                                       child: Slider(
-                                        value: position.inMilliseconds
-                                            .clamp(0,
-                                                duration.inMilliseconds)
-                                            .toDouble(),
+                                        value: _seekDragging
+                                            ? _seekDragMs.clamp(
+                                                0,
+                                                duration.inMilliseconds.toDouble())
+                                            : position.inMilliseconds
+                                                .clamp(0,
+                                                    duration.inMilliseconds)
+                                                .toDouble(),
                                         max: duration.inMilliseconds > 0
                                             ? duration.inMilliseconds
                                                 .toDouble()
                                             : 1,
+                                        onChangeStart: (_) {
+                                          setState(() => _seekDragging = true);
+                                        },
                                         onChanged: (value) {
-                                          setState(() => _showControls = true);
+                                          // واجهة فقط أثناء السحب — seek عند الإفلات
+                                          setState(() {
+                                            _seekDragMs = value;
+                                            _showControls = true;
+                                          });
                                           _restartHideTimer();
-                                          controller.seekTo(Duration(
-                                              milliseconds: value.toInt()));
+                                        },
+                                        onChangeEnd: (value) {
+                                          _showControls = true;
+                                          _restartHideTimer();
+                                          controller
+                                              .seekTo(Duration(
+                                                  milliseconds: value.toInt()))
+                                              .then((_) {
+                                            if (mounted) {
+                                              setState(
+                                                  () => _seekDragging = false);
+                                            }
+                                          }).catchError((_) {
+                                            if (mounted) {
+                                              setState(
+                                                  () => _seekDragging = false);
+                                            }
+                                          });
                                         },
                                         activeColor: semantic.mediaAccent,
                                         inactiveColor: semantic.mediaForeground
@@ -1316,7 +1389,10 @@ class _FullScreenVideoPlayerState extends State<FullScreenVideoPlayer>
                                     MainAxisAlignment.spaceBetween,
                                 children: [
                                   Text(
-                                    _formatDuration(position),
+                                    _formatDuration(_seekDragging
+                                        ? Duration(
+                                            milliseconds: _seekDragMs.toInt())
+                                        : position),
                                     style: TextStyle(
                                       fontSize: 12,
                                       color: semantic.mediaForeground

@@ -51,14 +51,61 @@ class PoemsLocalDataSource extends BaseLocalDataSource {
     });
   }
 
-  /// تدفق الصفحة الرئيسية (الأحدث أولًا)
-  Stream<List<PoemModel>> watchFeed({int limit = 20, String? currentUserId}) {
+  /// تدفق الصفحة الرئيسية (الأحدث أولًا) — مع [poemType] يُقيَّد بنوع القصيدة
+  Stream<List<PoemModel>> watchFeed(
+      {int limit = 20, String? currentUserId, String? poemType}) {
     return (db.select(db.poems)
-          ..where((p) => p.isDeleted.equals(false))
+          ..where((p) {
+            final base = p.isDeleted.equals(false);
+            return poemType == null ? base : base & p.poemType.equals(poemType);
+          })
           ..orderBy([(p) => OrderingTerm.desc(p.createdAt)])
           ..limit(limit))
         .watch()
         .asyncMap((rows) => _withFlags(rows, currentUserId));
+  }
+
+  /// خلاصة المفضلة — قصائدي المحفوظة (SavedPoems) بترتيب الحفظ. محلي بالكامل.
+  Stream<List<PoemModel>> watchSavedFeed(
+      {int limit = 20, String? currentUserId}) {
+    if (currentUserId == null || currentUserId.isEmpty) {
+      return Stream.value(const []);
+    }
+    return (db.select(db.poems).join([
+      innerJoin(
+        db.savedPoems,
+        db.savedPoems.poemId.equalsExp(db.poems.id),
+      ),
+    ])
+          ..where(db.savedPoems.userId.equals(currentUserId) &
+              db.poems.isDeleted.equals(false))
+          ..orderBy([OrderingTerm.desc(db.savedPoems.createdAt)])
+          ..limit(limit))
+        .watch()
+        .asyncMap((rows) =>
+            _withFlags(rows.map((r) => r.readTable(db.poems)).toList(), currentUserId));
+  }
+
+  /// خلاصة المتابَعين — قصائد الشعراء الذين يتابعهم [currentUserId].
+  /// join داخلي على follows (زوج فريد ⇒ لا تكرار قصائد). محلي بالكامل —
+  /// يعم offline ويقرأ لحظيًا مع أي تغيير في التفاعل.
+  Stream<List<PoemModel>> watchFollowingFeed({int limit = 20, String? currentUserId}) {
+    if (currentUserId == null || currentUserId.isEmpty) {
+      return Stream.value(const []);
+    }
+    return (db.select(db.poems).join([
+      innerJoin(
+        db.follows,
+        db.follows.followingId.equalsExp(db.poems.poetId),
+      ),
+    ])
+          ..where(db.follows.followerId.equals(currentUserId) &
+              db.poems.isDeleted.equals(false))
+          ..orderBy([OrderingTerm.desc(db.poems.createdAt)])
+          ..limit(limit))
+        .watch()
+        .asyncMap((rows) =>
+            _withFlags(rows.map((r) => r.readTable(db.poems)).toList(), currentUserId));
   }
 
   Stream<List<PoemModel>> watchPoetPoems(String poetId,

@@ -166,6 +166,47 @@ class SupabaseUsersRemote extends _SupabaseRemoteBase
         .limit(limit);
     return rows.map(userFromRow).toList();
   }
+
+  @override
+  Future<List<UserModel>> listPoets({
+    required String sort,
+    required int limit,
+    required int offset,
+    String? school,
+  }) async {
+    final orderColumn = sort == 'active' ? 'poems_count' : 'created_at';
+    final schoolSafe =
+        school?.replaceAll(RegExp(r'[%_,()."]'), ' ').replaceAll(RegExp(r'\s+'), ' ').trim() ?? '';
+    var q = _c
+        .from('users')
+        .select()
+        .eq('user_type', 'poet')
+        .eq('is_deleted', false);
+    if (schoolSafe.isNotEmpty) {
+      q = q.ilike('poetic_schools', '%$schoolSafe%');
+    }
+    final rows = await q
+        .order(orderColumn, ascending: false)
+        .range(offset, offset + limit - 1);
+    return rows.map((r) => userFromRow(Map<String, dynamic>.from(r as Map))).toList();
+  }
+
+  @override
+  Future<UserModel?> findUserByUsername(String username) async {
+    final q = sanitizeSearchQuery(username);
+    if (q.isEmpty) return null;
+    final rows = await _c
+        .from('users')
+        .select()
+        .eq('is_deleted', false)
+        .ilike('username', q)
+        .limit(3);
+    for (final r in rows) {
+      final u = userFromRow(Map<String, dynamic>.from(r as Map));
+      if ((u.username ?? '').toLowerCase() == q.toLowerCase()) return u;
+    }
+    return null;
+  }
 }
 
 // ==================== التعليقات ====================
@@ -365,6 +406,92 @@ class SupabaseInteractionsRemote extends _SupabaseRemoteBase
       await _bump('user_following', followerId, -1);
       await _bump('user_followers', followingId, -1);
     }
+  }
+
+  /// تعقيم قيمة ilike (تزيل محارف بناء or(...) وفرم LIKE) — لا حقن بناء.
+  static String _likeSafe(String q) {
+    var out = q.replaceAll(RegExp(r'[,()."*%_\\]'), ' ');
+    out = out.replaceAll(RegExp(r'\s+'), ' ').trim();
+    return out;
+  }
+
+  @override
+  Future<List<RemoteFollowRow>> fetchFollowList({
+    required String userId,
+    required String direction,
+    required int limit,
+    required int offset,
+    String query = '',
+  }) async {
+    final followColumn = direction == 'followers' ? 'following_id' : 'follower_id';
+    final otherColumn = direction == 'followers' ? 'follower_id' : 'following_id';
+
+    // 1) عند البحث: حدّد المستخدمين المطابقين أولًا (حد أقصى 200) — لا مسح شامل.
+    List<String>? matchedIds;
+    final safe = _likeSafe(query);
+    if (safe.isNotEmpty) {
+      final q = safe;
+      final rows = await _c
+          .from('users')
+          .select('id')
+          .or('name.ilike.%$q%,username.ilike.%$q%')
+          .limit(200);
+      matchedIds = (rows as List)
+          .map((r) => '${Map<String, dynamic>.from(r as Map)['id']}')
+          .toList();
+      if (matchedIds.isEmpty) return const [];
+    }
+
+    // 2) صفحة العلاقات من الخادم (الأحدث أولًا)
+    var sel = _c
+        .from('follows')
+        .select('follower_id,following_id,created_at')
+        .eq(followColumn, userId);
+    if (matchedIds != null) {
+      sel = sel.inFilter(otherColumn, matchedIds);
+    }
+    final followRows = await sel
+        .order('created_at', ascending: false)
+        .range(offset, offset + limit - 1);
+
+    if (followRows.isEmpty) return const [];
+    final otherIds = (followRows as List)
+        .map((r) =>
+            '${Map<String, dynamic>.from(r as Map)[otherColumn]}')
+        .toList();
+
+    // 3) ترطيب الهوية دفعة واحدة (لا N+1)
+    final userRows =
+        await _c.from('users').select().inFilter('id', otherIds);
+    final byId = <String, UserModel>{};
+    for (final r in (userRows as List)) {
+      final m = userFromRow(Map<String, dynamic>.from(r as Map));
+      byId[m.id] = m;
+    }
+
+    return [
+      for (final r in followRows)
+        () {
+          final row = Map<String, dynamic>.from(r as Map);
+          final other = '${row[otherColumn]}';
+          return RemoteFollowRow(
+            followerId: '${row['follower_id']}',
+            followingId: '${row['following_id']}',
+            createdAt: DateTime.fromMillisecondsSinceEpoch(
+                (row['created_at'] as num?)?.toInt() ?? 0,
+                isUtc: true),
+            user: byId[other] ??
+                UserModel(
+                  id: other,
+                  name: '',
+                  email: '',
+                  avatar: '',
+                  userType: UserType.reader,
+                  createdAt: DateTime.fromMillisecondsSinceEpoch(0, isUtc: true),
+                ),
+          );
+        }(),
+    ];
   }
 }
 

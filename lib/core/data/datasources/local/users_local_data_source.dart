@@ -166,6 +166,33 @@ class UsersLocalDataSource extends BaseLocalDataSource {
     return rows.map((r) => r.toModel()).toList();
   }
 
+  /// شعراء مخزَّنون محليًا — لـ«اكتشف الشعراء» دون اتصال.
+  /// sort: 'new' = الأحدث انضمامًا، 'active' = الأكثر قصائد.
+  Future<List<UserModel>> getPoets({
+    String sort = 'new',
+    String? school,
+    int limit = 20,
+    int offset = 0,
+  }) async {
+    final orderBy = sort == 'active'
+        ? [(u) => OrderingTerm.desc(u.poemsCount)]
+        : [(u) => OrderingTerm.desc(u.createdAt)];
+    final schoolSafe =
+        school?.replaceAll(RegExp(r'[%_]'), '').trim() ?? '';
+    final rows = await (db.select(db.users)
+          ..where((u) {
+            var where = u.userType.equals('poet') & u.isDeleted.equals(false);
+            if (schoolSafe.isNotEmpty) {
+              where = where & u.poeticSchools.like('%$schoolSafe%');
+            }
+            return where;
+          })
+          ..orderBy(orderBy)
+          ..limit(limit, offset: offset))
+        .get();
+    return rows.map((r) => r.toModel()).toList();
+  }
+
   Future<void> softDeleteUser(String userId) async {
     await db.transaction(() async {
       final now = DateTime.now().millisecondsSinceEpoch;

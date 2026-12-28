@@ -24,10 +24,10 @@ import '../poetry_matching/poetry_match_arena_screen.dart';
 import '../poetry_matching/widgets/match_badge.dart';
 import '../../core/services/poetry_match_service.dart';
 import '../../core/widgets/post_card.dart';
+import '../../core/navigation/profile_navigation.dart';
 import 'widgets/home_filters.dart';
 import '../../core/widgets/app_navigation_bar.dart';
 import '../../core/widgets/app_drawer.dart';
-import '../profile/edit_profile_screen.dart';
 
 /// الصفحة الرئيسية المحسنة بتأثيرات وواجهة عصرية
 class EnhancedHomeScreen extends StatefulWidget {
@@ -41,7 +41,7 @@ class _EnhancedHomeScreenState extends State<EnhancedHomeScreen>
     with WidgetsBindingObserver {
   int _selectedIndex = 0;
   late Stream<int> _unreadCountStream;
-  final List<bool> _filterSelection = [true, false, false, false, false];
+  final List<bool> _filterSelection = [true, false, false, false, false, false];
 
   /// شارات «مجاراة شعرية» في الرئيسية — دفعة IN واحدة لكل دفعة تظهر.
   Set<String> _feedReplyIds = {};
@@ -51,8 +51,15 @@ class _EnhancedHomeScreenState extends State<EnhancedHomeScreen>
 
   /// تيار التغذية مخزّن مرة واحدة — إنشاءه داخل `build()` كان يعيد
   /// الاشتراك مع كل إعادة رسم (waiting → فكّك البطاقة → وميض + فشل
-  /// تشغيل الفيديو). الهوية ثابتة الآن منذ initState.
-  late final Stream<List<PoemModel>> _feedStream;
+  /// تشغيل الفيديو). يُنشأ في initState ويُستبدل فقط عند تبديل التبويب
+  /// بين «الكل» و«متابَعون» داخل setState.
+  late Stream<List<PoemModel>> _feedStream;
+
+  /// التياران محفوظان — التبديل بينهما لحظي ومع إعادة
+  /// استخدام التيار نفسه لا تُفقد الهوية ولا تُعاد البطاقات.
+  Stream<List<PoemModel>>? _mainFeedStream;
+  Stream<List<PoemModel>>? _followingFeedStream;
+  Stream<List<PoemModel>>? _savedFeedStream;
 
   List<PoemModel> _poems = [];
   bool _isLoading = true;
@@ -73,7 +80,8 @@ class _EnhancedHomeScreenState extends State<EnhancedHomeScreen>
 
     // تهيئة المستودع (SQLite أولًا) + تيار التغذية الدائم
     _poemsRepo = ServiceLocator.instance.poemsRepository;
-    _feedStream = _poemsRepo.watchFeed(limit: 20);
+    _mainFeedStream = _poemsRepo.watchFeed(limit: 20);
+    _feedStream = _mainFeedStream!;
 
     // بثّ عدد الإشعارات غير المقروءة (مصدر محلي حقيقي، يتحدث لحظيًا)
     try {
@@ -303,8 +311,58 @@ class _EnhancedHomeScreenState extends State<EnhancedHomeScreen>
                 _scheduleFeedReplyIdsLoad(poems);
 
                 if (poems.isEmpty) {
+                  if (_isFollowingStream) {
+                    return SliverFillRemaining(
+                      child: _buildEmptyState(
+                        title: 'لا توجد قصائد من متابَعينك بعد',
+                        subtitle:
+                            'تابع شعراء من البحث أو «اكتشف الشعراء» — وستظهر قصائدهم هنا دائمًا أولًا',
+                        ctaLabel: 'اكتشف الشعراء',
+                        onCta: () => Navigator.push(
+                              context,
+                              MaterialPageRoute(
+                                builder: (_) => const SearchScreen(),
+                              ),
+                            ),
+                      ),
+                    );
+                  }
+                  if (_isSavedStream) {
+                    return SliverFillRemaining(
+                      child: _buildEmptyState(
+                        title: 'لا توجد قصائد محفوظة بعد',
+                        subtitle:
+                            'احفظ القصائد التي تعجبك من زر «حفظ في المفضلة» — وستظهر هنا دائمًا',
+                        ctaLabel: 'تصفّح الرئيسية',
+                        onCta: () => setState(() => _onFilterSelected(0)),
+                      ),
+                    );
+                  }
                   return SliverFillRemaining(
-                    child: _buildEmptyState(),
+                    child: _buildEmptyState(
+                      title: _filterSelection[1]
+                          ? 'لا توجد قصائد عمودية في التغذية'
+                          : _filterSelection[2]
+                              ? 'لا توجد قصائد حرة في التغذية'
+                              : _filterSelection[3]
+                                  ? 'لا توجد قصائد نثرية في التغذية'
+                                  : null,
+                      subtitle: _filterSelection[1] ||
+                              _filterSelection[2] ||
+                              _filterSelection[3]
+                          ? 'النطاق مقصور على نوع القصيدة المحدد — جرّب «الكل» لعرض كل القصائد'
+                          : null,
+                      ctaLabel: _filterSelection[1] ||
+                              _filterSelection[2] ||
+                              _filterSelection[3]
+                          ? 'عرض الكل'
+                          : null,
+                      onCta: _filterSelection[1] ||
+                              _filterSelection[2] ||
+                              _filterSelection[3]
+                          ? () => setState(() => _onFilterSelected(0))
+                          : null,
+                    ),
                   );
                 }
 
@@ -337,6 +395,7 @@ class _EnhancedHomeScreenState extends State<EnhancedHomeScreen>
                                   key: ValueKey(poem.id),
                                   poem: poem,
                                   onTap: () => _handleEnhancedPoemTap(poem),
+                                  onAuthorTap: () => openProfile(context, poem.poetId),
                                   // أول بطاقة فيديو في التغذية فقط تقرأ
                                   // سياسة التشغيل التلقائي؛ الباقي lazy دومًا
                                   autoplayVideo: index == 0,
@@ -446,6 +505,7 @@ class _EnhancedHomeScreenState extends State<EnhancedHomeScreen>
                             key: ValueKey(poem.id),
                             poem: poem,
                             onTap: () => _handleEnhancedPoemTap(poem),
+                            onAuthorTap: () => openProfile(context, poem.poetId),
                             autoplayVideo: index == 0,
                           ),
                         ],
@@ -480,8 +540,23 @@ class _EnhancedHomeScreenState extends State<EnhancedHomeScreen>
       for (int i = 0; i < _filterSelection.length; i++) {
         _filterSelection[i] = i == index;
       }
+      // تبديل مصدر التغذية — كل التبويبات حقيقية الآن (SQLite محلي)
+      final Stream<List<PoemModel>> next = switch (index) {
+        0 => _mainFeedStream ??= _poemsRepo.watchFeed(limit: 20),
+        1 => _poemsRepo.watchFeed(limit: 20, poemType: 'classical'),
+        2 => _poemsRepo.watchFeed(limit: 20, poemType: 'free'),
+        3 => _poemsRepo.watchFeed(limit: 20, poemType: 'prose'),
+        4 => _savedFeedStream ??= _poemsRepo.watchSavedFeed(limit: 20),
+        5 => _followingFeedStream ??=
+            _poemsRepo.watchFollowingFeed(limit: 20),
+        _ => _mainFeedStream!,
+      };
+      _feedStream = next;
     });
   }
+
+  bool get _isFollowingStream => _filterSelection.length > 5 && _filterSelection[5];
+  bool get _isSavedStream => _filterSelection.length > 4 && _filterSelection[4];
 
   void _handleEnhancedPoemTap(PoemModel poem) {
     HapticFeedback.selectionClick();
@@ -867,7 +942,7 @@ class _EnhancedHomeScreenState extends State<EnhancedHomeScreen>
   }
 
   /// بناء حالة عدم وجود بيانات
-  Widget _buildEmptyState() {
+  Widget _buildEmptyState({String? title, String? subtitle, String? ctaLabel, VoidCallback? onCta}) {
 
     return Center(
       child: Padding(
@@ -901,7 +976,7 @@ class _EnhancedHomeScreenState extends State<EnhancedHomeScreen>
 
               Builder(
                 builder: (ctx) => Text(
-                  'لا توجد قصائد حالياً',
+                  title ?? 'لا توجد قصائد حالياً',
                   style: TextStyle(
                     fontSize: 22,
                     fontWeight: FontWeight.w700,
@@ -915,7 +990,7 @@ class _EnhancedHomeScreenState extends State<EnhancedHomeScreen>
 
               Builder(
                 builder: (ctx) => Text(
-                  'كن أول من ينشر قصيدة جميلة وشاركها مع الجميع!',
+                  subtitle ?? 'كن أول من ينشر قصيدة جميلة وشاركها مع الجميع!',
                   style: TextStyle(
                     fontSize: 15,
                     color: ctx.secondaryText,
@@ -944,7 +1019,7 @@ class _EnhancedHomeScreenState extends State<EnhancedHomeScreen>
                 child: Material(
                   color: Colors.transparent,
                   child: InkWell(
-                    onTap: () {
+                    onTap: onCta ?? () {
                       HapticFeedback.mediumImpact();
                       Navigator.push(
                         context,
@@ -981,7 +1056,7 @@ class _EnhancedHomeScreenState extends State<EnhancedHomeScreen>
                           ),
                           const SizedBox(width: 12),
                           Text(
-                            'ابدأ الكتابة',
+                            ctaLabel ?? 'ابدأ الكتابة',
                             style: GoogleFonts.cairo(
                               color: context.brandOnGradientColor,
                               fontWeight: FontWeight.w600,
@@ -1018,13 +1093,12 @@ class _EnhancedHomeScreenState extends State<EnhancedHomeScreen>
           setState(() => _selectedIndex = index);
         }
       },
+      // القائمة تفتح صفحة الملف الشخصي (فيها زر «تعديل الملف الشخصي» للمالك)
       onOpenProfile: () {
-        final user = context.read<AuthProvider>().currentUser;
         Navigator.pop(context);
-        if (user == null) return;
         Navigator.push(
           context,
-          MaterialPageRoute(builder: (_) => EditProfileScreen(user: user)),
+          MaterialPageRoute(builder: (_) => const ProfileScreen()),
         );
       },
       onWritePoetry: () {

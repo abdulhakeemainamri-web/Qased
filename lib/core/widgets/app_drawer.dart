@@ -178,20 +178,28 @@ class AppDrawer extends StatelessWidget {
             children: [
               Row(
                 children: [
-                  Container(
-                    decoration: BoxDecoration(
-                      shape: BoxShape.circle,
-                      border: Border.all(
-                        color: semantic.brandOnGradient
-                            .withValues(alpha: 0.55),
-                        width: 2.5,
+                  InkWell(
+                    onTap: widget.onOpenProfile,
+                    borderRadius: BorderRadius.circular(44),
+                    child: Semantics(
+                      button: true,
+                      label: 'الملف الشخصي',
+                      child: Container(
+                        decoration: BoxDecoration(
+                          shape: BoxShape.circle,
+                          border: Border.all(
+                            color: semantic.brandOnGradient
+                                .withValues(alpha: 0.55),
+                            width: 2.5,
+                          ),
+                        ),
+                        child: UserAvatar(
+                          imageRef: user?.getValidAvatarUrl(),
+                          name: name,
+                          userId: user?.id,
+                          radius: 34,
+                        ),
                       ),
-                    ),
-                    child: UserAvatar(
-                      imageRef: user?.getValidAvatarUrl(),
-                      name: name,
-                      userId: user?.id,
-                      radius: 34,
                     ),
                   ),
                   const SizedBox(width: AppSpacing.md),

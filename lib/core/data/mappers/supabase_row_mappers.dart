@@ -47,6 +47,21 @@ List<String>? _decodeListNullable(Object? raw) {
   return v.isEmpty && raw is String && raw.isEmpty ? null : v;
 }
 
+double? _toDoubleOrNull(Object? v) {
+  if (v is num && v.isFinite && v > 0) return v.toDouble();
+  return null;
+}
+
+int? _toIntOrNull(Object? v) {
+  if (v is num) return v.toInt();
+  return null;
+}
+
+int? _toBigIntOrNull(Object? v) {
+  if (v is num) return v.toInt();
+  return null;
+}
+
 int _toInt(Object? v, [int fallback = 0]) =>
     v is num ? v.toInt() : fallback;
 
@@ -83,6 +98,11 @@ Map<String, dynamic> poemToRow(PoemModel p) {
     'audio_url': remoteAudio,
     'background_music': p.backgroundMusic,
     'video_url': remoteVideo,
+    'video_aspect_ratio': p.videoAspectRatio,
+    'video_width': p.videoWidth,
+    'video_height': p.videoHeight,
+    'video_duration_ms': p.videoDurationMs,
+    'video_thumbnail': _remoteOrNull(p.videoThumbnail),
     'images': _encodeList(_remoteList(p.images)), // يحتاج ترحيل 0005
     'tags': _encodeList(p.tags),
     'likes_count': p.likesCount,
@@ -97,18 +117,30 @@ Map<String, dynamic> poemToRow(PoemModel p) {
   };
 }
 
-/// عمليات `updatePoem` — نفس حقول Firebase القديمة (محتوى فقط).
-Map<String, dynamic> poemUpdateFields(PoemModel p) => <String, dynamic>{
-      'title': p.title,
-      'content': p.content,
-      'tags': _encodeList(p.tags),
-      'audio_url': _remoteOrNull(p.audioUrl),
-      'video_url': _remoteOrNull(p.videoUrl),
-      'images': _encodeList(_remoteList(p.images)), // يحتاج ترحيل 0005
-      'background_music': p.backgroundMusic,
-      'updated_at': DateTime.now().millisecondsSinceEpoch,
-      'sync_status': 'synced',
-    };
+/// عمليات `updatePoem` — الطراز القديم (محتوى) + وسائط الفيديو.
+/// `video_*` التفصيلية تُرسل فقط عند معرفتها — تحديث جزئي (مثل إعادة
+/// بناء النموذج في شاشة التعديل) لا يمسح بيانات الخادم بالأصفار/الفارغ.
+Map<String, dynamic> poemUpdateFields(PoemModel p) {
+  final fields = <String, dynamic>{
+    'title': p.title,
+    'content': p.content,
+    'tags': _encodeList(p.tags),
+    'audio_url': _remoteOrNull(p.audioUrl),
+    // رابط الفيديو قابل للإزالة (null يمحو القيمة) — يبقى دائمًا
+    'video_url': _remoteOrNull(p.videoUrl),
+    'images': _encodeList(_remoteList(p.images)), // يحتاج ترحيل 0005
+    'background_music': p.backgroundMusic,
+    'updated_at': DateTime.now().millisecondsSinceEpoch,
+    'sync_status': 'synced',
+  };
+  if (p.videoAspectRatio != null) fields['video_aspect_ratio'] = p.videoAspectRatio;
+  if (p.videoWidth != null) fields['video_width'] = p.videoWidth;
+  if (p.videoHeight != null) fields['video_height'] = p.videoHeight;
+  if (p.videoDurationMs != null) fields['video_duration_ms'] = p.videoDurationMs;
+  final thumb = _remoteOrNull(p.videoThumbnail);
+  if (thumb != null) fields['video_thumbnail'] = thumb;
+  return fields;
+}
 
 PoemModel poemFromRow(Map<String, dynamic> row) {
   final createdMs = row['created_at'];
@@ -123,6 +155,11 @@ PoemModel poemFromRow(Map<String, dynamic> row) {
     audioUrl: _toStrOrNull(row['audio_url']),
     backgroundMusic: _toStrOrNull(row['background_music']),
     videoUrl: _toStrOrNull(row['video_url']),
+    videoThumbnail: _toStrOrNull(row['video_thumbnail']),
+    videoAspectRatio: _toDoubleOrNull(row['video_aspect_ratio']),
+    videoWidth: _toIntOrNull(row['video_width']),
+    videoHeight: _toIntOrNull(row['video_height']),
+    videoDurationMs: _toBigIntOrNull(row['video_duration_ms']),
     images: _decodeList(row['images']),
     tags: _decodeList(row['tags']),
     createdAt: _dt(createdMs),
@@ -159,6 +196,7 @@ Map<String, dynamic> userToRow(UserModel u) => <String, dynamic>{
       'poetic_schools': _encodeList(u.poeticSchools),
       'awards': u.awards == null ? null : jsonEncode(u.awards),
       'joined_at': u.joinedAt?.millisecondsSinceEpoch,
+      if (u.username != null) 'username': u.username,
       'followers_count': u.followersCount,
       'following_count': u.followingCount,
       'poems_count': u.poemsCount,
@@ -185,6 +223,9 @@ Map<String, dynamic> userUpdateFields(UserModel u) {
     'updated_at': DateTime.now().millisecondsSinceEpoch,
     'sync_status': 'synced',
   };
+  if (u.username != null) {
+    fields['username'] = u.username!.trim().isEmpty ? null : u.username;
+  }
   if (fields['avatar'] == null) fields.remove('avatar');
   if (fields['profile_image'] == null) fields.remove('profile_image');
   return fields;
@@ -192,6 +233,9 @@ Map<String, dynamic> userUpdateFields(UserModel u) {
 
 UserModel userFromRow(Map<String, dynamic> row) => UserModel(
       id: '${row['id']}',
+      username: (row['username'] as String?)?.trim().isEmpty == true
+          ? null
+          : (row['username'] as String?)?.trim(),
       name: '${row['name'] ?? ''}',
       email: '${row['email'] ?? ''}',
       profileImage: _toStrOrNull(row['profile_image']),

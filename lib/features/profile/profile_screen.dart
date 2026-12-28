@@ -14,6 +14,10 @@ import 'package:qased/core/services/app_logger.dart';
 import '../../core/providers/auth_provider.dart';
 import '../../core/widgets/offline_indicator.dart';
 import '../../core/widgets/post_card.dart';
+import '../../core/navigation/profile_navigation.dart';
+import '../../core/services/share_service.dart';
+import '../social/screens/follows_screen.dart';
+import '../social/widgets/follow_button.dart';
 import '../poem_details/poem_details_screen.dart';
 import 'edit_profile_screen.dart';
 import '../poetry_matching/widgets/poetry_profile_matches_section.dart';
@@ -163,45 +167,6 @@ class _ProfileScreenState extends State<ProfileScreen>
           .cast<UserModel>();
     }();
     return _userStreamMemo!;
-  }
-
-  Future<void> _toggleFollow() async {
-    if (user == null) return;
-    
-    final authProvider = context.read<AuthProvider>();
-    if (authProvider.currentUser == null) {
-      if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(content: Text('يجب تسجيل الدخول أولاً')),
-        );
-      }
-      return;
-    }
-
-    try {
-      final social = ServiceLocator.instance.socialRepository
-        ..currentUserId = authProvider.currentUser!.id;
-      if (isFollowing) {
-        await social.unfollow(user!.id);
-      } else {
-        await social.follow(user!.id);
-      }
-
-      final following = await social.isFollowing(user!.id);
-      if (mounted) {
-        setState(() => isFollowing = following);
-      }
-      // إعادة حساب إحصاءات المتابعة الحقيقية من جدول follows
-      await _loadRealStats(user!.id, force: true);
-
-      HapticFeedback.lightImpact();
-    } catch (e) {
-      if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text('خطأ: $e')),
-        );
-      }
-    }
   }
 
   @override
@@ -390,6 +355,36 @@ class _ProfileScreenState extends State<ProfileScreen>
               pinned: true,
               backgroundColor: context.brandTextColor,
               actions: [
+                Padding(
+                  padding: const EdgeInsets.all(8.0),
+                  child: IconButton(
+                    tooltip: 'مشاركة الملف الشخصي',
+                    icon: Container(
+                      padding: const EdgeInsets.all(8),
+                      decoration: BoxDecoration(
+                        shape: BoxShape.circle,
+                        color: context.semanticColors.cardElevatedSurface
+                            .withValues(alpha: 0.92),
+                      ),
+                      child: Icon(
+                        Icons.share_outlined,
+                        color: context.brandTextColor,
+                        size: 20,
+                      ),
+                    ),
+                    onPressed: () {
+                      HapticFeedback.lightImpact();
+                      final displayName = (user?.name ?? '').trim();
+                      final handle = (user?.username?.trim().isNotEmpty ??
+                              false)
+                          ? ' (@${user!.username!.trim()})'
+                          : '';
+                      ShareService.instance.shareText(
+                        '$displayName$handle — على قاصد، منصة الشعر العربي',
+                      );
+                    },
+                  ),
+                ),
                 if (isCurrentUser)
                   Padding(
                     padding: const EdgeInsets.all(8.0),
@@ -476,6 +471,27 @@ class _ProfileScreenState extends State<ProfileScreen>
                             ),
                           ),
                           const SizedBox(height: 4),
+                          if (user!.username != null &&
+                              user!.username!.trim().isNotEmpty)
+                            FadeInUp(
+                              child: Text(
+                                '@${user!.username}',
+                                style: TextStyle(
+                                  color: context.brandOnGradientColor
+                                      .withValues(alpha: 0.95),
+                                  fontSize: 14,
+                                  fontWeight: FontWeight.w600,
+                                  shadows: [
+                                    Shadow(
+                                      color: context
+                                          .semanticColors.shadowColor,
+                                      blurRadius: 6,
+                                    ),
+                                  ],
+                                ),
+                              ),
+                            ),
+                          const SizedBox(height: 4),
                           FadeInUp(
                             delay: const Duration(milliseconds: 100),
                             child: Row(
@@ -530,11 +546,17 @@ class _ProfileScreenState extends State<ProfileScreen>
                           _buildStatItem(
                               'القصائد', _statPoems ?? user!.poemsCount, context),
                           _buildDivider(context),
-                          _buildStatItem('المتابعون',
-                              _statFollowers ?? user!.followersCount, context),
+                          _buildStatItem(
+                              'المتابعون',
+                              _statFollowers ?? user!.followersCount,
+                              context,
+                              onTap: () => _openFollows(0)),
                           _buildDivider(context),
-                          _buildStatItem('المتابَعون',
-                              _statFollowing ?? user!.followingCount, context),
+                          _buildStatItem(
+                              'المتابَعون',
+                              _statFollowing ?? user!.followingCount,
+                              context,
+                              onTap: () => _openFollows(1)),
                         ],
                       ),
                     );
@@ -552,53 +574,22 @@ class _ProfileScreenState extends State<ProfileScreen>
                     padding: const EdgeInsets.symmetric(horizontal: 16),
                     child: SizedBox(
                       width: double.infinity,
-                      height: 48,
-                      child: ElevatedButton(
-                        onPressed: _toggleFollow,
-                        style: ElevatedButton.styleFrom(
-                          backgroundColor: isFollowing
-                              ? context.semanticColors.surfaceSubtle
-                              : Colors.transparent,
-                          shadowColor: Colors.transparent,
-                          padding: EdgeInsets.zero,
-                          shape: RoundedRectangleBorder(
-                            borderRadius: BorderRadius.circular(12),
-                          ),
-                        ),
-                        child: isFollowing
-                            ? Text(
-                                'إلغاء المتابعة',
-                                style: TextStyle(
-                                  color: context.primaryText,
-                                  fontSize: 16,
-                                  fontWeight: FontWeight.bold,
-                                ),
-                              )
-                            : Ink(
-                                decoration: BoxDecoration(
-                                  gradient: context.brandGradient,
-                                  borderRadius: BorderRadius.circular(12),
-                                ),
-                                child: Container(
-                                  alignment: Alignment.center,
-                                  child: Row(
-                                    mainAxisAlignment: MainAxisAlignment.center,
-                                    children: [
-                                      Icon(Icons.person_add,
-                                          color: context.brandOnGradientColor),
-                                      const SizedBox(width: 8),
-                                      Text(
-                                        'متابعة',
-                                        style: TextStyle(
-                                          color: context.brandOnGradientColor,
-                                          fontSize: 16,
-                                          fontWeight: FontWeight.bold,
-                                        ),
-                                      ),
-                                    ],
-                                  ),
-                                ),
-                              ),
+                      child: FollowButton(
+                        userId: user!.id,
+                        initialFollowing: _followLoaded ? isFollowing : null,
+                        onChanged: (following) async {
+                          if (!mounted) return;
+                          final authId = context
+                              .read<AuthProvider>()
+                              .currentUser
+                              ?.id;
+                          if (authId != null) {
+                            ServiceLocator.instance.socialRepository
+                                .currentUserId = authId;
+                          }
+                          setState(() => isFollowing = following);
+                          await _loadRealStats(user!.id, force: true);
+                        },
                       ),
                     ),
                   ),
@@ -850,8 +841,9 @@ class _ProfileScreenState extends State<ProfileScreen>
     );
   }
 
-  Widget _buildStatItem(String label, int count, BuildContext context) {
-    return Column(
+  Widget _buildStatItem(String label, int count, BuildContext context,
+      {VoidCallback? onTap}) {
+    final column = Column(
       children: [
         Text(
           _formatNumber(count),
@@ -870,6 +862,33 @@ class _ProfileScreenState extends State<ProfileScreen>
           ),
         ),
       ],
+    );
+    if (onTap == null) {
+      return Semantics(label: label, child: column);
+    }
+    return Semantics(
+      button: true,
+      label: '$label — اضغط لعرض القائمة',
+      child: InkWell(
+        onTap: onTap,
+        borderRadius: BorderRadius.circular(12),
+        child: Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+          child: column,
+        ),
+      ),
+    );
+  }
+
+  /// يفتح قائمة المتابعين/المتابَعين للملف المعروض حاليًا.
+  void _openFollows(int initialTab) {
+    if (user == null) return;
+    Navigator.push(
+      context,
+      MaterialPageRoute(
+        builder: (_) =>
+            FollowsScreen(userId: user!.id, initialTab: initialTab),
+      ),
     );
   }
 
@@ -918,6 +937,7 @@ class _ProfileScreenState extends State<ProfileScreen>
                 ),
               );
             },
+            onAuthorTap: () => openProfile(context, poem.poetId),
           ),
         );
       },

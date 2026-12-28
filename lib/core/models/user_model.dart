@@ -16,6 +16,7 @@ class UserModel {
   int poemsCount;
   final List<String>? awards; // الجوائز
   final String country; // البلد
+  final String? username; // معرّف علني فريد (nullable — حسابات قديمة)
 
   UserModel({
     required this.id,
@@ -33,6 +34,7 @@ class UserModel {
     this.poemsCount = 0,
     this.awards,
     this.country = '',
+    this.username,
   });
 
   String getValidAvatarUrl() {
@@ -102,6 +104,9 @@ class UserModel {
             ? List<String>.from(json['awards'] as List? ?? [])
             : null,
         country: (json['country'] as String?) ?? '',
+        username: (json['username'] as String?)?.trim().isEmpty == true
+            ? null
+            : (json['username'] as String?)?.trim(),
       );
     } catch (e) {
       AppLogger.info('❌ Error parsing UserModel from JSON: $e');
@@ -127,6 +132,7 @@ class UserModel {
       'poemsCount': poemsCount,
       'awards': awards,
       'country': country,
+      'username': username,
     };
   }
 
@@ -147,6 +153,7 @@ class UserModel {
     int? poemsCount,
     List<String>? awards,
     String? country,
+    String? username,
   }) {
     return UserModel(
       id: id ?? this.id,
@@ -164,6 +171,7 @@ class UserModel {
       poemsCount: poemsCount ?? this.poemsCount,
       awards: awards ?? this.awards,
       country: country ?? this.country,
+      username: username ?? this.username,
     );
   }
 }

@@ -689,6 +689,7 @@ class _CreatePoemScreenState extends State<CreatePoemScreen> {
     final uploadedImageIndexes = <int>{};
     String? videoUrl;
     String? audioUrl;
+    String? videoThumbUrl;
 
     try {
       PoemType poemType = PoemType.classical;
@@ -807,6 +808,7 @@ class _CreatePoemScreenState extends State<CreatePoemScreen> {
                 stableName: '${poemId}_thumb_${DateTime.now().millisecondsSinceEpoch}.jpg',
                 cancelToken: cancelToken,
               );
+              videoThumbUrl = thumbUrl;
               // ربط المصغر بالقصيدة محليًا: صف poem_media(thumbnail)
               // فتصفير الحذف/الاستعادة يعمل ويبقى مرجعًا محليًا
               await locator.poemsRepository.attachThumbnailRow(
@@ -874,6 +876,11 @@ class _CreatePoemScreenState extends State<CreatePoemScreen> {
             images: imageUrls,
             videoUrl: videoUrl,
             audioUrl: audioUrl,
+            videoThumbnail: videoThumbUrl,
+            videoAspectRatio: _videoAspectRatio,
+            videoWidth: _videoWidth,
+            videoHeight: _videoHeight,
+            videoDurationMs: _videoDurationMs,
           ),
         );
       }

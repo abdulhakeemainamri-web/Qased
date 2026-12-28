@@ -236,10 +236,13 @@ class MediaUploadManager {
   Future<void> _attachUrlToPoem(
       String poemId, String mediaType, String url) async {
     final now = DateTime.now().millisecondsSinceEpoch;
-    if (mediaType == 'image') {
-      // الصورة تُقرأ محلياً من صف poem_media نفسه (حدّث drain رابطَه
-      // وحالتَه قبل هذا النداء) — نلمس صف القصيدة فقط لتنبعث التدفقات
-      // من جديد، ويلتقط payload المزامنة أدناه الصورَ الحالية كلها.
+    String? thumbnailUrl;
+    if (mediaType == 'image' || mediaType == 'thumbnail') {
+      // الصورة/المصغرة تُقرأ محلياً من صف poem_media نفسه (حدّث drain
+      // رابطَه وحالتَه قبل هذا النداء) — نلمس صف القصيدة فقط لتنبعث
+      // التدفقات من جديد، ويلتقط payload المزامنة أدناه الصورَ كلها
+      // والمصغرة (فيديو) إن وُجدت.
+      if (mediaType == 'thumbnail') thumbnailUrl = url;
       await db.customUpdate(
         'UPDATE poems SET updated_at = ?, sync_status = ? WHERE id = ?',
         variables: [
@@ -290,7 +293,27 @@ class MediaUploadManager {
         imageUrls.add(u);
       }
     }
-    final model = poem.toModel().copyWith(images: imageUrls);
+    var model = poem.toModel()
+        .copyWith(images: imageUrls, videoThumbnail: thumbnailUrl);
+    // أبعاد الفيديو محفوظة محليًا في poem_media_meta فقط — تُحقن هنا حتى
+    // تسافر للسحابة مع أول مزامنة إرفاق وسائط (لا يسافر جدول drift عبر JSON).
+    try {
+      final meta = await db.customSelect(
+        'SELECT width, height, aspect_ratio, duration_ms '
+        'FROM poem_media_meta WHERE poem_id = ? LIMIT 1',
+        variables: [Variable.withString(poemId)],
+      ).getSingleOrNull();
+      if (meta != null) {
+        model = model.copyWith(
+          videoWidth: meta.read<int?>('width'),
+          videoHeight: meta.read<int?>('height'),
+          videoAspectRatio: meta.read<double?>('aspect_ratio'),
+          videoDurationMs: meta.read<int?>('duration_ms'),
+        );
+      }
+    } catch (_) {
+      // الجدول قد لا يكون موجودًا بعد أول فتح — التزامن يتابع بلا أبعاد
+    }
     await db.into(db.syncQueue).insertOnConflictUpdate(
           SyncQueueCompanion(
             id: Value(BaseLocalDataSource.newId()),

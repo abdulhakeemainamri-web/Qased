@@ -124,12 +124,41 @@ class NotificationService {
       final repo = ServiceLocator.instance.notificationsRepository;
       await repo.refresh(); // لا يرمي أبدًا (يعمل محليًا عند غياب البوابة)
       final rows = await repo.getAll();
-      _notifications
-        ..clear()
-        ..addAll(rows.map(_fromEntity));
+      _notifications.clear();
+      for (final row in rows) {
+        _notifications.add(await _enrichSenderAvatar(_fromEntity(row)));
+      }
       _logger.info('📥 تم تحميل ${_notifications.length} إشعار');
     } catch (e) {
       _logger.error('❌ خطأ في تحميل الإشعارات', e);
+    }
+  }
+
+  /// ترطيب صورة المُرسِل من المخزّن المحلي (SQLite) — لا استدعاء سحابي لكل
+  /// إشعار؛ إن غاب المستخدم يُعرض الأيقونة بدل صورة مزروعة.
+  Future<AppNotification> _enrichSenderAvatar(AppNotification n) async {
+    if (n.imageUrl != null) return n;
+    final senderId = n.userId;
+    if (senderId == null || senderId.isEmpty) return n;
+    try {
+      final user =
+          await ServiceLocator.instance.usersRepository.getUser(senderId);
+      final avatar = user?.getValidAvatarUrl() ?? '';
+      if (avatar.isEmpty) return n;
+      return AppNotification(
+        id: n.id,
+        title: n.title,
+        body: n.body,
+        type: n.type,
+        imageUrl: avatar,
+        userId: n.userId,
+        relatedPoemId: n.relatedPoemId,
+        createdAt: n.createdAt,
+        isRead: n.isRead,
+        data: n.data,
+      );
+    } catch (_) {
+      return n; // فشل صامت — العرض بالثبات
     }
   }
 

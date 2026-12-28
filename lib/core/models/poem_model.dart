@@ -15,8 +15,17 @@ class PoemModel {
   final String? videoThumbnail;
 
   /// نسبة أبعاد الفيديو (عرض/ارتفاع) بعد مراعاة الاتجاه — من جدول
-  /// poem_media_meta عند القراءة المحلية؛ لا تُسلسل ولا تُدفع للخادم.
+  /// poem_media_meta عند القراءة المحلية أو من أعمدة الخادم بعد الترحيل
+  /// 20261228000008؛ لا تُسلسل في مسودات الجهاز؛ تُدفع مع حمولة التزامن.
   final double? videoAspectRatio;
+
+  /// عرض/ارتفاع كما سيعرض المشغّل بعد الاتجاه (للتخزين السحابي) —
+  /// اختيارية؛ لا تُسلسل في النسخ المحلية للجهاز.
+  final int? videoWidth;
+  final int? videoHeight;
+
+  /// مدة الفيديو بالميلي ثانية (للتخزين السحابي؛ لا تُسلسل محليًا).
+  final int? videoDurationMs;
   final List<String> images; // صور المنشور (روابط) — فارغة يعني منشور بلا صور
   final List<String> tags; // الوسوم
   final DateTime createdAt;
@@ -73,6 +82,9 @@ class PoemModel {
     this.backgroundMusic,
     this.videoThumbnail,
     this.videoAspectRatio,
+    this.videoWidth,
+    this.videoHeight,
+    this.videoDurationMs,
     this.videoUrl,
     this.images = const [],
     this.tags = const [],
@@ -215,6 +227,17 @@ class PoemModel {
         audioUrl: json['audioUrl'] is String ? json['audioUrl'] as String : null,
         backgroundMusic: json['backgroundMusic'] is String ? json['backgroundMusic'] as String : null,
         videoUrl: json['videoUrl'] is String ? json['videoUrl'] as String : null,
+        videoThumbnail:
+            json['videoThumbnail'] is String ? json['videoThumbnail'] as String : null,
+        videoAspectRatio: (json['videoAspectRatio'] is num &&
+                (json['videoAspectRatio'] as num).isFinite &&
+                (json['videoAspectRatio'] as num) > 0)
+            ? (json['videoAspectRatio'] as num).toDouble()
+            : null,
+        videoWidth: (json['videoWidth'] is num) ? (json['videoWidth'] as num).toInt() : null,
+        videoHeight: (json['videoHeight'] is num) ? (json['videoHeight'] as num).toInt() : null,
+        videoDurationMs:
+            (json['videoDurationMs'] is num) ? (json['videoDurationMs'] as num).toInt() : null,
         images: images,
         tags: json['tags'] != null ? List<String>.from(json['tags'] as List? ?? []) : [],
         createdAt: json['createdAt'] is String 
@@ -307,6 +330,9 @@ class PoemModel {
     String? backgroundMusic,
     String? videoThumbnail,
     double? videoAspectRatio,
+    int? videoWidth,
+    int? videoHeight,
+    int? videoDurationMs,
     String? videoUrl,
     List<String>? images,
     List<String>? tags,
@@ -332,6 +358,9 @@ class PoemModel {
       backgroundMusic: backgroundMusic ?? this.backgroundMusic,
       videoThumbnail: videoThumbnail ?? this.videoThumbnail,
       videoAspectRatio: videoAspectRatio ?? this.videoAspectRatio,
+      videoWidth: videoWidth ?? this.videoWidth,
+      videoHeight: videoHeight ?? this.videoHeight,
+      videoDurationMs: videoDurationMs ?? this.videoDurationMs,
       videoUrl: videoUrl ?? this.videoUrl,
       images: images ?? this.images,
       tags: tags ?? this.tags,
