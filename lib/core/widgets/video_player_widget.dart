@@ -3,6 +3,7 @@ import 'dart:async';
 
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
+import 'package:qased/core/media/media_dimensions.dart';
 import 'package:qased/core/services/app_logger.dart';
 import 'package:qased/core/services/media_storage_service.dart';
 import 'package:qased/core/theme/app_semantic_colors.dart';
@@ -656,10 +657,14 @@ class _VideoPlayerWidgetState extends State<VideoPlayerWidget>
     return LayoutBuilder(
       builder: (context, constraints) {
         final maxWidth = constraints.maxWidth;
-        var height = maxWidth / semanticRatio;
         final cap = widget.maxHeight;
-        if (cap != null && height > cap) height = cap;
-        final width = (height * semanticRatio).clamp(0.0, maxWidth);
+        final fit = fitWithin(
+          sourceAspect: semanticRatio,
+          maxWidth: maxWidth,
+          maxHeight: cap == null ? double.infinity : cap.toDouble(),
+        );
+        final height = fit.height;
+        final width = fit.width;
         return Center(
           child: Container(
             key: _viewportKey,
@@ -690,7 +695,7 @@ class _VideoPlayerWidgetState extends State<VideoPlayerWidget>
     if (MediaStorageService.classifyRef(ref) == MediaRefKind.localFile) {
       return Image.file(
         File(MediaStorageService.stripFileScheme(ref)),
-        fit: BoxFit.contain,
+        fit: BoxFit.cover,
         width: double.infinity,
         height: double.infinity,
         errorBuilder: (_, __, ___) => fallback,
@@ -698,7 +703,7 @@ class _VideoPlayerWidgetState extends State<VideoPlayerWidget>
     }
     return CachedNetworkImage(
       imageUrl: ref,
-      fit: BoxFit.contain,
+      fit: BoxFit.cover,
       width: double.infinity,
       height: double.infinity,
       placeholder: (context, url) => Container(color: context.semanticColors.mediaScrim),

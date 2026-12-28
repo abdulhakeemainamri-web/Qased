@@ -85,3 +85,10 @@
 ## 5) الحكم النهائي
 - **الهندسة:** الأسباب الجذرية RC-1…RC-10 معزولة وموثقة، والتغييرات تعالج RC-2…RC-9 مباشرة؛ RC-1 أُصلح سابقًا؛ RC-3 يكتمل بتطبيق 0008.
 - **لا يجوز الادعاء بإنجاز «تجربة X-class»** — مطلوب أولًا تشغيل بروتوكول القسم 3 على جهاز حقيقي ويظهر أخضر البند-بند. كل بند لم يُثبت يبقى «لم يُشغَّل».
+
+## 1د) جولة «إصلاح نظام أبعاد الوسائط» (2026-12-28) — الكود محدّث ولم يُشغَّل
+- **جديد:** `lib/core/media/media_dimensions.dart`, `lib/core/services/video_thumbnail_service.dart`, `lib/features/create_poem/cover_crop_screen.dart`, `test/publishing/media_dimensions_test.dart`.
+- **معدّل:** `video_compression_service.dart` (مصغرة متحققة عبر bestFrame), `image_thumbnail_service.dart` (قص لنسبة الفيديو/تدوير/تقليص دائم), `video_pre_publish_screen.dart` (معاينة `fitWithin` بالنسبة الفعالة؛ إطارات متحققة؛ بلاطات بنسبة الفيديو؛ نتيجة بعد إعادة قراءة ما بعد الضغط), `video_player_widget.dart` (`_shell` عبر `fitWithin`; بوستر `cover`), `create_poem_screen.dart` (تقليص auto-thumbnail إلى حد 720px).
+- **التقارير الستة المطلوبة:** `MEDIA_DIMENSIONS_ROOT_CAUSE_REPORT.md`، `VIDEO_THUMBNAIL_EXTRACTION_REPORT.md`، `VIDEO_COVER_CROPPING_REPORT.md`، `MEDIA_PREVIEW_FIX_REPORT.md`، `PROFILE_MEDIA_RENDERING_REPORT.md`، `MEDIA_SYSTEM_INTEGRATION_TESTS.md`.
+- **لم يُشغَّل Dart/Flutter** — يلزم: `flutter analyze` ثم `flutter test test/publishing` ثم بروتوكول الجهاز (P1..P13 في MEDIA_SYSTEM_INTEGRATION_TESTS.md).
+- الترحيلان 0007/0008 **لا تزالان غير مطبقتين**.

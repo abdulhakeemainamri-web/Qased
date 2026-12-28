@@ -5,11 +5,14 @@ import 'package:flutter/material.dart';
 import 'package:image_picker/image_picker.dart';
 import 'package:video_player/video_player.dart';
 
+import '../../core/media/media_dimensions.dart';
 import '../../core/services/app_logger.dart';
 import '../../core/services/logger_service.dart';
 import '../../core/services/media_storage_service.dart';
 import '../../core/services/video_compression_service.dart';
+import '../../core/services/video_thumbnail_service.dart';
 import '../../core/theme/app_semantic_colors.dart';
+import 'cover_crop_screen.dart';
 
 /// نتيجة المحرر بعد الاعتماد: الملف الجاهز (مضغوط/مقصوص أو الأصلي)
 /// وملخص القرارات — يُمرَّر إلى شاشة النشر.
@@ -89,8 +92,8 @@ class _VideoPrePublishScreenState extends State<VideoPrePublishScreen> {
   double _trimEnd = 0;
   double _fullDuration = 0;
 
-  // الغلاف: إطارات مستخرجة + صورة مخصصة
-  final List<String> _framePaths = [];
+  // الغلاف: إطارات مستخرجة (مُتحقق منها إحصائيًا) + صورة مخصصة
+  final List<VideoFrameCandidate> _frameCandidates = [];
   int? _selectedFrameIndex;
   String? _customCoverPath;
   bool _loadingFrames = false;
@@ -197,7 +200,7 @@ class _VideoPrePublishScreenState extends State<VideoPrePublishScreen> {
       (_trimStart > 250 || _trimEnd < _fullDuration - 250);
 
   String _aspectLabel() {
-    final ar = _info?.aspectRatio;
+    final ar = _info?.effectiveAspectRatio;
     if (ar == null) return '—';
     if ((ar - 16 / 9).abs() < 0.02) return '16:9';
     if ((ar - 9 / 16).abs() < 0.02) return '9:16';
@@ -205,32 +208,31 @@ class _VideoPrePublishScreenState extends State<VideoPrePublishScreen> {
     return ar.toStringAsFixed(2);
   }
 
+  /// استخراج إطارات الغلاف عبر المرشح الإحصائي — الإطارات السوداء/
+  /// المسطحة تُستبعد قبل عرضها، ولا يُعرض إطار صالح زائفًا.
   Future<void> _extractFrames() async {
     if (_loadingFrames) return;
     setState(() {
       _loadingFrames = true;
       _cancelFrameLoad = false;
-      _framePaths.clear();
+      _frameCandidates.clear();
       _selectedFrameIndex = null;
     });
-    final positions = <int>[
-      for (final f in const [0.1, 0.3, 0.5, 0.7, 0.9])
-        (_fullDuration * f).round(),
-    ];
-    for (var i = 0; i < positions.length; i++) {
-      if (_cancelFrameLoad || !mounted) break;
-      final frame = await _compression.extractFrame(
-        widget.videoFile,
-        positionMs: positions[i],
-        quality: 80,
-      );
-      if (frame != null && mounted) {
-        setState(() => _framePaths.add(frame.path));
-      }
+    final candidates = await VideoThumbnailService.instance.extractFrames(
+      widget.videoFile,
+      durationMs: _fullDuration.round(),
+      count: 6,
+    );
+    if (!mounted) return;
+    if (!_cancelFrameLoad) {
+      setState(() => _frameCandidates.addAll(candidates));
     }
     if (mounted) setState(() => _loadingFrames = false);
   }
 
+  /// اختيار صورة من الجهاز ثم تمريرها لمحرر القص — الناتج يُقص إلى
+  /// **نسبة أبعاد الفيديو الفعالة** ويُحفظ كملف دائم. لا تُستخدم الصورة
+  /// الخام أبدًا (نسبة أبعادها تختلف عن الفيديو دائمًا تقريبًا).
   Future<void> _pickCustomCover() async {
     try {
       final picked = await ImagePicker().pickImage(
@@ -238,8 +240,19 @@ class _VideoPrePublishScreenState extends State<VideoPrePublishScreen> {
         imageQuality: 90,
       );
       if (picked == null || !mounted) return;
+      final videoAr = _info?.effectiveAspectRatio ?? 9 / 16;
+      final cropped = await Navigator.push<String>(
+        context,
+        MaterialPageRoute(
+          builder: (_) => CoverCropScreen(
+            sourceFile: File(picked.path),
+            aspectRatio: videoAr,
+          ),
+        ),
+      );
+      if (cropped == null || !mounted) return;
       setState(() {
-        _customCoverPath = picked.path;
+        _customCoverPath = cropped;
         _selectedFrameIndex = null;
       });
     } catch (e) {
@@ -307,8 +320,8 @@ class _VideoPrePublishScreenState extends State<VideoPrePublishScreen> {
     // حل الغلاف إلى مسار دائم قبل الخروج (الإطارات في كاش مؤقت).
     String? coverPath;
     final selectedFrame = (_selectedFrameIndex != null &&
-            _selectedFrameIndex! < _framePaths.length)
-        ? File(_framePaths[_selectedFrameIndex!])
+            _selectedFrameIndex! < _frameCandidates.length)
+        ? File(_frameCandidates[_selectedFrameIndex!].path)
         : null;
     final coverSource = _customCoverPath != null
         ? File(_customCoverPath!)
@@ -358,6 +371,10 @@ class _VideoPrePublishScreenState extends State<VideoPrePublishScreen> {
     }
 
     final outFile = result?.compressedFile ?? widget.videoFile;
+    // إعادة قراءة الأبعاد من **الملف الفعلي** المعتمد للنشر —
+    // أبعاد ما قبل الضغط قد تختلف (إعادة ترميز/تدوير/قص).
+    final outInfo = await _compression.getMediaInfo(outFile) ?? _info;
+    if (!mounted) return;
     Navigator.pop(
       context,
       VideoEditResult(
@@ -368,11 +385,11 @@ class _VideoPrePublishScreenState extends State<VideoPrePublishScreen> {
         trimDurationMs: trimDuration,
         wasCompressed: result != null && outFile.path != widget.videoFile.path,
         trimmed: _isTrimmed,
-        width: _info?.width,
-        height: _info?.height,
-        aspectRatio: _info?.effectiveAspectRatio,
-        durationMs: _info?.durationMs,
-        fileSizeBytes: _info?.fileSizeBytes,
+        width: outInfo?.width,
+        height: outInfo?.height,
+        aspectRatio: outInfo?.effectiveAspectRatio,
+        durationMs: outInfo?.durationMs ?? _info?.durationMs,
+        fileSizeBytes: outInfo?.fileSizeBytes,
       ),
     );
   }
@@ -430,7 +447,7 @@ class _VideoPrePublishScreenState extends State<VideoPrePublishScreen> {
   // ───────────────────────── المعاينة ─────────────────────────
   Widget _buildPreviewCard(AppSemanticColors semantic) {
     final c = _controller;
-    final ar = _info?.aspectRatio;
+    final ar = _info?.effectiveAspectRatio;
     final ratio = (ar != null && ar > 0) ? ar : 16 / 9;
     return Container(
       decoration: BoxDecoration(
@@ -443,10 +460,19 @@ class _VideoPrePublishScreenState extends State<VideoPrePublishScreen> {
         borderRadius: BorderRadius.circular(16),
         child: Column(
           children: [
-            ConstrainedBox(
-              constraints: const BoxConstraints(maxHeight: 320),
-              child: AspectRatio(
-                aspectRatio: ratio,
+            // أبعاد المعاينة تُحسب بدقة من النسبة الفعالة والسقف الأقصى —
+            // لا قيود تفرض شكلًا على ratio ثابت، فلا يظهر تشويه.
+            Builder(builder: (context) {
+              final maxPreviewW =
+                  MediaQuery.sizeOf(context).width - 32 - 28; // هوامش القائمة والبطاقة
+              final fit = fitWithin(
+                sourceAspect: ratio,
+                maxWidth: maxPreviewW,
+                maxHeight: 320,
+              );
+              return SizedBox(
+                width: fit.width,
+                height: fit.height,
                 child: _initialized && c != null
                     ? VideoPlayer(c)
                     : Center(
@@ -455,8 +481,8 @@ class _VideoPrePublishScreenState extends State<VideoPrePublishScreen> {
                           strokeWidth: 2,
                         ),
                       ),
-              ),
-            ),
+              );
+            }),
             Container(
               color: semantic.mediaScrim,
               padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
@@ -786,18 +812,25 @@ class _VideoPrePublishScreenState extends State<VideoPrePublishScreen> {
             child: ListView(
               scrollDirection: Axis.horizontal,
               children: [
-                for (var i = 0; i < _framePaths.length; i++)
+                for (var i = 0; i < _frameCandidates.length; i++)
                   _frameTile(semantic, i),
                 _customCoverTile(semantic),
               ],
             ),
           ),
+          if (!_loadingFrames && _frameCandidates.isEmpty) ...[
+            const SizedBox(height: 6),
+            Text(
+              'تعذر استخراج إطارات صالحة من هذا الفيديو — استخدم صورة مخصصة من جهازك',
+              style: TextStyle(fontSize: 11, color: semantic.warning),
+            ),
+          ],
           const SizedBox(height: 6),
           Align(
             alignment: AlignmentDirectional.centerStart,
             child: Text(
               _customCoverPath != null
-                  ? 'الغلاف: صورة مخصصة'
+                  ? 'الغلاف: صورة مخصصة (مقصوصة بنسبة الفيديو)'
                   : _selectedFrameIndex != null
                       ? 'الغلاف: الإطار ${_selectedFrameIndex! + 1} من الفيديو'
                       : 'اختر إطارًا أو صورة مخصصة — وإلا تُولَّد مصغرة من الفيديو',
@@ -809,9 +842,17 @@ class _VideoPrePublishScreenState extends State<VideoPrePublishScreen> {
     );
   }
 
+  /// عرض بلاطة الإطار بنسبة الفيديو الفعالة — الإطار والفيديو دائمًا
+  /// بالنسبة نفسها (extractFrame تفكّ الإطار بأبعاد الفيديو نفسه).
+  double get _coverTileWidth {
+    final ar = _info?.effectiveAspectRatio ?? (9 / 16);
+    return (104 * ar).clamp(66.0, 150.0);
+  }
+
   Widget _frameTile(AppSemanticColors semantic, int index) {
     final selected =
         _selectedFrameIndex == index && _customCoverPath == null;
+    final tileWidth = _coverTileWidth;
     return GestureDetector(
       onTap: () => setState(() {
         _selectedFrameIndex = index;
@@ -829,12 +870,12 @@ class _VideoPrePublishScreenState extends State<VideoPrePublishScreen> {
         child: ClipRRect(
           borderRadius: BorderRadius.circular(9),
           child: Image.file(
-            File(_framePaths[index]),
-            width: 78,
+            File(_frameCandidates[index].path),
+            width: tileWidth,
             height: 104,
             fit: BoxFit.cover,
             errorBuilder: (_, __, ___) => Container(
-              width: 78,
+              width: tileWidth,
               height: 104,
               color: semantic.surfaceSubtle,
               alignment: Alignment.center,
@@ -849,6 +890,7 @@ class _VideoPrePublishScreenState extends State<VideoPrePublishScreen> {
 
   Widget _customCoverTile(AppSemanticColors semantic) {
     final selected = _customCoverPath != null;
+    final tileWidth = _coverTileWidth;
     return GestureDetector(
       onTap: _pickCustomCover,
       child: Container(
@@ -866,14 +908,14 @@ class _VideoPrePublishScreenState extends State<VideoPrePublishScreen> {
                 borderRadius: BorderRadius.circular(9),
                 child: Image.file(
                   File(_customCoverPath!),
-                  width: 78,
+                  width: tileWidth,
                   height: 104,
                   fit: BoxFit.cover,
                   errorBuilder: (_, __, ___) => const Icon(Icons.broken_image),
                 ),
               )
             : SizedBox(
-                width: 78,
+                width: tileWidth,
                 height: 104,
                 child: Column(
                   mainAxisAlignment: MainAxisAlignment.center,

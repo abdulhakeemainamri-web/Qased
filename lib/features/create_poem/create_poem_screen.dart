@@ -185,6 +185,11 @@ class _CreatePoemScreenState extends State<CreatePoemScreen> {
       final thumb =
           await _videoCompressionService.generateThumbnail(File(videoPath));
       if (thumb == null) return null;
+      // تقليص الإطار المولّد تلقائيًا (قد يكون بدقة الفيديو الكاملة)
+      // قبل الحفظ الدائم والرفع — وفرة حجم وذاكرة بلا فقد جودة ظاهر.
+      final downscaled = await ImageThumbnailService.instance
+          .downscaleToMaxEdgeDurable(thumb, maxEdge: 720, quality: 82, poemId: poemId);
+      if (downscaled != null) return downscaled.path;
       final durable = await MediaStorageService.instance
           .importFile(thumb, kind: 'thumbnail', poemId: poemId);
       return durable.path;
