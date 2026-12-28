@@ -310,6 +310,10 @@ class _VideoPrePublishScreenState extends State<VideoPrePublishScreen> {
       _logger.warning('⚠️ Cover durable copy failed: $e');
     }
 
+    // آخر استخدام لـ context بعد كل الـ awaits (importFile) — لا استخدام
+    // للـ context عابر للـ async gap بلا حارس.
+    if (!mounted) return;
+
     if (failure != null) {
       ScaffoldMessenger.of(context).showSnackBar(
         const SnackBar(
@@ -453,7 +457,7 @@ class _VideoPrePublishScreenState extends State<VideoPrePublishScreen> {
                     tooltip: 'إعادة من البداية',
                     icon: Icon(Icons.replay_rounded,
                         color: semantic.mediaForeground, size: 24),
-                    onPressed: !_initialized
+                    onPressed: c == null || !_initialized
                         ? null
                         : () async {
                             await c.seekTo(Duration.zero);
@@ -470,7 +474,7 @@ class _VideoPrePublishScreenState extends State<VideoPrePublishScreen> {
                   Expanded(
                     child: Slider(
                       value: _volume,
-                      onChanged: !_initialized
+                      onChanged: c == null || !_initialized
                           ? null
                           : (v) {
                               setState(() => _volume = v);
@@ -486,7 +490,7 @@ class _VideoPrePublishScreenState extends State<VideoPrePublishScreen> {
                       color: semantic.mediaForeground,
                       size: 20,
                     ),
-                    onPressed: !_initialized
+                    onPressed: c == null || !_initialized
                         ? null
                         : () {
                             if (_volumeMuted) {

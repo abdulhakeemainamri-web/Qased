@@ -219,7 +219,7 @@ class VideoDownloadService extends ChangeNotifier {
     if (existingDone != null && existingDone.url == url) return existingDone;
 
     final ext = MediaLimits.extensionOf(Uri.tryParse(url)?.path ?? '');
-    final fileName = '${poemId}.${ext.isEmpty ? 'mp4' : ext}';
+    final fileName = '$poemId.${ext.isEmpty ? 'mp4' : ext}';
     final target = await _targetFile(poemId, fileName);
     final item = VideoDownloadItem(
       id: '${poemId}_${DateTime.now().millisecondsSinceEpoch}',
