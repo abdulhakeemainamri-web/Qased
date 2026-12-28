@@ -28,6 +28,17 @@
 
 **"أُضيف ولم يُشغَّل"** — يشمل كل ما سبق حتى أول `flutter test test/publishing/video_media_test.dart` على جهاز المشروع.
 
+## 1ب) نتائج التشغيل على جهاز المشروع (2026-12-26) + جولة الإصلاح
+المستخدم شغّل `flutter analyze` و`flutter test test/publishing test/data` على ويندوز:
+- **analyze:** خطآن — (أ) `app_drawer.dart:182` اسم `widget` غير معرّف في `StatelessWidget` (كان `widget.onOpenProfile` داخل تابع من صنف لا `State` — أُصلح إلى `onOpenProfile`)؛ (ب) تحذير `poem_source.dart:123` متغير `json` غير مستخدم (أُصلح إلى `PoemJsonSource(_) =>`).
+- **اختبارات فاشلة (3):**
+  1. `media_limits_test.dart:91` — الاختبار يتوقع الكلمة `المدة` في رسالة تجاوز مدة الفيديو؛ الرسالة القديمة `مدة الفيديو تتجاوز…` لا تحتويها ← أُعدّلت الرسالة إلى `المدة الزمنية للفيديو تتجاوز الحد الأقصى…` (المطابقة للاختبار كمرجع).
+  2. `video_media_test.dart:57` — `copyWith(videoUrl: null)` مستحيل لأن `copyWith` تتعامل مع `null` كـ«أبقِ»؛ الحذف يتم ببناء نموذج جديد بلا `videoUrl` ← أُعيدت كتابة الحالة لتكشف ذلك صراحة (نموذج بلا رابط ← `hasVideo == false`) مع بقاء شرط الرابط غير الفارغ مغطّى.
+  3. `media_upload_manager_test.dart:89` — enqueue لنفس (القصيدة، النوع، ملف مختلف) كان يُبقي صفّين لوسائط مفردة ← أُصلح: `video/audio/music` تستبدل كل رفع `pending/uploading/failed` لنفس (القصيدة، النوع) أيّاً كان المسلك؛ **الصور تُراكم** (قصيدة بعدة صور) وتُستبدل لنفس الملف فقط — السلوك الذي تفرضه اختبارات `publishing_guards_test.dart` (صور متعددة = 2 صفوف) مع بقاء اختبار «نفس (القصيدة، النوع) تستبدل» أخضر.
+- **مشكلة حقيقية رصدها سجل الاختبار (log) لا نتيجة الاختبار:** ظهور `SqliteException(2067) UNIQUE constraint failed: sync_queue (entity_type, entity_id, operation)` — `drain` كان يُدرج في `sync_queue` عبر `insertOnConflictUpdate` (يحمي `id` فقط لا الفهرس الفريد الجزئي للفعاليات) ← أُعيدت كتابة المقطع بنفس نمط «دمج الصف النشط» (تحديث الـpayload إن وُجد `pending/running` لنفس (`poem`, `update`, الكيان)، وإدراج صف جديد فقط عند غيابه) — نفس منطق `BaseLocalDataSource.enqueue`. القصيدة ذاتها تُسجّل على أنها «رُفعت بنجاح» سابقًا رغم سقوط مزامنة التحديث.
+- **لم تُطبَّق الترحيلان 0007/0008** على Supabase (psql غير متوفرة على ويندوز؛ `SUPABASE_DB_URL` غير مضبوط) — التطبيق عبر SQL Editor كما في README.
+- **كل إصلاحات هذه الجولة غير مُتحقق منها بعد** — يلزم إعادة `flutter analyze` ثم `flutter test test/publishing test/data` ثم بروتوكول الجهاز أعلاه.
+
 ## 3) بروتوكول القبول اليدوي على الجهاز (بالترتيب الإلزامي)
 1. `flutter pub get` ثم `flutter analyze` (توقّع إصلاح أي خطأ بناء قبل أي تشغيل).
 2. `flutter test test/publishing/video_media_test.dart` — كل الحالات خضراء.

@@ -107,14 +107,28 @@ class MediaUploadManager {
       }
     }
     await db.transaction(() async {
-      // استبدال أي رفع سابق غير مكتمل لنفس (القصيدة، النوع، الملف)
-      await (db.delete(db.poemMedia)
-            ..where((m) =>
-                m.poemId.equals(poemId) &
-                m.mediaType.equals(mediaType) &
-                m.localPath.equals(localPath) &
-                m.uploadStatus.isIn(['pending', 'uploading', 'failed'])))
-          .go();
+      if (mediaType == 'image') {
+        // الصور تتراكم عمدًا (قصيدة بصور متعددة) — تُستبدل صفوفها
+        // المعلّقة لنفس الملف فقط (إعادة enqueue لنفس الملف = صف واحد).
+        await (db.delete(db.poemMedia)
+              ..where((m) =>
+                  m.poemId.equals(poemId) &
+                  m.mediaType.equals(mediaType) &
+                  m.localPath.equals(localPath) &
+                  m.uploadStatus.isIn(['pending', 'uploading', 'failed'])))
+            .go();
+      } else {
+        // الوسائط المفردة (video / audio / music) — القصيدة تملك واحدًا
+        // كحد أقصى من النوع: أي enqueue جديد يستبدل كل رفع معلّق سابق لهذا
+        // (القصيدة، النوع) مهما كان المسلك، حتى لا يرفع القديم والجديد معًا.
+        // (المكتمل 'uploaded' لا يُمسّ — يحتاجه القصيدة/التحديث حتى يصل الجديد.)
+        await (db.delete(db.poemMedia)
+              ..where((m) =>
+                  m.poemId.equals(poemId) &
+                  m.mediaType.equals(mediaType) &
+                  m.uploadStatus.isIn(['pending', 'uploading', 'failed'])))
+            .go();
+      }
       await db.into(db.poemMedia).insert(PoemMediaCompanion.insert(
             id: BaseLocalDataSource.newId(),
             poemId: poemId,
@@ -314,17 +328,39 @@ class MediaUploadManager {
     } catch (_) {
       // الجدول قد لا يكون موجودًا بعد أول فتح — التزامن يتابع بلا أبعاد
     }
-    await db.into(db.syncQueue).insertOnConflictUpdate(
-          SyncQueueCompanion(
-            id: Value(BaseLocalDataSource.newId()),
-            entityType: const Value('poem'),
-            entityId: Value(poemId),
-            operation: const Value('update'),
-            payload: Value(jsonEncode(model.toSyncJson())),
-            createdAt: Value(now),
-            priority: Value(SyncPriority.poems),
-          ),
-        );
+    // تحديث للسحابة بحالة القصيدة الحالية (payload محدث لا قديم)، مع
+    // دمج روابط الصور من poem_media — كيان poems لا يحمل عمود صور،
+    // وبدون هذا الدمج كان payload تحديث وسائط مؤجل يمسح صورَ الخادم.
+    final payloadJson = jsonEncode(model.toSyncJson());
+    // حماية من 2067: الفهرس الفريد على (entity_type, entity_id, operation)
+    // الصفوف النشطة (pending/running) — إن وُجد صف نشط يُحدَّث الـpayload
+    // بدل إدراج صف جديد (insertOnConflictUpdate كان يحمي id فقط لا الفهرس).
+    final existingSync = await (db.select(db.syncQueue)
+          ..where((q) =>
+              q.entityType.equals('poem') &
+              q.entityId.equals(poemId) &
+              q.operation.equals('update') &
+              q.status.isIn(const ['pending', 'running'])))
+        .getSingleOrNull();
+    if (existingSync != null) {
+      await (db.update(db.syncQueue)..where((q) => q.id.equals(existingSync.id)))
+          .write(SyncQueueCompanion(
+        payload: Value(payloadJson),
+        createdAt: Value(now),
+        retryCount: const Value(0),
+        lastError: const Value(null),
+      ));
+    } else {
+      await db.into(db.syncQueue).insert(SyncQueueCompanion.insert(
+            id: BaseLocalDataSource.newId(),
+            entityType: 'poem',
+            entityId: poemId,
+            operation: 'update',
+            payload: payloadJson,
+            createdAt: now,
+            priority: const Value(SyncPriority.poems),
+          ));
+    }
     AppLogger.info('✅ Media attached to poem $poemId ($mediaType)');
   }
 

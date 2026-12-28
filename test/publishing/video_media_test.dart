@@ -54,7 +54,18 @@ void main() {
     test('hasVideo يتطلب رابطًا غير فارغ', () {
       expect(build().hasVideo, isTrue);
       expect(build().copyWith(videoUrl: '').hasVideo, isFalse);
-      expect(build().copyWith(videoUrl: null).hasVideo, isFalse);
+      // copyWith لا تمسح nullable (الحذف يتم ببناء نموذج جديد بلا videoUrl) —
+      // نتحقق من شرط hasVideo مباشرة على نموذج بلا رابط:
+      final videoless = PoemModel(
+        id: 'p2',
+        poetId: 'u1',
+        poetName: 'شاعر',
+        title: 'قصيدة',
+        content: 'نص',
+        poemType: PoemType.free,
+        createdAt: DateTime(2026, 1, 1),
+      );
+      expect(videoless.hasVideo, isFalse);
     });
   });
 

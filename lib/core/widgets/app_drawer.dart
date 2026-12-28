@@ -179,7 +179,7 @@ class AppDrawer extends StatelessWidget {
               Row(
                 children: [
                   InkWell(
-                    onTap: widget.onOpenProfile,
+                    onTap: onOpenProfile,
                     borderRadius: BorderRadius.circular(44),
                     child: Semantics(
                       button: true,
