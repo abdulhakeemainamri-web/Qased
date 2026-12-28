@@ -77,6 +77,7 @@ class _PoemDetailsScreenState extends State<PoemDetailsScreen> {
   bool get hasVideo => widget.poem.hasVideo;
   String? get videoUrl => widget.poem.videoUrl;
   String? get videoThumbnail => widget.poem.videoThumbnail;
+  double? get videoAspectRatio => widget.poem.videoAspectRatio;
   String? get audioUrl => widget.poem.audioUrl;
   List<String> get images => widget.poem.images;
 
@@ -706,6 +707,7 @@ class _PoemDetailsScreenState extends State<PoemDetailsScreen> {
                           videoThumbnail: videoThumbnail,
                           downloadPoemId: widget.poem.id,
                           downloadLabel: widget.poem.title,
+                          aspectRatio: videoAspectRatio,
                         ),
                       ),
                     ),

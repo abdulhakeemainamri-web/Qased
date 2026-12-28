@@ -153,6 +153,7 @@ class _PostCardState extends State<PostCard> {
           autoplay: widget.autoplayVideo,
           downloadPoemId: poem.id,
           downloadLabel: poem.title,
+          aspectRatio: poem.videoAspectRatio,
         ),
       if (poem.hasAudio)
         AudioPlayerWidget(audioUrl: poem.audioUrl!, title: 'تلاوة صوتية'),
@@ -188,7 +189,10 @@ class _PostCardState extends State<PostCard> {
     final poem = widget.poem;
     final semantic = context.semanticColors;
     final theme = Theme.of(context);
-    final currentUserId = context.watch<AuthProvider>().currentUser?.id;
+    // select بدل watch: البطاقة تُعاد بناؤها فقط عند تغيّر المعرّف
+    // فعليًا، لا على كل إشعار من مزوّد المصادقة.
+    final currentUserId =
+        context.select<AuthProvider, String?>((a) => a.currentUser?.id);
     final isOwnPost = currentUserId != null && currentUserId == poem.poetId;
 
     final avatar = Container(
@@ -484,25 +488,34 @@ class _PostCardState extends State<PostCard> {
     final semantic = context.semanticColors;
     final poem = widget.poem;
 
-    return Consumer<InteractionsProvider>(
-      builder: (context, interactions, _) {
+    return Selector<InteractionsProvider,
+            (bool, int, int, int, int, bool)>(
+      // إعادة البناء فقط عند تغيّر أرقام هذه القصيدة تحديدًا —
+      // لا على كل تفاعل في أي قصيدة أخرى.
+      selector: (context, i) => (
+        i.isLiked(poem.id),
+        i.getLikeCount(poem.id),
+        i.getCommentCount(poem.id),
+        i.getShareCount(poem.id),
+        i.getViewCount(poem.id),
+        i.isSaved(poem.id),
+      ),
+      builder: (context, snapshot, _) {
         final userId = context.read<AuthProvider>().currentUser?.id;
-        final isLiked = interactions.isLiked(poem.id);
-        final isSaved = interactions.isSaved(poem.id);
+        final (isLiked, likeCount, commentCount, shareCount, viewCountProvider, isSaved) =
+            snapshot;
 
         int shown(int providerCount, int fallback) =>
             providerCount > 0 ? providerCount : fallback;
 
-        final viewsCount =
-            shown(interactions.getViewCount(poem.id), poem.viewsCount);
+        final viewsCount = shown(viewCountProvider, poem.viewsCount);
 
         return Row(
           children: [
             Expanded(
               child: _ActionButton(
                 icon: isLiked ? Icons.favorite : Icons.favorite_border,
-                label: _formatCount(
-                    shown(interactions.getLikeCount(poem.id), poem.likesCount)),
+                label: _formatCount(shown(likeCount, poem.likesCount)),
                 activeColor: semantic.like,
                 isActive: isLiked,
                 semanticsLabel: isLiked ? 'إلغاء الإعجاب' : 'إعجاب',
@@ -512,8 +525,7 @@ class _PostCardState extends State<PostCard> {
             Expanded(
               child: _ActionButton(
                 icon: Icons.chat_bubble_outline,
-                label: _formatCount(shown(
-                    interactions.getCommentCount(poem.id), poem.commentsCount)),
+                label: _formatCount(shown(commentCount, poem.commentsCount)),
                 semanticsLabel: 'التعليقات',
                 onTap: () {
                   HapticFeedback.lightImpact();
@@ -528,8 +540,7 @@ class _PostCardState extends State<PostCard> {
             Expanded(
               child: _ActionButton(
                 icon: Icons.share_outlined,
-                label: _formatCount(shown(
-                    interactions.getShareCount(poem.id), poem.sharesCount)),
+                label: _formatCount(shown(shareCount, poem.sharesCount)),
                 semanticsLabel: 'مشاركة',
                 onTap: () => _handleShare(userId),
               ),

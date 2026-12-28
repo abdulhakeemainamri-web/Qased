@@ -381,7 +381,80 @@ class PoemsLocalDataSource extends BaseLocalDataSource {
     merged = await _applyLocalSingletons(merged);
     merged = await _applyPoetFreshness(merged);
     merged = await _applyVideoThumbnails(merged);
+    merged = await _applyVideoMediaMeta(merged);
     return merged;
+  }
+
+  /// قراءة أبعاد الفيديو المدمجة وقت النشر — runtime-only (لا تُسلسل).
+  /// فشل القراءة يُبقي النموذج كما هو (الواجهة تقع على نسبة المشغّل
+  /// أو 16/9) — لا يسقط القراءة.
+  Future<List<PoemModel>> _applyVideoMediaMeta(
+      List<PoemModel> models) async {
+    final ids = <String>{
+      for (final m in models)
+        if (m.videoUrl != null && m.videoUrl!.isNotEmpty) m.id,
+    }.toList();
+    if (ids.isEmpty) return models;
+    try {
+      final placeholders = List.filled(ids.length, '?').join(',');
+      final rows = await db.customSelect(
+        'SELECT poem_id, aspect_ratio FROM poem_media_meta '
+        'WHERE poem_id IN ($placeholders) AND aspect_ratio IS NOT NULL '
+        'AND aspect_ratio > 0',
+        variables: [for (final id in ids) Variable.withString(id)],
+      ).get();
+      if (rows.isEmpty) return models;
+      final best = <String, double>{};
+      for (final row in rows) {
+        final ratio = row.read<double?>('aspect_ratio');
+        final id = row.read<String>('poem_id');
+        if (ratio != null && ratio.isFinite && ratio > 0) {
+          best[id] = ratio;
+        }
+      }
+      if (best.isEmpty) return models;
+      return models
+          .map((m) => best.containsKey(m.id)
+              ? m.copyWith(videoAspectRatio: best[m.id])
+              : m)
+          .toList();
+    } catch (e) {
+      return models; // الجدول قد لا يكون أُنشئ بعد أول فتح — لا شيء حرج
+    }
+  }
+
+  /// كتابة/تحديث أبعاد فيديو قصيدة — يمحو الصف القديم ويستبدله
+  /// (أحدث حفظ يفوز؛ يُعاد فقط للفيديو المُعاد ضبطه).
+  Future<void> attachVideoMediaMeta({
+    required String poemId,
+    int? width,
+    int? height,
+    double? aspectRatio,
+    int? durationMs,
+    int? fileSizeBytes,
+  }) async {
+    if (aspectRatio == null || !aspectRatio.isFinite || aspectRatio <= 0) {
+      return;
+    }
+    final now = DateTime.now().millisecondsSinceEpoch;
+    try {
+      await db.customStatement(
+        'INSERT OR REPLACE INTO poem_media_meta '
+        '(poem_id, width, height, aspect_ratio, duration_ms, file_size, updated_at) '
+        'VALUES (?, ?, ?, ?, ?, ?, ?)',
+        [
+          poemId,
+          width,
+          height,
+          aspectRatio,
+          durationMs,
+          fileSizeBytes,
+          now,
+        ],
+      );
+    } catch (e) {
+      // الفشل لا يُسقط النشر — الأبعاد تحسين عرض فقط
+    }
   }
 
   /// فيديو/صوت عند غياب الرابط السحابي في صف القصيدة: يُستكمل من صفوف

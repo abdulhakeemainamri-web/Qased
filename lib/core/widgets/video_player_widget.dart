@@ -46,6 +46,10 @@ class VideoPlayerWidget extends StatefulWidget {
   /// اسم مقروء للتنزيل يظهر في شاشة «التنزيلات».
   final String? downloadLabel;
 
+  /// نسبة أبعاد الفيديو المخزنة من نشره (عرض/ارتفاع بعد الاتجاه) —
+  /// تثبّت مساحة الحاوية قبل التهيئة فلا تقفز البطاقة بعد أول إطار.
+  final double? aspectRatio;
+
   const VideoPlayerWidget({
     super.key,
     required this.videoUrl,
@@ -55,6 +59,7 @@ class VideoPlayerWidget extends StatefulWidget {
     this.autoplay = false,
     this.downloadPoemId,
     this.downloadLabel,
+    this.aspectRatio,
   });
 
   @override
@@ -451,14 +456,13 @@ class _VideoPlayerWidgetState extends State<VideoPlayerWidget>
 
   double get _displayRatio {
     final controller = _controller;
-    if (controller == null || !_isInitialized) return _placeholderRatio;
-    final ratio = controller.value.aspectRatio;
-    if (ratio.isNaN || ratio.isInfinite || ratio <= 0) {
-      return _placeholderRatio;
+    if (controller != null && _isInitialized) {
+      final ratio = controller.value.aspectRatio;
+      if (!ratio.isNaN && !ratio.isInfinite && ratio > 0) return ratio;
     }
-    // لا قصّ ولا تشويه: الحاوية تتبع النسبة الحقيقية دائمًا، والارتفاع
-    // مقيّد عبر maxHeight في _shell (يضيق العرض بنسبة ثابتة عند السقف).
-    return ratio;
+    final stored = widget.aspectRatio;
+    if (stored != null && stored.isFinite && stored > 0) return stored;
+    return _placeholderRatio;
   }
 
   Widget _playButton(BuildContext context, {double size = 64}) {
@@ -569,6 +573,7 @@ class _VideoPlayerWidgetState extends State<VideoPlayerWidget>
     );
     final hasPoster = widget.videoThumbnail?.trim().isNotEmpty ?? false;
     return _shell(
+      ratio: _displayRatio,
       child: Stack(
         alignment: Alignment.center,
         fit: StackFit.expand,
@@ -622,6 +627,7 @@ class _VideoPlayerWidgetState extends State<VideoPlayerWidget>
     );
     final hasPoster = widget.videoThumbnail?.trim().isNotEmpty ?? false;
     return _shell(
+      ratio: _displayRatio,
       child: Stack(
         alignment: Alignment.center,
         fit: StackFit.expand,

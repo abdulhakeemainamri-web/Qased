@@ -47,6 +47,12 @@ class _EnhancedHomeScreenState extends State<EnhancedHomeScreen>
   String? _feedReplyIdsSignature;
 
   late PoemsRepository _poemsRepo;
+
+  /// تيار التغذية مخزّن مرة واحدة — إنشاءه داخل `build()` كان يعيد
+  /// الاشتراك مع كل إعادة رسم (waiting → فكّك البطاقة → وميض + فشل
+  /// تشغيل الفيديو). الهوية ثابتة الآن منذ initState.
+  late final Stream<List<PoemModel>> _feedStream;
+
   List<PoemModel> _poems = [];
   bool _isLoading = true;
   String? _errorMessage;
@@ -64,8 +70,9 @@ class _EnhancedHomeScreenState extends State<EnhancedHomeScreen>
     // إعداد مستمع للتمرير
     _scrollController.addListener(_onScroll);
 
-    // تهيئة المستودع (SQLite أولًا)
+    // تهيئة المستودع (SQLite أولًا) + تيار التغذية الدائم
     _poemsRepo = ServiceLocator.instance.poemsRepository;
+    _feedStream = _poemsRepo.watchFeed(limit: 20);
 
     // بثّ عدد الإشعارات غير المقروءة (مصدر محلي حقيقي، يتحدث لحظيًا)
     try {
@@ -271,9 +278,12 @@ class _EnhancedHomeScreenState extends State<EnhancedHomeScreen>
             ),
 
             StreamBuilder<List<PoemModel>>(
-              stream: _poemsRepo.watchFeed(limit: 20),
+              stream: _feedStream,
               builder: (context, snapshot) {
-                if (snapshot.connectionState == ConnectionState.waiting) {
+                // أثناء waiting: إن وصلت بيانات من قبل نبني القائمة بها
+                // بدل إسقاطها بقفر — يمنع اختفاء/ظهور البطاقات.
+                if (!snapshot.hasData &&
+                    snapshot.connectionState == ConnectionState.waiting) {
                   return SliverFillRemaining(
                     child: _buildLoadingState(),
                   );

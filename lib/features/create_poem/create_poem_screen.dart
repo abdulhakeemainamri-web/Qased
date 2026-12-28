@@ -60,6 +60,14 @@ class _CreatePoemScreenState extends State<CreatePoemScreen> {
   /// غلاف مختار في المحرر (إطار/صورة مخصصة) — يُرفع مع النشر
   String? _videoCoverPath;
 
+  /// أبعاد/نسبة فيديو المحرر (من VideoEditResult) — تُكتب مرة عند النشر
+  /// في جدول poem_media_meta؛ لا تُسلسل.
+  int? _videoWidth;
+  int? _videoHeight;
+  double? _videoAspectRatio;
+  int? _videoDurationMs;
+  int? _videoFileSizeBytes;
+
   /// صور منتقاة محلياً (تُرفع عند النشر بترتيب الاختيار)
   final List<File> _imageFiles = [];
 
@@ -421,6 +429,11 @@ class _CreatePoemScreenState extends State<CreatePoemScreen> {
               _selectedVideoFile = null;
               _compressedVideoFile = null;
               _videoCoverPath = null;
+              _videoWidth = null;
+              _videoHeight = null;
+              _videoAspectRatio = null;
+              _videoDurationMs = null;
+              _videoFileSizeBytes = null;
               hasVideo = false;
               _recordedAudio = null;
               hasRecordedAudio = false;
@@ -606,6 +619,11 @@ class _CreatePoemScreenState extends State<CreatePoemScreen> {
       // المخرج معتمد ومضغوط/مقصوص — تخطي خطوة ضغط لاحقة
       _compressedVideoFile = durable;
       _videoCoverPath = edit.coverPath;
+      _videoWidth = edit.width;
+      _videoHeight = edit.height;
+      _videoAspectRatio = edit.aspectRatio;
+      _videoDurationMs = edit.durationMs;
+      _videoFileSizeBytes = edit.fileSizeBytes;
       hasVideo = true;
       _uploadedVideoUrl = null;
       _videoUploadProgress = 0.0;
@@ -758,6 +776,16 @@ class _CreatePoemScreenState extends State<CreatePoemScreen> {
           kind: 'video',
           poemId: poemId,
         );
+        // أبعاد/نسبة الفيديو للتغذية — كتابة محلية idempotent؛ الفشل
+        // لا يؤثر على الرفع ولا على النشر.
+        unawaited(locator.poemsRepository.attachVideoMediaMeta(
+          poemId: poemId,
+          width: _videoWidth,
+          height: _videoHeight,
+          aspectRatio: _videoAspectRatio,
+          durationMs: _videoDurationMs,
+          fileSizeBytes: _videoFileSizeBytes,
+        ));
         stage('رفع الفيديو…', 0.58);
         try {
           final ext = MediaLimits.extensionOf(file.path);
@@ -774,7 +802,8 @@ class _CreatePoemScreenState extends State<CreatePoemScreen> {
               final thumbUrl = await storage.upload(
                 file: File(durableThumbPath),
                 folder: 'media/thumbnail/$poemId',
-                stableName: '${poemId}_thumb.jpg',
+                // اسم فريد زمنيًا — وإلا يثبت URL فيبقى الغلاف القديم مخزنًا في كاش الشبكة
+                stableName: '${poemId}_thumb_${DateTime.now().millisecondsSinceEpoch}.jpg',
                 cancelToken: cancelToken,
               );
               // ربط المصغر بالقصيدة محليًا: صف poem_media(thumbnail)
@@ -1783,6 +1812,11 @@ class _CreatePoemScreenState extends State<CreatePoemScreen> {
                                                   _selectedVideoFile = null;
                                                   _compressedVideoFile = null;
                                                   _videoCoverPath = null;
+                                                  _videoWidth = null;
+                                                  _videoHeight = null;
+                                                  _videoAspectRatio = null;
+                                                  _videoDurationMs = null;
+                                                  _videoFileSizeBytes = null;
                                                   hasVideo = false;
                                                   _uploadedVideoUrl = null;
                                                   _videoUploadProgress = 0.0;

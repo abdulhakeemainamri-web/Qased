@@ -13,6 +13,10 @@ class PoemModel {
   final String? videoUrl; // رابط الفيديو
   /// مصغرة الفيديو — تُملأ وقت القراءة المحلية من poem_media؛ لا تُسلسل
   final String? videoThumbnail;
+
+  /// نسبة أبعاد الفيديو (عرض/ارتفاع) بعد مراعاة الاتجاه — من جدول
+  /// poem_media_meta عند القراءة المحلية؛ لا تُسلسل ولا تُدفع للخادم.
+  final double? videoAspectRatio;
   final List<String> images; // صور المنشور (روابط) — فارغة يعني منشور بلا صور
   final List<String> tags; // الوسوم
   final DateTime createdAt;
@@ -68,6 +72,7 @@ class PoemModel {
     this.audioUrl,
     this.backgroundMusic,
     this.videoThumbnail,
+    this.videoAspectRatio,
     this.videoUrl,
     this.images = const [],
     this.tags = const [],
@@ -301,6 +306,7 @@ class PoemModel {
     String? audioUrl,
     String? backgroundMusic,
     String? videoThumbnail,
+    double? videoAspectRatio,
     String? videoUrl,
     List<String>? images,
     List<String>? tags,
@@ -325,6 +331,7 @@ class PoemModel {
       audioUrl: audioUrl ?? this.audioUrl,
       backgroundMusic: backgroundMusic ?? this.backgroundMusic,
       videoThumbnail: videoThumbnail ?? this.videoThumbnail,
+      videoAspectRatio: videoAspectRatio ?? this.videoAspectRatio,
       videoUrl: videoUrl ?? this.videoUrl,
       images: images ?? this.images,
       tags: tags ?? this.tags,

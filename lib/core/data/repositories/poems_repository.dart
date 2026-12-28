@@ -68,6 +68,25 @@ class PoemsRepository extends BaseRepository {
         remoteUrl: remoteUrl,
       );
 
+  /// إدراج/تحديث أبعاد فيديو قصيدة (جدول خام poem_media_meta) —
+  /// تفويض للمحلي؛ لا يُسقط النشر إن فشل.
+  Future<void> attachVideoMediaMeta({
+    required String poemId,
+    int? width,
+    int? height,
+    double? aspectRatio,
+    int? durationMs,
+    int? fileSizeBytes,
+  }) =>
+      local.attachVideoMediaMeta(
+        poemId: poemId,
+        width: width,
+        height: height,
+        aspectRatio: aspectRatio,
+        durationMs: durationMs,
+        fileSizeBytes: fileSizeBytes,
+      );
+
   /// القصائد المحفوظة للمستخدم الحالي — محلي بالكامل (دون إنترنت).
   Future<List<PoemModel>> getSavedPoems({int limit = 50}) async {
     final uid = currentUserId;

@@ -26,6 +26,21 @@ class VideoMediaInfo {
 
   double? get aspectRatio =>
       (width != null && height != null && height! > 0) ? width! / height! : null;
+
+  /// نسبة العرض بعد مراعاة Rotation Metadata (اتجاه 90/270 يقلب الأبعاد) —
+  /// نسبة العرض الفعلية كما سيعرضها المشغّل، لا نسبة البايتات الخام.
+  double? get effectiveAspectRatio {
+    var w = width;
+    var h = height;
+    if (w == null || h == null || w <= 0 || h <= 0) return null;
+    final o = orientation ?? 0;
+    if (o % 180 == 90) {
+      final t = w;
+      w = h;
+      h = t;
+    }
+    return w / h;
+  }
 }
 
 class CompressionResult {

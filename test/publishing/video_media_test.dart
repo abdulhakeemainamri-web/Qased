@@ -40,6 +40,15 @@ void main() {
       expect(poem.title, 'قصيدة');
     });
 
+    test('videoAspectRatio runtime-only: copyWith ولا تُسلسل', () {
+      final poem = build();
+      expect(poem.videoAspectRatio, isNull);
+      expect(poem.toJson().containsKey('videoAspectRatio'), isFalse);
+      final edited = poem.copyWith(videoAspectRatio: 9 / 16);
+      expect(edited.videoAspectRatio, closeTo(9 / 16, 0.0001));
+      expect(edited.videoUrl, poem.videoUrl);
+    });
+
     test('hasVideo يتطلب رابطًا غير فارغ', () {
       expect(build().hasVideo, isTrue);
       expect(build().copyWith(videoUrl: '').hasVideo, isFalse);

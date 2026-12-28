@@ -27,6 +27,18 @@ class VideoEditResult {
   final bool wasCompressed;
   final bool trimmed;
 
+  /// أبعاد الملف المصدر كما قرأها النظام (تُخزَّن للتغذية لتفادي قفزات
+  /// التخطيط قبل التهيئة) — اختيارية؛ null تعني «غير معروف».
+  final int? width;
+  final int? height;
+
+  /// النسبة الفعالة بعد مراعاة الاتجاه (90/270 يقلب الأبعاد).
+  final double? aspectRatio;
+
+  /// المدة بالميلي ثانية والحجم بالبايت (من نفس قراءة المعلومات).
+  final int? durationMs;
+  final int? fileSizeBytes;
+
   const VideoEditResult({
     required this.workingFile,
     required this.coverPath,
@@ -35,6 +47,11 @@ class VideoEditResult {
     required this.trimDurationMs,
     required this.wasCompressed,
     required this.trimmed,
+    this.width,
+    this.height,
+    this.aspectRatio,
+    this.durationMs,
+    this.fileSizeBytes,
   });
 }
 
@@ -330,6 +347,11 @@ class _VideoPrePublishScreenState extends State<VideoPrePublishScreen> {
           trimDurationMs: null,
           wasCompressed: false,
           trimmed: false,
+          width: _info?.width,
+          height: _info?.height,
+          aspectRatio: _info?.effectiveAspectRatio,
+          durationMs: _info?.durationMs,
+          fileSizeBytes: _info?.fileSizeBytes,
         ),
       );
       return;
@@ -346,6 +368,11 @@ class _VideoPrePublishScreenState extends State<VideoPrePublishScreen> {
         trimDurationMs: trimDuration,
         wasCompressed: result != null && outFile.path != widget.videoFile.path,
         trimmed: _isTrimmed,
+        width: _info?.width,
+        height: _info?.height,
+        aspectRatio: _info?.effectiveAspectRatio,
+        durationMs: _info?.durationMs,
+        fileSizeBytes: _info?.fileSizeBytes,
       ),
     );
   }

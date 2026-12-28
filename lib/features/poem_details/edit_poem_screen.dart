@@ -54,6 +54,13 @@ class _EditPoemScreenState extends State<EditPoemScreen> {
   /// غلاف مختار في المحرر (إطار/صورة) — يُرفع مع حفظ الفيديو الجديد
   String? _videoCoverPath;
 
+  /// أبعاد/نسبة فيديو المحرر — تُكتب في poem_media_meta عند الحفظ.
+  int? _videoWidth;
+  int? _videoHeight;
+  double? _videoAspectRatio;
+  int? _videoDurationMs;
+  int? _videoFileSizeBytes;
+
   File? _newAudioFile;
   bool _audioRemoved = false;
   bool _isRecording = false;
@@ -190,6 +197,11 @@ class _EditPoemScreenState extends State<EditPoemScreen> {
         _newVideoFile = durableOut;
         _compressedVideoFile = durableOut;
         _videoCoverPath = edit.coverPath;
+        _videoWidth = edit.width;
+        _videoHeight = edit.height;
+        _videoAspectRatio = edit.aspectRatio;
+        _videoDurationMs = edit.durationMs;
+        _videoFileSizeBytes = edit.fileSizeBytes;
         _videoRemoved = false;
       });
     } catch (e) {
@@ -275,6 +287,17 @@ class _EditPoemScreenState extends State<EditPoemScreen> {
           poemId: poemId,
         );
         final ext = MediaLimits.extensionOf(file.path);
+        // أبعاد/نسبة الفيديو للتغذية — كتابة محلية idempotent؛ لا تمنع الحفظ.
+        try {
+          await ServiceLocator.instance.poemsRepository.attachVideoMediaMeta(
+            poemId: poemId,
+            width: _videoWidth,
+            height: _videoHeight,
+            aspectRatio: _videoAspectRatio,
+            durationMs: _videoDurationMs,
+            fileSizeBytes: _videoFileSizeBytes,
+          );
+        } catch (_) {}
         try {
           finalVideo = await storage.upload(
             file: file,
@@ -289,7 +312,7 @@ class _EditPoemScreenState extends State<EditPoemScreen> {
                 file: File(coverPath),
                 folder: 'media/thumbnail/$poemId',
                 stableName:
-                    '${poemId}_cover.${coverExt.isEmpty ? 'jpg' : coverExt}',
+                    '${poemId}_cover_${DateTime.now().millisecondsSinceEpoch}.${coverExt.isEmpty ? 'jpg' : coverExt}',
               );
               await ServiceLocator.instance.poemsRepository
                   .attachThumbnailRow(
@@ -678,6 +701,11 @@ class _EditPoemScreenState extends State<EditPoemScreen> {
                           _newVideoFile = null;
                           _compressedVideoFile = null;
                           _videoCoverPath = null;
+                          _videoWidth = null;
+                          _videoHeight = null;
+                          _videoAspectRatio = null;
+                          _videoDurationMs = null;
+                          _videoFileSizeBytes = null;
                         });
                       },
                 icon: const Icon(Icons.cancel_outlined),
@@ -692,6 +720,16 @@ class _EditPoemScreenState extends State<EditPoemScreen> {
                           _newVideoFile = null;
                           _compressedVideoFile = null;
                           _videoCoverPath = null;
+                          _videoWidth = null;
+                          _videoHeight = null;
+                          _videoAspectRatio = null;
+                          _videoDurationMs = null;
+                          _videoFileSizeBytes = null;
+                          _videoWidth = null;
+                          _videoHeight = null;
+                          _videoAspectRatio = null;
+                          _videoDurationMs = null;
+                          _videoFileSizeBytes = null;
                         }),
                 icon: const Icon(Icons.delete_outline),
                 label: const Text('إزالة الفيديو'),

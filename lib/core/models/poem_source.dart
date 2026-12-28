@@ -117,6 +117,12 @@ extension PoemSourceExtension on PoemSource {
     PoemJsonSource(:final json) => json['videoThumbnail'] as String?,
   };
 
+  double? get videoAspectRatio => switch (this) {
+    PoemModelSource(:final poem) => poem.videoAspectRatio,
+    // JSON لا يحمل AR — تُملأ من المشغّل نفسه عند التهيئة (لا هامش خطأ)
+    PoemJsonSource(:final json) => null,
+  };
+
   bool get hasVideo => switch (this) {
     PoemModelSource(:final poem) => poem.hasVideo,
     PoemJsonSource(:final json) => (json['videoUrl'] as String?)?.isNotEmpty ?? false,

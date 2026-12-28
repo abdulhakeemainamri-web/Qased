@@ -58,6 +58,21 @@ class QasedMigration {
             'CREATE INDEX IF NOT EXISTS idx_poetic_replies_poet '
             'ON poetic_replies(poet_id)',
           );
+          // جدول أبعاد الوسائط — خام (raw SQL) بنفس نمط poetic_replies:
+          // يعمل دون توليد app_database.g.dart، لا يغيّر schema_version،
+          // وIF NOT EXISTS يجعله idempotent. يربط كل قصيدة بأبعاد الفيديو
+          // ومدته وحجمه لعرض مستقر دون تهيئة المشغّل قبل أوانها.
+          await db.customStatement('''
+            CREATE TABLE IF NOT EXISTS poem_media_meta (
+              poem_id TEXT PRIMARY KEY REFERENCES poems(id) ON DELETE CASCADE,
+              width INTEGER,
+              height INTEGER,
+              aspect_ratio REAL,
+              duration_ms INTEGER,
+              file_size INTEGER,
+              updated_at INTEGER NOT NULL
+            )
+          ''');
         },
       );
 
