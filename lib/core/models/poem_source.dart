@@ -120,7 +120,7 @@ extension PoemSourceExtension on PoemSource {
   double? get videoAspectRatio => switch (this) {
     PoemModelSource(:final poem) => poem.videoAspectRatio,
     // JSON لا يحمل AR — تُملأ من المشغّل نفسه عند التهيئة (لا هامش خطأ)
-    PoemJsonSource(_) => null,
+    PoemJsonSource(json: _) => null,
   };
 
   bool get hasVideo => switch (this) {
