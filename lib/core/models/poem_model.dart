@@ -14,6 +14,12 @@ class PoemModel {
   /// مصغرة الفيديو — تُملأ وقت القراءة المحلية من poem_media؛ لا تُسلسل
   final String? videoThumbnail;
 
+  /// علامة عابرة (لا تُحفظ محليًا ولا سحابيًا): «امسح عمود غلاف الفيديو
+  /// على الخادم صراحةً». تُضبط فقط عندما يستبدل الفيديو الجديد فيديو
+  /// سابقًا وتعذر رفع غلافه، حتى لا يبقى غلاف القديم معروضًا.
+  /// تسري إلى حمولة المزامنة ثم تُستهلك مرة واحدة في محوّل السحابة.
+  final bool? videoThumbnailCleared;
+
   /// نسبة أبعاد الفيديو (عرض/ارتفاع) بعد مراعاة الاتجاه — من جدول
   /// poem_media_meta عند القراءة المحلية أو من أعمدة الخادم بعد الترحيل
   /// 20261228000008؛ لا تُسلسل في مسودات الجهاز؛ تُدفع مع حمولة التزامن.
@@ -81,6 +87,7 @@ class PoemModel {
     this.audioUrl,
     this.backgroundMusic,
     this.videoThumbnail,
+    this.videoThumbnailCleared,
     this.videoAspectRatio,
     this.videoWidth,
     this.videoHeight,
@@ -229,6 +236,8 @@ class PoemModel {
         videoUrl: json['videoUrl'] is String ? json['videoUrl'] as String : null,
         videoThumbnail:
             json['videoThumbnail'] is String ? json['videoThumbnail'] as String : null,
+        videoThumbnailCleared:
+            json['videoThumbnailCleared'] == true ? true : null,
         videoAspectRatio: (json['videoAspectRatio'] is num &&
                 (json['videoAspectRatio'] as num).isFinite &&
                 (json['videoAspectRatio'] as num) > 0)
@@ -329,6 +338,7 @@ class PoemModel {
     String? audioUrl,
     String? backgroundMusic,
     String? videoThumbnail,
+    bool? videoThumbnailCleared,
     double? videoAspectRatio,
     int? videoWidth,
     int? videoHeight,
@@ -357,6 +367,8 @@ class PoemModel {
       audioUrl: audioUrl ?? this.audioUrl,
       backgroundMusic: backgroundMusic ?? this.backgroundMusic,
       videoThumbnail: videoThumbnail ?? this.videoThumbnail,
+      videoThumbnailCleared:
+          videoThumbnailCleared ?? this.videoThumbnailCleared,
       videoAspectRatio: videoAspectRatio ?? this.videoAspectRatio,
       videoWidth: videoWidth ?? this.videoWidth,
       videoHeight: videoHeight ?? this.videoHeight,

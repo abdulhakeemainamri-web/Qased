@@ -138,7 +138,19 @@ Map<String, dynamic> poemUpdateFields(PoemModel p) {
   if (p.videoHeight != null) fields['video_height'] = p.videoHeight;
   if (p.videoDurationMs != null) fields['video_duration_ms'] = p.videoDurationMs;
   final thumb = _remoteOrNull(p.videoThumbnail);
-  if (thumb != null) fields['video_thumbnail'] = thumb;
+  if (p.videoThumbnailCleared == true) {
+    fields['video_thumbnail'] = null; // العلم يتفوق على أي غلاف قديم
+  } else if (thumb != null) {
+    fields['video_thumbnail'] = thumb;
+  } else if (p.videoUrl == null) {
+    // لا يوجد فيديو في هذه النسخة (فيديو أُزيل أو قصيدة بلا فيديو) —
+    // لا نُبقي غلاف فيديو يتيمًا على الخادم (video_url تُفرَّغ دائمًا
+    // في هذا الفرع، فالغلاف تابع لها).
+    fields['video_thumbnail'] = null;
+  }
+  // خلاف ذلك (فيديو قائم بلا غلاف جديد معلق بعد): لا نرسل الغلاف —
+  // يبقى الغلاف القائم على الخادم حتى يصل الغلاف الجديد (تفادٍ لسحابة
+  // بلا غلاف أثناء إعادة المحاولة).
   return fields;
 }
 

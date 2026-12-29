@@ -134,6 +134,42 @@ class MediaStorageService {
     return File(stripFileScheme(ref!.trim())).exists();
   }
 
+  /// حذف ملف داخل شجرة `qased_media` فقط (نسختنا الدائمة) — لا يمس أبداً
+  /// ملفات المستخدم الأصلية أو أي مسار خارج تخزين التطبيق.
+  static Future<void> deleteDurableIfOurs(String? path) async {
+    if (path == null || path.isEmpty) return;
+    try {
+      final normalized = p.normalize(stripFileScheme(path));
+      if (!normalized.contains(_rootName)) return; // ملف المستخدم — لا تلمسه
+      final f = File(normalized);
+      if (await f.exists()) await f.delete();
+    } catch (_) {
+      // أفضل جهد — النسخة المحلية لا تُفشل العملية
+    }
+  }
+
+  /// حذف مجلد وسائط قصيدة كاملة (`qased_media/<user>/<poem>/…`) —
+  /// لحذف المنشور. أفضل جهد ولا يرمي.
+  static Future<void> deletePoemSubtree({
+    required String userId,
+    required String poemId,
+  }) async {
+    try {
+      final docs = await getApplicationDocumentsDirectory();
+      final dir = Directory(p.join(
+          docs.path,
+          _rootName,
+          _segment(userId.trim().isEmpty ? 'local' : userId),
+          _segment(poemId.trim().isEmpty ? 'imports' : poemId)));
+      if (await dir.exists()) {
+        await dir.delete(recursive: true);
+        AppLogger.info('🗑️ Deleted local media subtree for poem $poemId');
+      }
+    } catch (e) {
+      AppLogger.info('⚠️ deletePoemSubtree failed (best-effort): $e');
+    }
+  }
+
   static String _segment(String s) {
     final cleaned = StorageUploadService.sanitizeObjectName(s).replaceAll('..', '');
     return cleaned.isEmpty ? 'file' : cleaned;

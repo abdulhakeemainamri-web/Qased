@@ -397,15 +397,15 @@ class PoemsLocalDataSource extends BaseLocalDataSource {
     final map = <String, List<String>>{};
     for (final row in rows) {
       String? ref;
-      final remote = row.remoteUrl;
-      if (remote != null && remote.isNotEmpty) {
-        ref = remote;
+      final local = row.localPath;
+      if (local != null &&
+          local.isNotEmpty &&
+          await MediaStorageService.localRefExists(local)) {
+        ref = MediaStorageService.stripFileScheme(local);
       } else {
-        final local = row.localPath;
-        if (local != null &&
-            local.isNotEmpty &&
-            await MediaStorageService.localRefExists(local)) {
-          ref = MediaStorageService.stripFileScheme(local);
+        final remote = row.remoteUrl;
+        if (remote != null && remote.isNotEmpty) {
+          ref = remote;
         }
       }
       if (ref == null) continue;
@@ -510,14 +510,10 @@ class PoemsLocalDataSource extends BaseLocalDataSource {
   /// http-only في المحولات تمنع وصولها للسحابة أو عمود روابط القصيدة.
   Future<List<PoemModel>> _applyLocalSingletons(
       List<PoemModel> models) async {
-    bool hasRemoteVideo(PoemModel m) =>
-        m.videoUrl?.startsWith('http') ?? false;
-    bool hasRemoteAudio(PoemModel m) =>
-        m.audioUrl?.startsWith('http') ?? false;
-    final ids = <String>{
-      for (final m in models)
-        if (!hasRemoteVideo(m) || !hasRemoteAudio(m)) m.id,
-    }.toList();
+    // نفحص كل القصائد الظاهرة: لو وُجد ملف محلي دائم يستخدمه المشغل
+    // (أسرع + يعمل دون إنترنت) — للمنشورات الأخرى الغائبة محليًا يبقى
+    // الرابط السحابي. لا يمس سلوك المزامنة (الروابط هي ما يُدفع فقط).
+    final ids = <String>{for (final m in models) m.id}.toList();
     if (ids.isEmpty) return models;
     final rows = await (db.select(db.poemMedia)
           ..where((m) =>
@@ -529,28 +525,39 @@ class PoemsLocalDataSource extends BaseLocalDataSource {
     for (final row in rows) {
       final kind = row.mediaType == 'video' ? 'video' : 'audio';
       String? ref;
-      final remote = row.remoteUrl;
-      if (remote != null && remote.startsWith('http')) {
-        ref = remote;
-      } else if (row.localPath != null &&
-          await MediaStorageService.localRefExists(row.localPath)) {
-        ref = MediaStorageService.stripFileScheme(row.localPath!);
+      // محلي أولًا: نفس البايتات، أسرع، ويعمل دون إنترنت. آخر صف
+      // (الأحدث createdAt) يفوز — استبدال الفيديو يحذف الصفوف القديمة.
+      final local = row.localPath;
+      if (local != null &&
+          local.isNotEmpty &&
+          await MediaStorageService.localRefExists(local)) {
+        ref = MediaStorageService.stripFileScheme(local);
+      } else {
+        final remote = row.remoteUrl;
+        if (remote != null && remote.startsWith('http')) {
+          ref = remote;
+        }
       }
       if (ref == null) continue;
       final per = best[row.poemId] ??= <String, String>{};
       final existing = per[kind];
-      if (existing == null ||
-          (ref.startsWith('http') && !existing.startsWith('http'))) {
+      if (existing == null) {
         per[kind] = ref;
+      } else if (!ref.startsWith('http')) {
+        per[kind] = ref; // محلي يفوز على بعيد دائمًا
+      } else if (existing.startsWith('http')) {
+        per[kind] = ref; // الأحدث زمنيًا يفوز (الصفوف مرتبة تصاعديًا)
       }
     }
     if (best.isEmpty) return models;
     return models.map((m) {
       final per = best[m.id];
       if (per == null) return m;
+      // عند توفر مرجع محلي/سحابي من poem_media: استخدمه (الأحدث يفوز)
+      // بدل قيمة النموذج القادمة من الصف لو كان أقدم منها.
       return m.copyWith(
-        videoUrl: hasRemoteVideo(m) ? m.videoUrl : (per['video'] ?? m.videoUrl),
-        audioUrl: hasRemoteAudio(m) ? m.audioUrl : (per['audio'] ?? m.audioUrl),
+        videoUrl: per['video'] ?? m.videoUrl,
+        audioUrl: per['audio'] ?? m.audioUrl,
       );
     }).toList();
   }
@@ -587,25 +594,28 @@ class PoemsLocalDataSource extends BaseLocalDataSource {
         }
         // رابط مرفوع لصف الفيديو نفسه إن وُجد لاحقًا (نوع thumbnail له صف مستقل)
       } else {
-        final remote = row.remoteUrl;
-        if (remote != null && remote.startsWith('http')) {
-          ref = remote;
-        } else if (row.localPath != null &&
+        // محلي أولًا (أسرع + دون إنترنت)؛ غياب الملف → الرابط السحابي.
+        if (row.localPath != null &&
             row.localPath!.isNotEmpty &&
             await MediaStorageService.localRefExists(row.localPath)) {
           ref = MediaStorageService.stripFileScheme(row.localPath!);
+        } else {
+          final remote = row.remoteUrl;
+          if (remote != null && remote.startsWith('http')) {
+            ref = remote;
+          }
         }
       }
-      // الأحدث يغلّب الأقدم، لكن رابطًا سحابيًا محفوظًا لا يُستبدل
-      // بمسار محلي أقدم يُفلتر من العرض أولًا.
+      // الصفوف مرتبة تصاعديًا زمنيًا — محلي يفوز على سحابي، والأحدث يفوز.
       if (ref == null) continue;
       final existing = best[row.poemId];
-      if (existing != null &&
-          existing.startsWith('http') &&
-          !ref.startsWith('http')) {
-        continue;
+      if (existing == null) {
+        best[row.poemId] = ref;
+      } else if (!ref.startsWith('http')) {
+        best[row.poemId] = ref;
+      } else if (existing.startsWith('http')) {
+        best[row.poemId] = ref;
       }
-      best[row.poemId] = ref;
     }
     return models.map((m) {
       final t = best[m.id];
@@ -637,25 +647,72 @@ class PoemsLocalDataSource extends BaseLocalDataSource {
     }).toList();
   }
 
-  /// إدراج صف `thumbnail` مرفوع لوسائط قصيدة — يربط الصورة المصغرة
-  /// بالقصيدة (لدورة الحذف/الاستعادة وللكشف المحلي دون اتصال). لا يُستدعى
-  /// إلا بعد نجاح رفع المصغر إلى التخزين السحابي.
+  /// إسقاط صفوف وسائط مفردة (فيديو/صوت/موسيقى/غلاف) لقصيدة — لمسار
+  /// «إزالة الوسيط» في شاشة التعديل وحذف القصيدة: يحذف الصفوف ويُزيل
+  /// ملفاتها الدائمة داخل qased_media (نسختنا فقط).
+  Future<void> clearUploadedMedia(
+    String poemId, {
+    List<String> types = const ['video', 'audio', 'music', 'thumbnail'],
+  }) async {
+    final rows = await (db.select(db.poemMedia)
+          ..where((m) =>
+              m.poemId.equals(poemId) & m.mediaType.isIn(types)))
+        .get();
+    for (final row in rows) {
+      await MediaStorageService.deleteDurableIfOurs(row.localPath);
+      await MediaStorageService.deleteDurableIfOurs(row.thumbnailPath);
+    }
+    await (db.delete(db.poemMedia)
+          ..where((m) =>
+              m.poemId.equals(poemId) & m.mediaType.isIn(types)))
+        .go();
+  }
+
+  /// تسجيل غلاف/مصغرة **مرفوع** لقصيدة — يربط المصغرة بالقصيدة ويستبدل
+  /// أي أغلفة قديمة لها بالكامل: صفوف `thumbnail` القديمة لهذه القصيدة
+  /// تُحذف (ولا مسارات قديمة في العرض)، وملفاتها المقيمة داخل
+  /// qased_media تُزال (نسخنا نحن — لا ملفات المستخدم). النتيجة: غلاف
+  /// واحد فعّال لكل قصيدة — الأحدث دائمًا.
   Future<void> attachThumbnailRow({
     required String poemId,
     required String localPath,
     required String remoteUrl,
   }) async {
     final now = DateTime.now().millisecondsSinceEpoch;
-    await db.into(db.poemMedia).insert(PoemMediaCompanion.insert(
-          id: BaseLocalDataSource.newId(),
-          poemId: poemId,
-          localPath: Value(localPath),
-          remoteUrl: Value(remoteUrl),
-          mediaType: 'thumbnail',
-          uploadStatus: const Value('uploaded'),
-          createdAt: now,
-          updatedAt: now,
-        ));
+    await db.transaction(() async {
+      final stale = await (db.select(db.poemMedia)
+            ..where((m) =>
+                m.poemId.equals(poemId) &
+                m.mediaType.equals('thumbnail')))
+          .get();
+      for (final row in stale) {
+        final p = row.localPath;
+        if (p != null &&
+            p.contains('qased_media') &&
+            p != localPath) {
+          // فيديو/غلاف قديم لم يعد مستخدمًا — احذف نسخة التخزين المحلية
+          try {
+            final f = File(p);
+            if (await f.exists()) await f.delete();
+          } catch (_) {}
+        }
+      }
+      await (db.delete(db.poemMedia)
+            ..where((m) =>
+                m.poemId.equals(poemId) &
+                m.mediaType.equals('thumbnail')))
+          .go();
+      await db.into(db.poemMedia).insert(PoemMediaCompanion.insert(
+            id: BaseLocalDataSource.newId(),
+            poemId: poemId,
+            localPath: Value(localPath),
+            remoteUrl: Value(remoteUrl),
+            mediaType: 'thumbnail',
+            uploadStatus: const Value('uploaded'),
+            createdAt: now,
+            updatedAt: now,
+          ));
+    });
   }
 
   /// مطابقة صفوف الصور المرفوعة مع poem.images (داخل معاملة الكتابة):
@@ -675,6 +732,9 @@ class PoemsLocalDataSource extends BaseLocalDataSource {
     for (final row in existing) {
       final url = row.remoteUrl;
       if (url == null || !wantedSet.contains(url) || keptByUrl.containsKey(url)) {
+        // لا يكفي حذف الصف — إن كانت له نسخة دائمة داخل qased_media فهي
+        // نسختنا؛ احذفها حتى لا تتراكم وسائط يتيمة على القرص.
+        await MediaStorageService.deleteDurableIfOurs(row.localPath);
         await (db.delete(db.poemMedia)..where((m) => m.id.equals(row.id))).go();
       } else {
         keptByUrl[url] = row;

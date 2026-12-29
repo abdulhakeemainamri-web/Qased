@@ -106,3 +106,11 @@
 - **F13**: حارس `_saneRatio` [0.25..4.5] في `_displayRatio` و`_shell`.
 - **F14**: مشغّل التنزيلات يقرأ نسبة الملف (orientation-aware) لكل ملف محلي بدل 16/9 + نسبة خام.
 - **لم يُشغَّل Flutter**؛ المستخدم لم يشغّل الجولات السابقة بعد — التشوه المبلّغ قد يكون أيضًا من بناء قديم. يلزم `flutter run --profile` على الفرع الحالي.
+
+## 1ز) جولة «تدقيق منظومة الفيديو/الرفع/التخزين» (2026-12-29) — كود جديد لم يُشغَّل
+- **F23 (حرجة):** حذف كائنات التخزين المستبدلة في شاشة التعديل كان يقارن الروابط الموقّعة (تتغير مع الصلاحية) بدل مسار الكائن — كان سيمسح فيديو/صوت المنشور الحالي بعد كل استبدال. أُصلح بالمقارنة بمسار الكائن على الجانبين.
+- **جديد:** `MediaUploadManager.recordUploaded` (تسجيل الرفع المباشر خارج الطابور) + `_uploadDeferredCover` (drain يرفع غلاف الفيديو المؤجل دائمًا) + `_retireUploadedCovers` + `_attachUrlToPoem(..., clearVideoThumbnail:)`؛ `PoemsLocalDataSource.clearUploadedMedia`؛ `MediaStorageService.deleteDurableIfOurs`/`deletePoemSubtree`؛ علم عابر `videoThumbnailCleared` (fromJson/toSyncJson/copyWith) يُستهلك في `poemUpdateFields` (مسح صريح لغلاف الفيديو على الخادم).
+- **معدّل:** `create_poem_screen.dart` (إزالة مصغرات الصور الخلفية F21؛ صور durable-first F22؛ recordUploaded للصور/الفيديو/الغلاف/الصوت؛ الغلاف يفشل بشفافية ويُجدول F16؛ `attachVideoMediaMeta` مُنتظَر F3) · `edit_poem_screen.dart` (نفس دلالات recordUploaded + الغلاف + clearUploadedMedia عند الإزالة + `videoThumbnailCleared` عند فشل غلاف بديل + `oldUrls` تشمل غلاف الفيديو القديم) · `poems_local_data_source.dart` (استبدال الغلاف F18؛ قراءة محلية أولًا للصور/الفيديو/الصوت/الغلاف؛ حذف ملفات الصور المستبدلة) · `media_upload_manager.dart` (F15/F17) · `supabase_row_mappers.dart` (F19) · `poem_management_service.dart` (F20: حذف كامل للوسائط عند حذف المنشور) · `poems_repository.dart` (تفويض `clearUploadedMedia`) · `entity_mappers.dart` (تسلسل العلم).
+- **لم يُشغَّل Dart/Flutter** — يلزم: `flutter analyze` ← `flutter test test/publishing test/data` ← بروتوكول §2 (P1..P13) + سكربت التحقق من التخزين/الحذف عند المستخدم.
+- 0005 و0008 **لا تزالان غير مطبقتين** (قرار المستخدم) — لا يدّعي هذا التقرير تطبيقهما.
+- تغييرات هذه الجولة تصحيحية-داخلية؛ لا ملفات migration ولا جداول جديدة ولا خدمات بديلة.

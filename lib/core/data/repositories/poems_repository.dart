@@ -76,6 +76,14 @@ class PoemsRepository extends BaseRepository {
         remoteUrl: remoteUrl,
       );
 
+  /// إسقاط وسائط قصيدة مفردة محليًا (عند إزالة الوسيط أو حذف المنشور) —
+  /// يحذف صفوف poem_media وملفات qased_media المرتبطة (لا ملفات المستخدم).
+  Future<void> clearUploadedMedia(
+    String poemId, {
+    List<String> types = const ['video', 'audio', 'music', 'thumbnail'],
+  }) =>
+      local.clearUploadedMedia(poemId, types: types);
+
   /// إدراج/تحديث أبعاد فيديو قصيدة (جدول خام poem_media_meta) —
   /// تفويض للمحلي؛ لا يُسقط النشر إن فشل.
   Future<void> attachVideoMediaMeta({

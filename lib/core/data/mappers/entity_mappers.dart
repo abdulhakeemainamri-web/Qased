@@ -84,6 +84,7 @@ extension PoemModelMapper on PoemModel {
         'videoHeight': videoHeight,
         'videoDurationMs': videoDurationMs,
         'videoThumbnail': videoThumbnail,
+        'videoThumbnailCleared': videoThumbnailCleared ?? false,
         'images': images,
         'tags': tags,
         'createdAt': createdAt.toIso8601String(),

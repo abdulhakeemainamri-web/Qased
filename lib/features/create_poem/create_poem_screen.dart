@@ -142,27 +142,6 @@ class _CreatePoemScreenState extends State<CreatePoemScreen> {
     }
   }
 
-  /// مصغرات الصور — تُولَّد في isolate منفصل بعد حفظ القصيدة محليًا
-  /// وتُسجَّل في طابور الرفع كـ'thumbnail' (SHA-256 يمنع التكرار).
-  /// نار-وانسى: لا تحجب مسار النشر؛ الفشل صامت ومقصود.
-  Future<void> _generatePhotoThumbnailsInBackground(String poemId) async {
-    for (final file in _imageFiles) {
-      try {
-        final thumb = await ImageThumbnailService.instance
-            .generateThumbnail(file, poemId: poemId);
-        if (thumb == null) continue;
-        await ServiceLocator.instance.mediaUploadManager.enqueue(
-          poemId: poemId,
-          localPath: thumb.path,
-          mediaType: 'thumbnail',
-          fileSize: await thumb.length(),
-        );
-      } catch (e) {
-        _logger.info('⚠️ Photo thumbnail failed for ${file.path}: $e');
-      }
-    }
-  }
-
   /// صورة مصغرة دائمة للفيديو (نفس الملف المحلي بعد نسخة durable) —
   /// يُرجع المسار أو null عند الفشل دون مقاطعة النشر.
   Future<String?> _prepareVideoThumbnail(String videoPath, String poemId,
@@ -1086,9 +1065,6 @@ class _CreatePoemScreenState extends State<CreatePoemScreen> {
       );
       await locator.poemsRepository.createPoem(basePoem);
 
-      // مصغرات الصور في الخلفية (لا تحجب الحفظ/الرفع)
-      unawaited(_generatePhotoThumbnailsInBackground(poemId).catchError((_) {}));
-
       // 2) الصور — رفع مباشر بتقدم حقيقي؛ الفشل يُرحَّل لمدير الرفع
       for (var i = 0; i < _imageFiles.length; i++) {
         if (cancelToken.isCancelled) {
@@ -1097,12 +1073,19 @@ class _CreatePoemScreenState extends State<CreatePoemScreen> {
         final file = _imageFiles[i];
         stage('رفع الصور (${i + 1}/${_imageFiles.length})…',
             0.05 + 0.5 * (i / _imageFiles.length));
+        // نسخة دائمة أولًا — مسار المنتقي المؤقت قد يُمسح قبل/أثناء
+        // الرفع؛ وحفظ المنشور بلا وسائط مفقودة يبدأ من ملف موجود فعلًا.
+        final durableImg = await _durableCopy(file, poemId, 'image');
+        if (!await durableImg.exists()) {
+          failures.add('صورة');
+          continue;
+        }
         try {
           final url = await storage.upload(
-            file: file,
+            file: durableImg,
             folder: 'media/image/$poemId',
             stableName:
-                '${poemId}_img${i}_${file.path.split('/').last}',
+                '${poemId}_img${i}_${durableImg.path.split('/').last}',
             cancelToken: cancelToken,
             onProgress: (p) => stage(
                 'رفع الصور (${i + 1}/${_imageFiles.length})…',
@@ -1110,16 +1093,22 @@ class _CreatePoemScreenState extends State<CreatePoemScreen> {
           );
           imageUrls.add(url);
           uploadedImageIndexes.add(i);
+          await locator.mediaUploadManager.recordUploaded(
+            poemId: poemId,
+            mediaType: 'image',
+            localPath: durableImg.path,
+            remoteUrl: url,
+            fileSize: await durableImg.length(),
+          );
         } on StorageUploadCancelledException {
           rethrow;
         } catch (e) {
           failures.add('صورة');
-          final durable = await _durableCopy(file, poemId, 'image');
           await locator.mediaUploadManager.enqueue(
             poemId: poemId,
-            localPath: durable.path,
+            localPath: durableImg.path,
             mediaType: 'image',
-            fileSize: await durable.length(),
+            fileSize: await durableImg.length(),
           );
         }
       }
@@ -1136,15 +1125,18 @@ class _CreatePoemScreenState extends State<CreatePoemScreen> {
           poemId: poemId,
         );
         // أبعاد/نسبة الفيديو للتغذية — كتابة محلية idempotent؛ الفشل
-        // لا يؤثر على الرفع ولا على النشر.
-        unawaited(locator.poemsRepository.attachVideoMediaMeta(
-          poemId: poemId,
-          width: _videoWidth,
-          height: _videoHeight,
-          aspectRatio: _videoAspectRatio,
-          durationMs: _videoDurationMs,
-          fileSizeBytes: _videoFileSizeBytes,
-        ));
+        // لا يؤثر على الرفع ولا على النشر. ننتظرها فعليًا (قصيرة) كيلا
+        // تُبنى حمولة المزامنة قبل توفر الأبعاد في poem_media_meta.
+        try {
+          await locator.poemsRepository.attachVideoMediaMeta(
+            poemId: poemId,
+            width: _videoWidth,
+            height: _videoHeight,
+            aspectRatio: _videoAspectRatio,
+            durationMs: _videoDurationMs,
+            fileSizeBytes: _videoFileSizeBytes,
+          );
+        } catch (_) {}
         stage('رفع الفيديو…', 0.58);
         try {
           final ext = MediaLimits.extensionOf(file.path);
@@ -1155,8 +1147,17 @@ class _CreatePoemScreenState extends State<CreatePoemScreen> {
             cancelToken: cancelToken,
             onProgress: (p) => stage('رفع الفيديو…', 0.58 + 0.3 * p),
           );
+          await locator.mediaUploadManager.recordUploaded(
+            poemId: poemId,
+            mediaType: 'video',
+            localPath: file.path,
+            remoteUrl: videoUrl,
+            thumbnailPath: _videoCoverPath,
+            fileSize: await file.length(),
+          );
+          String? durableThumbPath;
           try {
-            final durableThumbPath = await _prepareVideoThumbnail(file.path, poemId, preferred: _videoCoverPath);
+            durableThumbPath = await _prepareVideoThumbnail(file.path, poemId, preferred: _videoCoverPath);
             if (durableThumbPath != null && !cancelToken.isCancelled) {
               final thumbUrl = await storage.upload(
                 file: File(durableThumbPath),
@@ -1166,16 +1167,42 @@ class _CreatePoemScreenState extends State<CreatePoemScreen> {
                 cancelToken: cancelToken,
               );
               videoThumbUrl = thumbUrl;
-              // ربط المصغر بالقصيدة محليًا: صف poem_media(thumbnail)
-              // فتصفير الحذف/الاستعادة يعمل ويبقى مرجعًا محليًا
-              await locator.poemsRepository.attachThumbnailRow(
+              // تسجيل الغلاف المرفوع — يستبدل أي غلاف سابق لنفس القصيدة
+              // محليًا (صفوف + ملفات) وتبقى الاستمرارية صحيحة بلا مراجع
+              // قديمة اختلطت بالفيديو الجديد.
+              await locator.mediaUploadManager.recordUploaded(
                 poemId: poemId,
+                mediaType: 'thumbnail',
                 localPath: durableThumbPath,
                 remoteUrl: thumbUrl,
+                fileSize: await File(durableThumbPath).length(),
               );
             }
-          } catch (_) {
-            // الصورة المصغرة تحسين اختياري — لا يحجب النشر
+          } catch (e) {
+            // لا صمت: الغلاف يُسجَّل بانتظار الرفع حتى يلحق الفيديو
+            // المرفوع — وإلا بقي الفيديو بلا غلاف سحابي بعد الاستبدال.
+            _logger.info('⚠️ Cover upload failed ($e) — queued for retry');
+            failures.add('الغلاف');
+            try {
+              // إن وُجد الغلاف الدائم الذي فشل رفعه: أعِد استخدامه؛
+              // وإلا ولّد غلافًا من الفيديو نفسه.
+              var coverToQueue = durableThumbPath;
+              if (coverToQueue == null ||
+                  !await File(coverToQueue).exists()) {
+                coverToQueue = await _prepareVideoThumbnail(
+                    file.path, poemId,
+                    preferred: _videoCoverPath);
+              }
+              if (coverToQueue != null && await File(coverToQueue).exists()) {
+                await locator.mediaUploadManager.enqueue(
+                  poemId: poemId,
+                  localPath: coverToQueue,
+                  mediaType: 'thumbnail',
+                );
+              }
+            } catch (queueError) {
+              _logger.info('⚠️ Cover queue failed: $queueError');
+            }
           }
         } on StorageUploadCancelledException {
           rethrow;
@@ -1212,6 +1239,13 @@ class _CreatePoemScreenState extends State<CreatePoemScreen> {
             cancelToken: cancelToken,
             onProgress: (p) =>
                 stage('رفع التسجيل الصوتي…', 0.9 + 0.08 * p),
+          );
+          await locator.mediaUploadManager.recordUploaded(
+            poemId: poemId,
+            mediaType: 'audio',
+            localPath: file.path,
+            remoteUrl: audioUrl,
+            fileSize: await file.length(),
           );
         } on StorageUploadCancelledException {
           rethrow;
