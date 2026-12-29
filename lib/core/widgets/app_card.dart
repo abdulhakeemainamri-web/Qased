@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import '../theme/app_semantic_colors.dart';
+import '../theme/app_design_tokens.dart';
 
 class AppCard extends StatelessWidget {
   final Widget child;
@@ -16,7 +17,7 @@ class AppCard extends StatelessWidget {
     required this.child,
     this.padding = const EdgeInsets.all(16),
     this.backgroundColor,
-    this.borderRadius = 18,
+    this.borderRadius = AppRadius.lg,
     this.shadow,
     this.onTap,
     this.isClickable = false,

@@ -155,6 +155,7 @@ class AuthService {
     String? country,
     String? avatar,
     List<String>? poeticSchools,
+    String? username,
   }) async {
     try {
       final updates = <String, dynamic>{};
@@ -164,6 +165,10 @@ class AuthService {
       if (avatar != null) updates['avatar'] = avatar;
       if (poeticSchools != null) {
         updates['poetic_schools'] = _encodeSchools(poeticSchools);
+      }
+      if (username != null) {
+        // القيمة الفارغة تمسح الحقل؛ NULL مسموح (القيد UNIQUE: حسابات قديمة)
+        updates['username'] = username.trim().isEmpty ? null : username.trim();
       }
       if (updates.isEmpty) return;
       updates['updated_at'] = DateTime.now().millisecondsSinceEpoch;

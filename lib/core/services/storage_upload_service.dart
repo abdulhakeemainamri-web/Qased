@@ -215,12 +215,17 @@ class StorageUploadService {
     return (await deleteObjects([path])) > 0;
   }
 
-  /// صورة الملف الشخصي — اسم ثابت لكل مستخدم (استبدال لا تراكم نسخ).
-  Future<String> uploadProfilePhoto(File imageFile, String userId) =>
-      upload(
-        file: imageFile,
-        folder: 'profile',
-        contentType: 'image/jpeg',
-        stableName: 'avatar.jpg',
-      );
+  /// صورة الملف الشخصي — مسار خاص بكل مستخدم واسم ثابت (استبدال لا
+  /// تراكم نسخ). الـ `userId` جزء صريح من المسار حتى لا يشارك مستخدمان
+  /// كائناً واحداً أبداً، والامتداد/Nوع من الملف الفعلي لا مفروضاً.
+  Future<String> uploadProfilePhoto(File imageFile, String userId) {
+    final ext = MediaLimits.extensionOf(imageFile.path);
+    const allowed = {'jpg', 'jpeg', 'png', 'webp'};
+    final safeExt = allowed.contains(ext) ? ext : 'jpg';
+    return upload(
+      file: imageFile,
+      folder: 'profile/$userId',
+      stableName: 'avatar.$safeExt',
+    );
+  }
 }

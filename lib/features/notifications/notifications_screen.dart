@@ -4,7 +4,12 @@ import 'package:timeago/timeago.dart' as timeago;
 import 'package:provider/provider.dart';
 import '../../core/theme/app_semantic_colors.dart';
 import '../../core/services/notification_service.dart';
+import '../../core/navigation/profile_navigation.dart';
+import '../../core/data/di/service_locator.dart';
+import '../../core/models/poem_source.dart';
+import '../poem_details/poem_details_screen.dart';
 import '../../core/providers/auth_provider.dart';
+import 'package:qased/core/widgets/user_avatar.dart';
 import 'package:qased/core/services/app_logger.dart';
 
 class NotificationsScreen extends StatefulWidget {
@@ -66,6 +71,51 @@ class _NotificationsScreenState extends State<NotificationsScreen> {
     setState(() {
       unreadCount = notifications.where((n) => !n.isRead).length;
     });
+  }
+
+  /// النقر على الإشعار يحدده كمقروء **وينتقل لهدفه**:
+  /// follow ⇒ الملف الشخصي للمرسل؛ like/comment ⇒ تفاصيل القصيدة المرتبطة.
+  void _handleTap(AppNotification notification) {
+    _markAsRead(notification);
+    if (notification.type == NotificationType.follow &&
+        notification.userId != null &&
+        notification.userId!.isNotEmpty) {
+      openProfile(context, notification.userId!);
+      return;
+    }
+    final poemId = notification.relatedPoemId;
+    if ((notification.type == NotificationType.like ||
+            notification.type == NotificationType.comment ||
+            notification.type == NotificationType.mention ||
+            notification.type == NotificationType.share) &&
+        poemId != null &&
+        poemId.isNotEmpty) {
+      _openPoem(poemId);
+    }
+  }
+
+  Future<void> _openPoem(String poemId) async {
+    try {
+      final poem = await ServiceLocator.instance.poemsRepository.getPoem(poemId);
+      if (!mounted) return;
+      if (poem == null) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(content: Text('القصيدة لم تعد متاحة')),
+        );
+        return;
+      }
+      Navigator.push(
+        context,
+        MaterialPageRoute(
+          builder: (_) => PoemDetailsScreen(poem: PoemModelSource(poem)),
+        ),
+      );
+    } catch (_) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('تعذر فتح القصيدة — تحقق من الاتصال')),
+      );
+    }
   }
 
   void _markAllAsRead() {
@@ -272,7 +322,7 @@ class _NotificationsScreenState extends State<NotificationsScreen> {
     return Builder(
       builder: (context) {
         return InkWell(
-          onTap: () => _markAsRead(notification),
+          onTap: () => _handleTap(notification),
           child: Container(
             margin: const EdgeInsets.symmetric(horizontal: 16, vertical: 6),
             padding: const EdgeInsets.all(12),
@@ -297,9 +347,11 @@ class _NotificationsScreenState extends State<NotificationsScreen> {
                 Stack(
                   children: [
                     if (notification.imageUrl != null)
-                      CircleAvatar(
+                      UserAvatar(
                         radius: 28,
-                        backgroundImage: NetworkImage(notification.imageUrl!),
+                        imageRef: notification.imageUrl,
+                        name: notification.title,
+                        userId: notification.userId,
                       )
                     else
                       CircleAvatar(

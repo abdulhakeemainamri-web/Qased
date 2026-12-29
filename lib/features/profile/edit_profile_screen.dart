@@ -6,10 +6,12 @@ import 'package:animate_do/animate_do.dart';
 import 'package:provider/provider.dart';
 import '../../core/theme/app_semantic_colors.dart';
 import '../../core/models/user_model.dart';
+import '../../core/services/media_storage_service.dart';
 import '../../core/services/storage_upload_service.dart';
 import '../../core/providers/auth_provider.dart';
 import '../../core/widgets/offline_indicator.dart';
-import '../../core/utils/image_helper.dart';
+import '../../core/widgets/user_avatar.dart';
+import '../../core/data/di/service_locator.dart';
 
 class EditProfileScreen extends StatefulWidget {
   final UserModel user;
@@ -22,6 +24,7 @@ class EditProfileScreen extends StatefulWidget {
 
 class _EditProfileScreenState extends State<EditProfileScreen> {
   late TextEditingController _nameController;
+  late TextEditingController _usernameController;
   late TextEditingController _bioController;
   late TextEditingController _countryController;
   late TextEditingController _schoolsController;
@@ -39,6 +42,8 @@ class _EditProfileScreenState extends State<EditProfileScreen> {
     super.initState();
     _storageUploadService = StorageUploadService();
     _nameController = TextEditingController(text: widget.user.name);
+    _usernameController =
+        TextEditingController(text: widget.user.username ?? '');
     _bioController = TextEditingController(text: widget.user.bio);
     _countryController = TextEditingController(text: widget.user.country);
     _schoolsController = TextEditingController(
@@ -49,6 +54,7 @@ class _EditProfileScreenState extends State<EditProfileScreen> {
   @override
   void dispose() {
     _nameController.dispose();
+    _usernameController.dispose();
     _bioController.dispose();
     _countryController.dispose();
     _schoolsController.dispose();
@@ -61,11 +67,21 @@ class _EditProfileScreenState extends State<EditProfileScreen> {
         source: ImageSource.gallery,
         maxWidth: 500,
         maxHeight: 500,
+        imageQuality: 85,
       );
 
       if (pickedFile != null) {
+        // نسخة دائمة خاصة بالمستخدم: تعمل المعاينة والحفظ دون اتصال،
+        // ولا تعتمد على كاش المنتقي المؤقت ولا على رابط سحابي.
+        final durable = await MediaStorageService.instance.importFile(
+          File(pickedFile.path),
+          kind: 'avatar',
+          userId: widget.user.id,
+          fileName: 'avatar.jpg',
+        );
+        if (!mounted) return;
         setState(() {
-          _selectedImage = File(pickedFile.path);
+          _selectedImage = durable;
           _errorMessage = null;
         });
         HapticFeedback.lightImpact();
@@ -77,11 +93,37 @@ class _EditProfileScreenState extends State<EditProfileScreen> {
     }
   }
 
+  /// تنسيق اسم المستخدم: ٣–٢٠ حرفًا (حروف/أرقام/_/.) — يدعم العربية.
+  static final RegExp _usernamePattern =
+      RegExp(r'^[\p{L}\p{N}_.]{3,20}$', unicode: true);
+
+  String? _usernameFormatError(String value) {
+    if (value.isEmpty) return null; // الحقل اختياري — الفارغ يعني «بدون تغيير»
+    if (!_usernamePattern.hasMatch(value)) {
+      return 'اسم المستخدم: 3–20 حرفًا من الحروف أو الأرقام أو _ أو . فقط';
+    }
+    if (value.startsWith('.') || value.endsWith('.') ||
+        value.startsWith('_') || value.endsWith('_')) {
+      return 'لا يبدأ/ينتهي باسم المستخدم بنقطة أو شرطة سفلية';
+    }
+    if (value.contains('..') || value.contains('__')) {
+      return 'لا يُسمح بتكرار النقطة أو الشرطة السفلية متتاليتين';
+    }
+    return null;
+  }
+
   Future<void> _saveProfile() async {
     if (_nameController.text.isEmpty) {
       setState(() {
         _errorMessage = 'الاسم لا يمكن أن يكون فارغاً';
       });
+      return;
+    }
+
+    final username = _usernameController.text.trim();
+    final formatError = _usernameFormatError(username);
+    if (formatError != null) {
+      setState(() => _errorMessage = formatError);
       return;
     }
 
@@ -99,38 +141,48 @@ class _EditProfileScreenState extends State<EditProfileScreen> {
         throw Exception('لم يتم تسجيل الدخول');
       }
 
+      // تفرد اسم المستخدم — محلي أولًا ثم سحابي (best-effort) قبل الحفظ
+      final currentUsername = widget.user.username ?? '';
+      if (username.isNotEmpty &&
+          username.toLowerCase() != currentUsername.toLowerCase()) {
+        final repo = ServiceLocator.instance.usersRepository;
+        final taken = await repo.isUsernameTaken(username, userId);
+        if (taken) {
+          throw Exception('اسم المستخدم «$username» مستخدم بالفعل — اختر غيره');
+        }
+      }
+
       String? avatarUrl = widget.user.avatar;
 
       if (_selectedImage != null) {
-        if (authProvider.status == AuthStatus.localOnly) {
-          // حساب محلي — لا وجود له في السحابة: الصورة تبقى الحالية
-          setState(() {
-            _errorMessage =
-                'الحساب محلي على الجهاز — رفع الصورة إلى السحابة غير متاح. '
-                'سيتم الاحتفاظ بالصورة الحالية.';
-          });
-          avatarUrl = widget.user.avatar;
-        } else if (authProvider.isOnline) {
+        // المحلية الدائمة أولاً (تظهر فوراً دون اتصال)، ثم الرفع عند التوفر:
+        // عند الانقطاع/الحساب المحلي يبقى المسار المحلي في سجل المستخدم
+        // معلّقاً للمزامنة — لا تُستبدل الصورة الجديدة بالقديمة أبداً.
+        final localAvatar = await MediaStorageService.instance.importFile(
+          _selectedImage!,
+          kind: 'avatar',
+          userId: userId,
+          fileName: 'avatar.jpg',
+        );
+        avatarUrl = localAvatar.path;
+        if (authProvider.status != AuthStatus.localOnly &&
+            authProvider.isOnline) {
           try {
             avatarUrl = await _storageUploadService.uploadProfilePhoto(
-              _selectedImage!,
+              localAvatar,
               userId,
             );
           } catch (e) {
-            // إذا فشل الرفع، احتفظ بالصورة القديمة وأظهر تحذير
             setState(() {
               _errorMessage =
-                  'فشل رفع الصورة: $e. سيتم الاحتفاظ بالصورة القديمة.';
+                  'حُفظت الصورة على جهازك وستُزامن عند عودة الاتصال.';
             });
-            avatarUrl = widget.user.avatar; // احتفظ بالقديمة
           }
         } else {
-          // في وضع عدم الاتصال، احتفظ بالصورة القديمة وأظهر رسالة
           setState(() {
             _errorMessage =
-                'لا يمكن تحديث الصورة بدون اتصال بالإنترنت. سيتم الاحتفاظ بالصورة القديمة.';
+                'حُفظت الصورة على جهازك وستُزامن عند عودة الاتصال.';
           });
-          avatarUrl = widget.user.avatar;
         }
       }
 
@@ -146,6 +198,7 @@ class _EditProfileScreenState extends State<EditProfileScreen> {
         country: _countryController.text,
         avatar: avatarUrl,
         poeticSchools: schools,
+        username: username.isEmpty ? null : username,
       );
 
       if (!success) {
@@ -237,24 +290,13 @@ class _EditProfileScreenState extends State<EditProfileScreen> {
                                   ),
                                 ],
                               ),
-                              child: CircleAvatar(
+                              child: UserAvatar(
                                 radius: 70,
-                                backgroundColor: context.secondaryBackground,
-                                backgroundImage: _selectedImage != null
-                                    ? FileImage(_selectedImage!)
-                                    : ImageHelper.getImageProvider(
-                                        widget.user.avatar),
-                                child: _selectedImage == null &&
-                                        (widget.user.avatar.isEmpty ||
-                                            !ImageHelper.isValidImageUrl(
-                                                widget.user.avatar))
-                                    ? Icon(
-                                        Icons.person,
-                                        size: 80,
-                                        color: context.iconColor
-                                            .withValues(alpha: 0.4),
-                                      )
-                                    : null,
+                                imageRef: _selectedImage != null
+                                    ? _selectedImage!.path
+                                    : widget.user.avatar,
+                                name: widget.user.name,
+                                userId: widget.user.id,
                               ),
                             ),
                           ),
@@ -303,6 +345,16 @@ class _EditProfileScreenState extends State<EditProfileScreen> {
                   label: 'الاسم',
                   icon: Icons.person_outline,
                   hint: 'ادخل اسمك الكامل',
+                ),
+              ),
+              const SizedBox(height: 16),
+              FadeInUp(
+                delay: const Duration(milliseconds: 125),
+                child: _buildTextField(
+                  controller: _usernameController,
+                  label: 'اسم المستخدم (اختياري)',
+                  icon: Icons.alternate_email,
+                  hint: 'مثال: nawwar_poet — 3–20 حرفًا',
                 ),
               ),
               const SizedBox(height: 16),

@@ -1,4 +1,7 @@
+
+import 'package:qased/core/widgets/user_avatar.dart';
 import 'package:flutter/material.dart';
+import '../../core/navigation/profile_navigation.dart';
 import 'package:provider/provider.dart';
 import 'package:timeago/timeago.dart' as timeago;
 import '../../core/models/poem_model.dart';
@@ -265,23 +268,33 @@ class _CommentsScreenState extends State<CommentsScreen> {
           // رأس التعليق (صورة واسم المستخدم)
           Row(
             children: [
-              CircleAvatar(
-                radius: 24,
-                backgroundColor: context.avatarBackgroundColor,
-                backgroundImage: NetworkImage(comment.getValidAvatarUrl()),
+              GestureDetector(
+                onTap: () => openProfile(context, comment.userId),
+                child: UserAvatar(
+                  radius: 24,
+                  imageRef: comment.getValidAvatarUrl(),
+                  name: comment.userName,
+                  userId: comment.userId,
+                ),
               ),
               const SizedBox(width: 12),
               Expanded(
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    Text(
-                      comment.userName,
-                      style: TextStyle(
-                        fontFamily: 'Cairo',
-                        fontSize: 14,
-                        fontWeight: FontWeight.bold,
-                        color: context.primaryText,
+                    GestureDetector(
+                      onTap: () => openProfile(context, comment.userId),
+                      child: Text(
+                        comment.userName,
+                        style: TextStyle(
+                          fontFamily: 'Cairo',
+                          fontSize: 14,
+                          fontWeight: FontWeight.bold,
+                          color: context.primaryText,
+                          decoration: TextDecoration.underline,
+                          decorationColor:
+                              context.secondaryText.withValues(alpha: 0.4),
+                        ),
                       ),
                     ),
                     Text(

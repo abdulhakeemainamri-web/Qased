@@ -10,12 +10,12 @@ import '../providers/interactions_provider.dart';
 import '../theme/app_semantic_colors.dart';
 import '../services/poem_management_service.dart';
 import '../services/share_service.dart';
-import '../utils/image_helper.dart';
 import '../../features/poem_details/poem_details_screen.dart';
 import 'app_card.dart';
 import 'audio_player_widget.dart';
 import 'post_media_gallery.dart';
 import 'video_player_widget.dart';
+import 'user_avatar.dart';
 
 /// بطاقة منشور موحّدة (إعادة تصميم البطاقات v2).
 ///
@@ -39,6 +39,10 @@ class PostCard extends StatefulWidget {
   /// النقر على البطاقة. الافتراضي: فتح صفحة تفاصيل القصيدة.
   final VoidCallback? onTap;
 
+  /// طلب تشغيل تلقائي (تفعّله التغذية للبطاقة الأولى فقط) — يُتجاهل
+  /// فعليًا ما لم تسمح سياسة الوسائط (إعداد «التشغيل التلقائي»).
+  final bool autoplayVideo;
+
   /// زر التعليقات. الافتراضي: فتح صفحة التفاصيل (حيث التعليقات).
   final VoidCallback? onComment;
 
@@ -59,6 +63,7 @@ class PostCard extends StatefulWidget {
     super.key,
     required this.poem,
     this.onTap,
+    this.autoplayVideo = false,
     this.onComment,
     this.onAuthorTap,
     this.onReport,
@@ -141,7 +146,15 @@ class _PostCardState extends State<PostCard> {
 
     final media = <Widget>[
       if (poem.hasImages) PostMediaGallery(images: poem.images),
-      if (poem.hasVideo) VideoPlayerWidget(videoUrl: poem.videoUrl!),
+      if (poem.hasVideo)
+        VideoPlayerWidget(
+          videoUrl: poem.videoUrl!,
+          videoThumbnail: poem.videoThumbnail,
+          autoplay: widget.autoplayVideo,
+          downloadPoemId: poem.id,
+          downloadLabel: poem.title,
+          aspectRatio: poem.videoAspectRatio,
+        ),
       if (poem.hasAudio)
         AudioPlayerWidget(audioUrl: poem.audioUrl!, title: 'تلاوة صوتية'),
     ];
@@ -176,7 +189,10 @@ class _PostCardState extends State<PostCard> {
     final poem = widget.poem;
     final semantic = context.semanticColors;
     final theme = Theme.of(context);
-    final currentUserId = context.watch<AuthProvider>().currentUser?.id;
+    // select بدل watch: البطاقة تُعاد بناؤها فقط عند تغيّر المعرّف
+    // فعليًا، لا على كل إشعار من مزوّد المصادقة.
+    final currentUserId =
+        context.select<AuthProvider, String?>((a) => a.currentUser?.id);
     final isOwnPost = currentUserId != null && currentUserId == poem.poetId;
 
     final avatar = Container(
@@ -187,15 +203,11 @@ class _PostCardState extends State<PostCard> {
         border: Border.all(color: semantic.borderSubtle),
       ),
       child: ClipOval(
-        child: CircleAvatar(
+        child: UserAvatar(
           radius: 22,
-          backgroundColor: semantic.surfaceSubtle,
-          backgroundImage: ImageHelper.getImageProvider(poem.poetImage),
-          child: Icon(
-            Icons.person_outline,
-            size: 22,
-            color: semantic.iconSecondary,
-          ),
+          imageRef: poem.poetImage,
+          name: poem.poetName,
+          userId: poem.poetId,
         ),
       ),
     );
@@ -232,6 +244,32 @@ class _PostCardState extends State<PostCard> {
             color: semantic.textSecondary,
           ),
         ),
+        // حالة المزامنة الفعلية — لا يُدّعى "نُشر سحابيًا" والصف معلّق محليًا
+        if (isOwnPost &&
+            poem.syncStatus != null &&
+            poem.syncStatus != 'synced')
+          Padding(
+            padding: const EdgeInsets.only(top: 4),
+            child: Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Icon(Icons.cloud_upload_outlined,
+                    size: 13, color: semantic.iconSecondary),
+                const SizedBox(width: 4),
+                Flexible(
+                  child: Text(
+                    _syncStatusLabel(poem.syncStatus!),
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: theme.textTheme.labelSmall?.copyWith(
+                      color: semantic.iconSecondary,
+                      fontWeight: FontWeight.w600,
+                    ),
+                  ),
+                ),
+              ],
+            ),
+          ),
       ],
     );
 
@@ -260,11 +298,27 @@ class _PostCardState extends State<PostCard> {
     );
   }
 
+  /// تسمية حالة المزامنة الظاهرة لصاحب المنشور فقط.
+  String _syncStatusLabel(String status) {
+    switch (status) {
+      case 'pending':
+        return 'بانتظار المزامنة';
+      case 'uploading':
+        return 'جارٍ الرفع…';
+      case 'failed':
+        return 'فشلت المزامنة — ستُعاد تلقائيًا';
+      case 'conflict':
+        return 'تعارض — يتطلب مراجعة';
+      case 'local_only':
+        return 'محفوظ محليًا على جهازك';
+      default:
+        return 'بانتظار المزامنة';
+    }
+  }
+
   Widget _buildMenu(BuildContext context, {required bool isOwnPost}) {
     final semantic = context.semanticColors;
     final poem = widget.poem;
-    final isSaved =
-        context.read<InteractionsProvider>().isSaved(poem.id);
 
     PopupMenuItem<String> item(
       String value,
@@ -309,7 +363,10 @@ class _PostCardState extends State<PostCard> {
             widget.onReport?.call();
         }
       },
-      itemBuilder: (context) => [
+      // تُقرأ الحالة وقت فتح القائمة لا وقت بناء البطاقة — فلا تتقادم.
+      itemBuilder: (context) {
+        final isSaved = context.read<InteractionsProvider>().isSaved(poem.id);
+        return [
         item(
           'save',
           isSaved ? Icons.bookmark : Icons.bookmark_border,
@@ -325,7 +382,8 @@ class _PostCardState extends State<PostCard> {
         if (widget.onReport != null)
           item('report', Icons.flag_outlined, 'الإبلاغ عن المنشور',
               color: context.errorColor),
-      ],
+        ];
+      },
     );
   }
 
@@ -354,7 +412,8 @@ class _PostCardState extends State<PostCard> {
     return AnimatedSize(
       duration: const Duration(milliseconds: 220),
       curve: Curves.easeInOut,
-      alignment: Alignment.topRight,
+      // النمو رأسي بحت (العرض ثابت) — مرساة محايدة لا تنحاز للغة.
+      alignment: Alignment.topCenter,
       child: Text(
         widget.poem.content,
         maxLines: collapsed ? 4 : null,
@@ -374,22 +433,40 @@ class _PostCardState extends State<PostCard> {
     final semantic = context.semanticColors;
     return Align(
       alignment: AlignmentDirectional.centerStart,
-      child: TextButton(
-        onPressed: () {
-          HapticFeedback.lightImpact();
-          setState(() => _isExpanded = !_isExpanded);
-        },
-        style: TextButton.styleFrom(
-          padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 8),
-          minimumSize: const Size(0, 36),
-          tapTargetSize: MaterialTapTargetSize.shrinkWrap,
-        ),
-        child: Text(
-          _isExpanded ? 'عرض أقل' : 'عرض المزيد',
-          style: TextStyle(
-            fontSize: 13,
-            fontWeight: FontWeight.w600,
-            color: semantic.brandText,
+      child: Semantics(
+        button: true,
+        label: _isExpanded ? 'طي القصيدة' : 'عرض القصيدة كاملة',
+        child: TextButton(
+          onPressed: () {
+            HapticFeedback.lightImpact();
+            setState(() => _isExpanded = !_isExpanded);
+          },
+          style: TextButton.styleFrom(
+            padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 8),
+            minimumSize: const Size(0, 40),
+            tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+          ),
+          child: Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Text(
+                _isExpanded ? 'عرض أقل' : 'عرض المزيد',
+                style: TextStyle(
+                  fontSize: 13,
+                  fontWeight: FontWeight.w600,
+                  color: semantic.brandText,
+                ),
+              ),
+              const SizedBox(width: 2),
+              // مؤشر اتجاه يدور 180° — يتوقع المستخدم ما سيحدث قبل الضغط
+              AnimatedRotation(
+                duration: const Duration(milliseconds: 220),
+                curve: Curves.easeOutCubic,
+                turns: _isExpanded ? 0.5 : 0.0,
+                child: Icon(Icons.expand_more_rounded,
+                    size: 18, color: semantic.brandText),
+              ),
+            ],
           ),
         ),
       ),
@@ -432,25 +509,34 @@ class _PostCardState extends State<PostCard> {
     final semantic = context.semanticColors;
     final poem = widget.poem;
 
-    return Consumer<InteractionsProvider>(
-      builder: (context, interactions, _) {
+    return Selector<InteractionsProvider,
+            (bool, int, int, int, int, bool)>(
+      // إعادة البناء فقط عند تغيّر أرقام هذه القصيدة تحديدًا —
+      // لا على كل تفاعل في أي قصيدة أخرى.
+      selector: (context, i) => (
+        i.isLiked(poem.id),
+        i.getLikeCount(poem.id),
+        i.getCommentCount(poem.id),
+        i.getShareCount(poem.id),
+        i.getViewCount(poem.id),
+        i.isSaved(poem.id),
+      ),
+      builder: (context, snapshot, _) {
         final userId = context.read<AuthProvider>().currentUser?.id;
-        final isLiked = interactions.isLiked(poem.id);
-        final isSaved = interactions.isSaved(poem.id);
+        final (isLiked, likeCount, commentCount, shareCount, viewCountProvider, isSaved) =
+            snapshot;
 
         int shown(int providerCount, int fallback) =>
             providerCount > 0 ? providerCount : fallback;
 
-        final viewsCount =
-            shown(interactions.getViewCount(poem.id), poem.viewsCount);
+        final viewsCount = shown(viewCountProvider, poem.viewsCount);
 
         return Row(
           children: [
             Expanded(
               child: _ActionButton(
                 icon: isLiked ? Icons.favorite : Icons.favorite_border,
-                label: _formatCount(
-                    shown(interactions.getLikeCount(poem.id), poem.likesCount)),
+                label: _formatCount(shown(likeCount, poem.likesCount)),
                 activeColor: semantic.like,
                 isActive: isLiked,
                 semanticsLabel: isLiked ? 'إلغاء الإعجاب' : 'إعجاب',
@@ -460,8 +546,7 @@ class _PostCardState extends State<PostCard> {
             Expanded(
               child: _ActionButton(
                 icon: Icons.chat_bubble_outline,
-                label: _formatCount(shown(
-                    interactions.getCommentCount(poem.id), poem.commentsCount)),
+                label: _formatCount(shown(commentCount, poem.commentsCount)),
                 semanticsLabel: 'التعليقات',
                 onTap: () {
                   HapticFeedback.lightImpact();
@@ -476,8 +561,7 @@ class _PostCardState extends State<PostCard> {
             Expanded(
               child: _ActionButton(
                 icon: Icons.share_outlined,
-                label: _formatCount(shown(
-                    interactions.getShareCount(poem.id), poem.sharesCount)),
+                label: _formatCount(shown(shareCount, poem.sharesCount)),
                 semanticsLabel: 'مشاركة',
                 onTap: () => _handleShare(userId),
               ),

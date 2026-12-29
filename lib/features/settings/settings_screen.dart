@@ -7,6 +7,8 @@ import '../../core/providers/theme_provider.dart';
 import '../../core/providers/settings_provider.dart';
 import '../../core/providers/auth_provider.dart';
 import '../../core/widgets/app_logo.dart';
+import '../../core/services/video_autoplay_service.dart';
+import '../downloads/downloads_screen.dart';
 
 /// صفحة الإعدادات
 class SettingsScreen extends StatefulWidget {
@@ -254,6 +256,38 @@ class _SettingsScreenState extends State<SettingsScreen> {
 
                 const SizedBox(height: 32),
 
+                // قسم الوسائط
+                FadeInUp(
+                  duration: const Duration(milliseconds: 1250),
+                  child: _buildSectionTitle(
+                      'الوسائط', Icons.play_circle_outline_rounded),
+                ),
+                const SizedBox(height: 12),
+                FadeInUp(
+                  duration: const Duration(milliseconds: 1290),
+                  child: _buildAutoplayCard(),
+                ),
+                const SizedBox(height: 12),
+                FadeInUp(
+                  duration: const Duration(milliseconds: 1310),
+                  child: _buildSettingCard(
+                    icon: Icons.download_rounded,
+                    title: 'التنزيلات',
+                    subtitle: 'الفيديوهات المنزّلة لمشاهدتها دون إنترنت',
+                    onTap: () {
+                      HapticFeedback.selectionClick();
+                      Navigator.push(
+                        context,
+                        MaterialPageRoute(
+                          builder: (_) => const DownloadsScreen(),
+                        ),
+                      );
+                    },
+                  ),
+                ),
+
+                const SizedBox(height: 32),
+
                 // قسم التطبيق
                 FadeInUp(
                   duration: const Duration(milliseconds: 1300),
@@ -389,6 +423,97 @@ class _SettingsScreenState extends State<SettingsScreen> {
           ],
         );
       },
+    );
+  }
+
+  Widget _buildAutoplayCard() {
+    return StatefulBuilder(
+      builder: (context, setLocalState) {
+        return FutureBuilder<String>(
+          future: VideoAutoplayService.instance.current(),
+          builder: (context, snapshot) {
+            final policy =
+                snapshot.data ?? VideoAutoplayService.defaultPolicy;
+            final subtitle = policy == VideoAutoplayService.online
+                ? 'يعمل أول فيديو في التغذية تلقائيًا عند توفر الاتصال'
+                : policy == VideoAutoplayService.wifi
+                    ? 'يعمل أول فيديو في التغذية تلقائيًا على Wi-Fi فقط'
+                    : 'معطلة — الفيديو لا يبدأ إلا بنقرك';
+            return _buildSettingCard(
+              icon: Icons.smart_display_outlined,
+              title: 'التشغيل التلقائي للفيديو',
+              subtitle: subtitle,
+              onTap: () => _showAutoplayDialog(context, policy, setLocalState),
+            );
+          },
+        );
+      },
+    );
+  }
+
+  Future<void> _showAutoplayDialog(
+    BuildContext context,
+    String currentPolicy,
+    void Function(void Function()) setLocalState,
+  ) async {
+    final semantic = context.semanticColors;
+    var selected = currentPolicy;
+    await showDialog<void>(
+      context: context,
+      builder: (dialogContext) => StatefulBuilder(
+        builder: (dialogContext, setDialogState) => AlertDialog(
+          backgroundColor: semantic.cardSurface,
+          title: Text(
+            'التشغيل التلقائي للفيديو',
+            style: TextStyle(color: semantic.textPrimary, fontSize: 17),
+          ),
+          content: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              RadioListTile<String>(
+                value: VideoAutoplayService.disabled,
+                groupValue: selected,
+                onChanged: (v) => setDialogState(() => selected = v!),
+                title: const Text('معطلة (افتراضي)'),
+                subtitle: const Text('لا يستهلك الفيديو بيانات دون نقر'),
+                activeColor: semantic.brand,
+              ),
+              RadioListTile<String>(
+                value: VideoAutoplayService.online,
+                groupValue: selected,
+                onChanged: (v) => setDialogState(() => selected = v!),
+                title: const Text('عند توفر الاتصال'),
+                subtitle: const Text('يبدأ أول فيديو في التغذية تلقائيًا'),
+                activeColor: semantic.brand,
+              ),
+              RadioListTile<String>(
+                value: VideoAutoplayService.wifi,
+                groupValue: selected,
+                onChanged: (v) => setDialogState(() => selected = v!),
+                title: const Text('عند Wi-Fi فقط'),
+                subtitle: const Text('يبدأ أول فيديو فقط على Wi-Fi — لا يستهلك باقة الجوال'),
+                activeColor: semantic.brand,
+              ),
+            ],
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(dialogContext),
+              child: const Text('إلغاء'),
+            ),
+            TextButton(
+              onPressed: () async {
+                await VideoAutoplayService.instance.set(selected);
+                if (dialogContext.mounted) Navigator.pop(dialogContext);
+                setLocalState(() {});
+                HapticFeedback.selectionClick();
+              },
+              child: const Text('حفظ'),
+            ),
+          ],
+        ),
+      ),
     );
   }
 

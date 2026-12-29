@@ -43,10 +43,17 @@ extension PoemSourceExtension on PoemSource {
   };
   
   String get authorAvatar => switch (this) {
-    PoemModelSource(:final poem) => poem.poetImage ?? 'https://i.pravatar.cc/150?img=12',
-    PoemJsonSource(:final json) => 
-      (json['authorAvatar'] ?? json['poetImage'] ?? 'https://i.pravatar.cc/150?img=12') as String,
+    PoemModelSource(:final poem) => poem.getValidAvatarUrl(),
+    PoemJsonSource(:final json) => _validJsonAvatar(json),
   };
+  
+  /// صورة حقيقية فقط — بلا أي صورة stock افتراضية موحدة بين المستخدمين.
+  static String _validJsonAvatar(Map<String, dynamic> json) {
+    final raw = (json['authorAvatar'] ?? json['poetImage']) as String? ?? '';
+    final trimmed = raw.trim();
+    if (trimmed.isEmpty || trimmed == 'null') return '';
+    return trimmed;
+  }
   
   DateTime get createdAt => switch (this) {
     PoemModelSource(:final poem) => poem.createdAt,
@@ -103,6 +110,17 @@ extension PoemSourceExtension on PoemSource {
   String? get videoUrl => switch (this) {
     PoemModelSource(:final poem) => poem.videoUrl,
     PoemJsonSource(:final json) => json['videoUrl'] as String?,
+  };
+
+  String? get videoThumbnail => switch (this) {
+    PoemModelSource(:final poem) => poem.videoThumbnail,
+    PoemJsonSource(:final json) => json['videoThumbnail'] as String?,
+  };
+
+  double? get videoAspectRatio => switch (this) {
+    PoemModelSource(:final poem) => poem.videoAspectRatio,
+    // JSON لا يحمل AR — تُملأ من المشغّل نفسه عند التهيئة (لا هامش خطأ)
+    PoemJsonSource(json: _) => null,
   };
 
   bool get hasVideo => switch (this) {

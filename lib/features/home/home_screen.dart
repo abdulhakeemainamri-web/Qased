@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import '../../core/theme/app_design_tokens.dart';
 import 'package:flutter/services.dart';
 import 'package:animate_do/animate_do.dart';
 import 'package:shimmer/shimmer.dart';
@@ -19,8 +20,14 @@ import '../create_poem/create_poem_screen.dart';
 import '../poem_details/poem_details_screen.dart';
 import '../settings/settings_screen.dart';
 import '../poetry_archive/poetry_archive_screen.dart';
+import '../poetry_matching/poetry_match_arena_screen.dart';
+import '../poetry_matching/widgets/match_badge.dart';
+import '../../core/services/poetry_match_service.dart';
 import '../../core/widgets/post_card.dart';
+import '../../core/navigation/profile_navigation.dart';
 import 'widgets/home_filters.dart';
+import '../../core/widgets/app_navigation_bar.dart';
+import '../../core/widgets/app_drawer.dart';
 
 /// الصفحة الرئيسية المحسنة بتأثيرات وواجهة عصرية
 class EnhancedHomeScreen extends StatefulWidget {
@@ -31,13 +38,29 @@ class EnhancedHomeScreen extends StatefulWidget {
 }
 
 class _EnhancedHomeScreenState extends State<EnhancedHomeScreen>
-    with SingleTickerProviderStateMixin, WidgetsBindingObserver {
+    with WidgetsBindingObserver {
   int _selectedIndex = 0;
-  late AnimationController _animationController;
-  late Animation<double> _fabAnimation;
-  final List<bool> _filterSelection = [true, false, false, false, false];
+  late Stream<int> _unreadCountStream;
+  final List<bool> _filterSelection = [true, false, false, false, false, false];
+
+  /// شارات «مجاراة شعرية» في الرئيسية — دفعة IN واحدة لكل دفعة تظهر.
+  Set<String> _feedReplyIds = {};
+  String? _feedReplyIdsSignature;
 
   late PoemsRepository _poemsRepo;
+
+  /// تيار التغذية مخزّن مرة واحدة — إنشاءه داخل `build()` كان يعيد
+  /// الاشتراك مع كل إعادة رسم (waiting → فكّك البطاقة → وميض + فشل
+  /// تشغيل الفيديو). يُنشأ في initState ويُستبدل فقط عند تبديل التبويب
+  /// بين «الكل» و«متابَعون» داخل setState.
+  late Stream<List<PoemModel>> _feedStream;
+
+  /// التياران محفوظان — التبديل بينهما لحظي ومع إعادة
+  /// استخدام التيار نفسه لا تُفقد الهوية ولا تُعاد البطاقات.
+  Stream<List<PoemModel>>? _mainFeedStream;
+  Stream<List<PoemModel>>? _followingFeedStream;
+  Stream<List<PoemModel>>? _savedFeedStream;
+
   List<PoemModel> _poems = [];
   bool _isLoading = true;
   String? _errorMessage;
@@ -52,26 +75,22 @@ class _EnhancedHomeScreenState extends State<EnhancedHomeScreen>
     super.initState();
     WidgetsBinding.instance.addObserver(this);
 
-    // تهيئة المتحكمات الرسومية
-    _animationController = AnimationController(
-      duration: const Duration(milliseconds: 1200),
-      vsync: this,
-    );
-
-    _fabAnimation = Tween<double>(begin: 0, end: 1).animate(
-      CurvedAnimation(
-        parent: _animationController,
-        curve: Curves.elasticOut,
-      ),
-    );
-
-    _animationController.forward();
-
     // إعداد مستمع للتمرير
     _scrollController.addListener(_onScroll);
 
-    // تهيئة المستودع (SQLite أولًا)
+    // تهيئة المستودع (SQLite أولًا) + تيار التغذية الدائم
     _poemsRepo = ServiceLocator.instance.poemsRepository;
+    _mainFeedStream = _poemsRepo.watchFeed(limit: 20);
+    _feedStream = _mainFeedStream!;
+
+    // بثّ عدد الإشعارات غير المقروءة (مصدر محلي حقيقي، يتحدث لحظيًا)
+    try {
+      _unreadCountStream = ServiceLocator.instance.notificationsRepository
+          .watch()
+          .map((items) => items.where((n) => !n.isRead).length);
+    } catch (_) {
+      _unreadCountStream = Stream<int>.value(0);
+    }
 
     if (!useStreams) {
       _loadPoems();
@@ -98,7 +117,6 @@ class _EnhancedHomeScreenState extends State<EnhancedHomeScreen>
   @override
   void dispose() {
     WidgetsBinding.instance.removeObserver(this);
-    _animationController.dispose();
     _scrollController.dispose();
     super.dispose();
   }
@@ -106,16 +124,12 @@ class _EnhancedHomeScreenState extends State<EnhancedHomeScreen>
   void _onScroll() {
     final offset = _scrollController.offset;
 
-    if (_scrollOffset != offset) {
-      _scrollOffset = offset;
-
-      if (_scrollOffset > 100) {
-        _animationController.animateTo(1.0,
-            duration: const Duration(milliseconds: 200));
-      } else {
-        _animationController.animateTo(_scrollOffset / 100,
-            duration: const Duration(milliseconds: 200));
-      }
+    if (offset == _scrollOffset) return;
+    final crossed = (offset > 300) != (_scrollOffset > 300);
+    _scrollOffset = offset;
+    // إصلاح وظيفي: زر «العودة للأعلى» لا يظهر إلا بعد setState
+    if (crossed && mounted) {
+      setState(() {});
     }
   }
 
@@ -186,9 +200,12 @@ class _EnhancedHomeScreenState extends State<EnhancedHomeScreen>
             ),
           ],
         ),
-        bottomNavigationBar: _buildEnhancedBottomNav(),
-        floatingActionButton: _buildEnhancedFloatingButton(),
-        floatingActionButtonLocation: FloatingActionButtonLocation.centerDocked,
+        bottomNavigationBar: AppNavigationBar(
+          selectedIndex: _selectedIndex,
+          onDestinationSelected: _onNavDestinationSelected,
+          unreadStream: _unreadCountStream,
+          onCreateTap: _openCreatePoem,
+        ),
       ),
     );
   }
@@ -223,18 +240,20 @@ class _EnhancedHomeScreenState extends State<EnhancedHomeScreen>
   }
 
   Widget _buildEnhancedBody() {
-    switch (_selectedIndex) {
-      case 0:
-        return _buildEnhancedHomeTab();
-      case 1:
-        return _buildSearchTab();
-      case 3:
-        return _buildNotificationsTab();
-      case 4:
-        return _buildProfileTab();
-      default:
-        return _buildEnhancedHomeTab();
-    }
+    // الفهارس الدلالية ثابتة (0 الرئيسية · 1 بحث · 3 إشعارات · 4 الملف)
+    // والموضع 2 محجوز لزر الإنشاء — وIndexedStack يحافظ على حالة التبويبات
+    const stackOrder = <int, int>{0: 0, 1: 1, 3: 2, 4: 3};
+    final stackIndex = stackOrder[_selectedIndex] ?? 0;
+
+    return IndexedStack(
+      index: stackIndex,
+      children: [
+        _buildEnhancedHomeTab(),
+        const SearchScreen(),
+        const NotificationsScreen(),
+        const ProfileScreen(),
+      ],
+    );
   }
 
   Widget _buildEnhancedHomeTab() {
@@ -268,9 +287,12 @@ class _EnhancedHomeScreenState extends State<EnhancedHomeScreen>
             ),
 
             StreamBuilder<List<PoemModel>>(
-              stream: _poemsRepo.watchFeed(limit: 20),
+              stream: _feedStream,
               builder: (context, snapshot) {
-                if (snapshot.connectionState == ConnectionState.waiting) {
+                // أثناء waiting: إن وصلت بيانات من قبل نبني القائمة بها
+                // بدل إسقاطها بقفر — يمنع اختفاء/ظهور البطاقات.
+                if (!snapshot.hasData &&
+                    snapshot.connectionState == ConnectionState.waiting) {
                   return SliverFillRemaining(
                     child: _buildLoadingState(),
                   );
@@ -286,10 +308,61 @@ class _EnhancedHomeScreenState extends State<EnhancedHomeScreen>
                 }
 
                 final poems = snapshot.data ?? [];
+                _scheduleFeedReplyIdsLoad(poems);
 
                 if (poems.isEmpty) {
+                  if (_isFollowingStream) {
+                    return SliverFillRemaining(
+                      child: _buildEmptyState(
+                        title: 'لا توجد قصائد من متابَعينك بعد',
+                        subtitle:
+                            'تابع شعراء من البحث أو «اكتشف الشعراء» — وستظهر قصائدهم هنا دائمًا أولًا',
+                        ctaLabel: 'اكتشف الشعراء',
+                        onCta: () => Navigator.push(
+                              context,
+                              MaterialPageRoute(
+                                builder: (_) => const SearchScreen(),
+                              ),
+                            ),
+                      ),
+                    );
+                  }
+                  if (_isSavedStream) {
+                    return SliverFillRemaining(
+                      child: _buildEmptyState(
+                        title: 'لا توجد قصائد محفوظة بعد',
+                        subtitle:
+                            'احفظ القصائد التي تعجبك من زر «حفظ في المفضلة» — وستظهر هنا دائمًا',
+                        ctaLabel: 'تصفّح الرئيسية',
+                        onCta: () => setState(() => _onFilterSelected(0)),
+                      ),
+                    );
+                  }
                   return SliverFillRemaining(
-                    child: _buildEmptyState(),
+                    child: _buildEmptyState(
+                      title: _filterSelection[1]
+                          ? 'لا توجد قصائد عمودية في التغذية'
+                          : _filterSelection[2]
+                              ? 'لا توجد قصائد حرة في التغذية'
+                              : _filterSelection[3]
+                                  ? 'لا توجد قصائد نثرية في التغذية'
+                                  : null,
+                      subtitle: _filterSelection[1] ||
+                              _filterSelection[2] ||
+                              _filterSelection[3]
+                          ? 'النطاق مقصور على نوع القصيدة المحدد — جرّب «الكل» لعرض كل القصائد'
+                          : null,
+                      ctaLabel: _filterSelection[1] ||
+                              _filterSelection[2] ||
+                              _filterSelection[3]
+                          ? 'عرض الكل'
+                          : null,
+                      onCta: _filterSelection[1] ||
+                              _filterSelection[2] ||
+                              _filterSelection[3]
+                          ? () => setState(() => _onFilterSelected(0))
+                          : null,
+                    ),
                   );
                 }
 
@@ -300,18 +373,36 @@ class _EnhancedHomeScreenState extends State<EnhancedHomeScreen>
                     delegate: SliverChildBuilderDelegate(
                       (context, index) {
                         final poem = poems[index];
-                        return FadeInUp(
-                          duration: const Duration(milliseconds: 400),
-                          delay: Duration(milliseconds: (index * 60).clamp(0, 300)),
-                          child: Container(
-                            margin: const EdgeInsets.only(bottom: 16),
-                            child: PostCard(
-                              key: ValueKey(poem.id),
-                              poem: poem,
-                              onTap: () => _handleEnhancedPoemTap(poem),
+                        final isReply = _feedReplyIds.contains(poem.id);
+                        // بلا حركة ظهور متدرجة: تُعيد تشغيل الحركة على كل
+                        // إعادة تركيب وتضيف وميضًا عند التمرير — البطاقات
+                        // يجب أن تظهر فورًا بثبات.
+                        return Container(
+                          margin: const EdgeInsets.only(bottom: 16),
+                          child: Column(
+                              mainAxisSize: MainAxisSize.min,
+                              crossAxisAlignment: CrossAxisAlignment.stretch,
+                              children: [
+                                if (isReply)
+                                  const Align(
+                                    alignment: AlignmentDirectional.centerStart,
+                                    child: Padding(
+                                      padding: EdgeInsets.only(bottom: 4),
+                                      child: MatchBadge(),
+                                    ),
+                                  ),
+                                PostCard(
+                                  key: ValueKey(poem.id),
+                                  poem: poem,
+                                  onTap: () => _handleEnhancedPoemTap(poem),
+                                  onAuthorTap: () => openProfile(context, poem.poetId),
+                                  // كل بطاقة مؤهلة — المشغّل نفسه يحسم
+                                  // التبريد حسب الظهور (≥60%) والسياسة
+                                  autoplayVideo: true,
+                                ),
+                              ],
                             ),
-                          ),
-                        );
+                          );
                       },
                       childCount: poems.length,
                     ),
@@ -321,17 +412,17 @@ class _EnhancedHomeScreenState extends State<EnhancedHomeScreen>
             ),
 
             // مسافة في الأسفل لحساب شريط التنقل
-            const SliverPadding(
-              padding: EdgeInsets.only(bottom: 80),
+            SliverPadding(
+              padding: EdgeInsets.only(bottom: AppSpacing.bottomNavClearance),
             ),
           ],
         ),
 
         // زر التمرير للأعلى
         if (_scrollOffset > 300)
-          Positioned(
+          PositionedDirectional(
             bottom: 100,
-            right: 20,
+            end: 16,
             child: FadeInRight(
               child: FloatingActionButton.small(
                 onPressed: () {
@@ -342,6 +433,7 @@ class _EnhancedHomeScreenState extends State<EnhancedHomeScreen>
                   );
                   HapticFeedback.lightImpact();
                 },
+                tooltip: 'العودة إلى الأعلى',
                 backgroundColor: context.brandTextColor,
                 foregroundColor: context.brandOnFilledColor,
                 elevation: 8,
@@ -392,18 +484,33 @@ class _EnhancedHomeScreenState extends State<EnhancedHomeScreen>
             sliver: SliverList(
               delegate: SliverChildBuilderDelegate(
                 (context, index) {
-                  return FadeInUp(
-                    duration: const Duration(milliseconds: 400),
-                    delay: Duration(milliseconds: (index * 60).clamp(0, 300)),
-                    child: Container(
+                  _scheduleFeedReplyIdsLoad(_poems);
+                  final poem = _poems[index];
+                  final isReply = _feedReplyIds.contains(poem.id);
+                  return Container(
                       margin: const EdgeInsets.only(bottom: 16),
-                      child: PostCard(
-                        key: ValueKey(_poems[index].id),
-                        poem: _poems[index],
-                        onTap: () => _handleEnhancedPoemTap(_poems[index]),
+                      child: Column(
+                        mainAxisSize: MainAxisSize.min,
+                        crossAxisAlignment: CrossAxisAlignment.stretch,
+                        children: [
+                          if (isReply)
+                            const Align(
+                              alignment: AlignmentDirectional.centerStart,
+                              child: Padding(
+                                padding: EdgeInsets.only(bottom: 4),
+                                child: MatchBadge(),
+                              ),
+                            ),
+                          PostCard(
+                            key: ValueKey(poem.id),
+                            poem: poem,
+                            onTap: () => _handleEnhancedPoemTap(poem),
+                            onAuthorTap: () => openProfile(context, poem.poetId),
+                            autoplayVideo: true,
+                          ),
+                        ],
                       ),
-                    ),
-                  );
+                    );
                 },
                 childCount: _poems.length,
               ),
@@ -413,14 +520,43 @@ class _EnhancedHomeScreenState extends State<EnhancedHomeScreen>
     );
   }
 
+  /// تحميل معرّفات الجوابيات ضمن الدفعة الظاهرة — استعلام IN واحد.
+  void _scheduleFeedReplyIdsLoad(List<PoemModel> poems) {
+    if (poems.isEmpty) return;
+    final ids = poems.map((p) => p.id).toList()..sort();
+    final signature = ids.join(',');
+    if (_feedReplyIdsSignature == signature) return;
+    _feedReplyIdsSignature = signature;
+    WidgetsBinding.instance.addPostFrameCallback((_) async {
+      final found = await PoetryMatchService.instance.replyIdsAmong(ids);
+      if (!mounted) return;
+      setState(() => _feedReplyIds = found);
+    });
+  }
+
   void _onFilterSelected(int index) {
     HapticFeedback.selectionClick();
     setState(() {
       for (int i = 0; i < _filterSelection.length; i++) {
         _filterSelection[i] = i == index;
       }
+      // تبديل مصدر التغذية — كل التبويبات حقيقية الآن (SQLite محلي)
+      final Stream<List<PoemModel>> next = switch (index) {
+        0 => _mainFeedStream ??= _poemsRepo.watchFeed(limit: 20),
+        1 => _poemsRepo.watchFeed(limit: 20, poemType: 'classical'),
+        2 => _poemsRepo.watchFeed(limit: 20, poemType: 'free'),
+        3 => _poemsRepo.watchFeed(limit: 20, poemType: 'prose'),
+        4 => _savedFeedStream ??= _poemsRepo.watchSavedFeed(limit: 20),
+        5 => _followingFeedStream ??=
+            _poemsRepo.watchFollowingFeed(limit: 20),
+        _ => _mainFeedStream!,
+      };
+      _feedStream = next;
     });
   }
+
+  bool get _isFollowingStream => _filterSelection.length > 5 && _filterSelection[5];
+  bool get _isSavedStream => _filterSelection.length > 4 && _filterSelection[4];
 
   void _handleEnhancedPoemTap(PoemModel poem) {
     HapticFeedback.selectionClick();
@@ -557,19 +693,43 @@ class _EnhancedHomeScreenState extends State<EnhancedHomeScreen>
                       ),
                     ),
                     Positioned(
-                      top: 10,
-                      right: 10,
-                      child: Container(
-                        width: 8,
-                        height: 8,
-                        decoration: BoxDecoration(
-                          color: context.errorColor,
-                          shape: BoxShape.circle,
-                          border: Border.all(
-                            color: Theme.of(context).colorScheme.surface,
-                            width: 1.5,
-                          ),
-                        ),
+                      top: 6,
+                      right: 6,
+                      child: StreamBuilder<int>(
+                        stream: _unreadCountStream,
+                        initialData: 0,
+                        builder: (context, snapshot) {
+                          final count = snapshot.data ?? 0;
+                          if (count <= 0) return const SizedBox.shrink();
+                          return Container(
+                            constraints: const BoxConstraints(
+                              minWidth: 18,
+                              minHeight: 18,
+                            ),
+                            padding: const EdgeInsets.symmetric(
+                                horizontal: 4),
+                            alignment: Alignment.center,
+                            decoration: BoxDecoration(
+                              color: Theme.of(context).colorScheme.error,
+                              borderRadius: BorderRadius.circular(999),
+                              border: Border.all(
+                                color:
+                                    Theme.of(context).colorScheme.surface,
+                                width: 1.5,
+                              ),
+                            ),
+                            child: Text(
+                              count > 99 ? '+99' : '$count',
+                              style: const TextStyle(
+                                color: Colors.white,
+                                fontSize: 9,
+                                fontWeight: FontWeight.w800,
+                                fontFamily: 'Cairo',
+                                height: 1.2,
+                              ),
+                            ),
+                          );
+                        },
                       ),
                     ),
                   ],
@@ -782,7 +942,7 @@ class _EnhancedHomeScreenState extends State<EnhancedHomeScreen>
   }
 
   /// بناء حالة عدم وجود بيانات
-  Widget _buildEmptyState() {
+  Widget _buildEmptyState({String? title, String? subtitle, String? ctaLabel, VoidCallback? onCta}) {
 
     return Center(
       child: Padding(
@@ -816,7 +976,7 @@ class _EnhancedHomeScreenState extends State<EnhancedHomeScreen>
 
               Builder(
                 builder: (ctx) => Text(
-                  'لا توجد قصائد حالياً',
+                  title ?? 'لا توجد قصائد حالياً',
                   style: TextStyle(
                     fontSize: 22,
                     fontWeight: FontWeight.w700,
@@ -830,7 +990,7 @@ class _EnhancedHomeScreenState extends State<EnhancedHomeScreen>
 
               Builder(
                 builder: (ctx) => Text(
-                  'كن أول من ينشر قصيدة جميلة وشاركها مع الجميع!',
+                  subtitle ?? 'كن أول من ينشر قصيدة جميلة وشاركها مع الجميع!',
                   style: TextStyle(
                     fontSize: 15,
                     color: ctx.secondaryText,
@@ -859,7 +1019,7 @@ class _EnhancedHomeScreenState extends State<EnhancedHomeScreen>
                 child: Material(
                   color: Colors.transparent,
                   child: InkWell(
-                    onTap: () {
+                    onTap: onCta ?? () {
                       HapticFeedback.mediumImpact();
                       Navigator.push(
                         context,
@@ -896,7 +1056,7 @@ class _EnhancedHomeScreenState extends State<EnhancedHomeScreen>
                           ),
                           const SizedBox(width: 12),
                           Text(
-                            'ابدأ الكتابة',
+                            ctaLabel ?? 'ابدأ الكتابة',
                             style: GoogleFonts.cairo(
                               color: context.brandOnGradientColor,
                               fontWeight: FontWeight.w600,
@@ -916,244 +1076,6 @@ class _EnhancedHomeScreenState extends State<EnhancedHomeScreen>
     );
   }
 
-  Widget _buildEnhancedBottomNav() {
-    final navBgColor = context.cardSurfaceColor;
-
-    return Container(
-      margin: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
-      decoration: BoxDecoration(
-        color: navBgColor,
-        borderRadius: BorderRadius.circular(25),
-        boxShadow: [
-          BoxShadow(
-            color: context.semanticColors.shadowColor,
-            blurRadius: 30,
-            offset: const Offset(0, 5),
-            spreadRadius: 2,
-          ),
-          BoxShadow(
-            color: context.brandTextColor.withValues(alpha: 0.05),
-            blurRadius: 5,
-            offset: const Offset(0, 0),
-            spreadRadius: 2,
-          ),
-        ],
-      ),
-      child: ClipRRect(
-        borderRadius: BorderRadius.circular(25),
-        child: BackdropFilter(
-          filter: ColorFilter.mode(navBgColor, BlendMode.srcOver),
-          child: BottomNavigationBar(
-            currentIndex: _selectedIndex,
-            onTap: (index) {
-              if (index != 2) {
-                HapticFeedback.selectionClick();
-                setState(() {
-                  _selectedIndex = index;
-                });
-              }
-            },
-            type: BottomNavigationBarType.fixed,
-            backgroundColor: navBgColor.withValues(alpha: 0.8),
-            elevation: 0,
-            selectedItemColor: context.brandTextColor,
-            unselectedItemColor: context.secondaryText,
-            selectedLabelStyle: const TextStyle(
-              fontFamily: 'Cairo',
-              fontWeight: FontWeight.w800,
-              fontSize: 12,
-              height: 1.5,
-            ),
-            unselectedLabelStyle: const TextStyle(
-              fontFamily: 'Cairo',
-              fontWeight: FontWeight.w500,
-              fontSize: 11,
-              height: 1.5,
-            ),
-            showSelectedLabels: true,
-            showUnselectedLabels: true,
-            items: [
-              _buildBottomNavItem(
-                Icons.home_outlined,
-                Icons.home_rounded,
-                'الرئيسية',
-                0,
-              ),
-              _buildBottomNavItem(
-                Icons.search_outlined,
-                Icons.search_rounded,
-                'بحث',
-                1,
-              ),
-              const BottomNavigationBarItem(
-                icon: SizedBox.shrink(),
-                label: '',
-              ),
-              _buildBottomNavItem(
-                Icons.notifications_outlined,
-                Icons.notifications_rounded,
-                'الإشعارات',
-                3,
-                showBadge: true,
-              ),
-              _buildBottomNavItem(
-                Icons.person_outlined,
-                Icons.person_rounded,
-                'الملف',
-                4,
-              ),
-            ],
-          ),
-        ),
-      ),
-    );
-  }
-
-  BottomNavigationBarItem _buildBottomNavItem(
-    IconData icon,
-    IconData activeIcon,
-    String label,
-    int index, {
-    bool showBadge = false,
-  }) {
-    final isSelected = _selectedIndex == index;
-
-    return BottomNavigationBarItem(
-      icon: Stack(
-        alignment: Alignment.center,
-        children: [
-          Container(
-            width: 40,
-            height: 40,
-            decoration: BoxDecoration(
-              shape: BoxShape.circle,
-              color: isSelected
-                  ? context.brandContainerColor
-                  : Colors.transparent,
-            ),
-            child: Icon(
-              icon,
-              size: 22,
-              color: isSelected
-                  ? context.brandTextColor
-                  : context.secondaryText,
-            ),
-          ),
-          if (showBadge && index == 3)
-            Positioned(
-              top: 6,
-              right: 6,
-              child: Container(
-                width: 8,
-                height: 8,
-                decoration: BoxDecoration(
-                  color: context.errorColor,
-                  shape: BoxShape.circle,
-                  border: Border.all(
-                    color: context.cardSurfaceColor,
-                    width: 1.5,
-                  ),
-                ),
-              ),
-            ),
-        ],
-      ),
-      activeIcon: Container(
-        width: 40,
-        height: 40,
-        decoration: BoxDecoration(
-          shape: BoxShape.circle,
-          gradient: context.brandGradient,
-          boxShadow: [
-            BoxShadow(
-              color: context.brandTextColor.withValues(alpha: 0.3),
-              blurRadius: 10,
-              offset: const Offset(0, 3),
-            ),
-          ],
-        ),
-        child: Icon(
-          activeIcon,
-          size: 22,
-          color: context.brandOnGradientColor,
-        ),
-      ),
-      label: label,
-    );
-  }
-
-  Widget _buildEnhancedFloatingButton() {
-    return ScaleTransition(
-      scale: _fabAnimation,
-      child: Container(
-        width: 70,
-        height: 70,
-        decoration: BoxDecoration(
-          shape: BoxShape.circle,
-          gradient: context.brandGradient,
-          boxShadow: [
-            BoxShadow(
-              color: context.brandTextColor.withValues(alpha: 0.4),
-              blurRadius: 20,
-              offset: const Offset(0, 8),
-              spreadRadius: 2,
-            ),
-            BoxShadow(
-              color: context.semanticColors.shadowColor,
-              blurRadius: 15,
-              offset: const Offset(0, 4),
-            ),
-          ],
-        ),
-        child: FloatingActionButton(
-          onPressed: () {
-            HapticFeedback.mediumImpact();
-            Navigator.push(
-              context,
-              MaterialPageRoute(
-                builder: (context) => const CreatePoemScreen(),
-                fullscreenDialog: true,
-              ),
-            ).then((_) {
-              // تحديث البيانات بعد العودة
-              if (useStreams) {
-                setState(() {});
-              } else {
-                _loadPoems();
-              }
-            });
-          },
-          backgroundColor: Colors.transparent,
-          elevation: 0,
-          child: Stack(
-            alignment: Alignment.center,
-            children: [
-              Icon(
-                Icons.circle,
-                size: 62,
-                color: context.semanticColors.cardElevatedSurface,
-              ),
-              Icon(
-                Icons.edit_rounded,
-                size: 28,
-                color: context.brandTextColor,
-              ),
-              Positioned(
-                top: 8,
-                right: 8,
-                child: Icon(
-                  Icons.add_circle,
-                  size: 16,
-                  color: context.brandTextColor,
-                ),
-              ),
-            ],
-          ),
-        ),
-      ),
-    );
-  }
-
   void _switchToNotifications() {
     HapticFeedback.selectionClick();
     setState(() {
@@ -1161,213 +1083,122 @@ class _EnhancedHomeScreenState extends State<EnhancedHomeScreen>
     });
   }
 
-  // شاشات أخرى
-  Widget _buildSearchTab() {
-    return const SearchScreen();
-  }
-
-  Widget _buildNotificationsTab() {
-    return const NotificationsScreen();
-  }
-
-  Widget _buildProfileTab() {
-    return const ProfileScreen();
-  }
-
-  /// بناء الحائط الجانبي
+  /// القائمة الجانبية الموحدة (الهوية الحقيقية للمستخدم + أقسام منظمة)
   Widget _buildAppDrawer() {
-    return Drawer(
-      child: Container(
-        color: Theme.of(context).colorScheme.surface,
-        child: ListView(
-          padding: EdgeInsets.zero,
-          children: [
-            // رأس الحائط
-            DrawerHeader(
-              decoration: BoxDecoration(
-                gradient: context.brandGradient,
-              ),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                mainAxisAlignment: MainAxisAlignment.end,
-                children: [
-                  AppLogo(
-                    size: 62,
-                    onDarkBackground: context.isDarkContent,
-                  ),
-                  const SizedBox(height: 12),
-                  Consumer<AuthProvider>(
-                    builder: (context, authProvider, _) {
-                      return Text(
-                        authProvider.currentUser?.name ?? 'مستخدم',
-                        style: TextStyle(
-                          color: context.brandOnGradientColor,
-                          fontSize: 18,
-                          fontWeight: FontWeight.bold,
-                          fontFamily: 'Cairo',
-                        ),
-                        textDirection: TextDirection.rtl,
-                      );
-                    },
-                  ),
-                  const SizedBox(height: 4),
-                  Consumer<AuthProvider>(
-                    builder: (context, authProvider, _) {
-                      final userType = authProvider.currentUser?.userType
-                              .toString()
-                              .split('.')
-                              .last ??
-                          '';
-                      return Text(
-                        userType == 'poet' ? 'شاعر' : 'قارئ',
-                        style: TextStyle(
-                          color: context.brandOnGradientColor.withValues(alpha: 0.85),
-                          fontSize: 12,
-                          fontFamily: 'Cairo',
-                        ),
-                      );
-                    },
-                  ),
-                ],
-              ),
-            ),
-
-            // بنود القائمة
-            ListTile(
-              leading:
-                  Icon(Icons.home_rounded, color: context.brandTextColor),
-              title: const Text('الصفحة الرئيسية',
-                  style: TextStyle(fontFamily: 'Cairo')),
-              onTap: () {
-                Navigator.pop(context);
-                if (_selectedIndex != 0) {
-                  setState(() => _selectedIndex = 0);
-                }
-              },
-            ),
-
-            ListTile(
-              leading: Icon(Icons.search_rounded, color: context.brandTextColor),
-              title: const Text('بحث', style: TextStyle(fontFamily: 'Cairo')),
-              onTap: () {
-                Navigator.pop(context);
-                if (_selectedIndex != 1) {
-                  setState(() => _selectedIndex = 1);
-                }
-              },
-            ),
-
-            Consumer<AuthProvider>(
-              builder: (context, authProvider, _) {
-                if (authProvider.currentUser?.userType
-                        .toString()
-                        .contains('poet') ??
-                    false) {
-                  return ListTile(
-                    leading: Icon(Icons.edit_rounded, color: context.brandTextColor),
-                    title: const Text('كتابة قصيدة',
-                        style: TextStyle(fontFamily: 'Cairo')),
-                    onTap: () {
-                      Navigator.pop(context);
-                      Navigator.push(
-                        context,
-                        MaterialPageRoute(
-                            builder: (_) => const CreatePoemScreen()),
-                      );
-                    },
-                  );
-                }
-                return const SizedBox.shrink();
-              },
-            ),
-
-            ListTile(
-              leading: Icon(Icons.person_rounded, color: context.brandTextColor),
-              title: const Text('ملفي الشخصي',
-                  style: TextStyle(fontFamily: 'Cairo')),
-              onTap: () {
-                Navigator.pop(context);
-                if (_selectedIndex != 4) {
-                  setState(() => _selectedIndex = 4);
-                }
-              },
-            ),
-
-            ListTile(
-              leading: Icon(Icons.settings_rounded, color: context.brandTextColor),
-              title: const Text('الإعدادات',
-                  style: TextStyle(fontFamily: 'Cairo')),
-              onTap: () {
-                Navigator.pop(context);
-                Navigator.push(
-                  context,
-                  MaterialPageRoute(builder: (_) => const SettingsScreen()),
-                );
-              },
-            ),
-
-            ListTile(
-              leading: Icon(Icons.note_outlined, color: context.brandTextColor),
-              title: const Text('أرشيف الملاحظات',
-                  style: TextStyle(fontFamily: 'Cairo')),
-              onTap: () {
-                Navigator.pop(context);
-                Navigator.push(
-                  context,
-                  MaterialPageRoute(builder: (_) => const PoetryArchiveScreen()),
-                );
-              },
-            ),
-
-            const Divider(height: 24, indent: 16, endIndent: 16),
-
-            // تسجيل الخروج
-            ListTile(
-              leading: Icon(Icons.logout_rounded, color: context.errorColor),
-              title: Text('تسجيل الخروج',
-                  style: TextStyle(fontFamily: 'Cairo', color: context.errorColor)),
-              onTap: () async {
-                Navigator.pop(context);
-
-                final confirm = await showDialog<bool>(
-                  context: context,
-                  builder: (context) => AlertDialog(
-                    title: const Text('تسجيل الخروج',
-                        style: TextStyle(fontFamily: 'Cairo')),
-                    content: const Text('هل تريد تسجيل الخروج من التطبيق؟',
-                        style: TextStyle(fontFamily: 'Cairo')),
-                    actions: [
-                      TextButton(
-                        onPressed: () => Navigator.pop(context, false),
-                        child: const Text('إلغاء',
-                            style: TextStyle(fontFamily: 'Cairo')),
-                      ),
-                      TextButton(
-                        onPressed: () => Navigator.pop(context, true),
-                        child: Text('تسجيل الخروج',
-                            style: TextStyle(
-                                fontFamily: 'Cairo', color: context.errorColor)),
-                      ),
-                    ],
-                  ),
-                );
-
-                if (confirm ?? false) {
-                  if (mounted) {
-                    await context.read<AuthProvider>().signOut();
-                    if (mounted) {
-                      Navigator.of(context)
-                          .pushNamedAndRemoveUntil('/', (route) => false);
-                    }
-                  }
-                }
-              },
-            ),
-          ],
-        ),
-      ),
+    return AppDrawer(
+      selectedIndex: _selectedIndex,
+      onNavigateTab: (index) {
+        Navigator.pop(context);
+        if (_selectedIndex != index) {
+          setState(() => _selectedIndex = index);
+        }
+      },
+      // القائمة تفتح صفحة الملف الشخصي (فيها زر «تعديل الملف الشخصي» للمالك)
+      onOpenProfile: () {
+        Navigator.pop(context);
+        Navigator.push(
+          context,
+          MaterialPageRoute(builder: (_) => const ProfileScreen()),
+        );
+      },
+      onWritePoetry: () {
+        Navigator.pop(context);
+        Navigator.push(
+          context,
+          MaterialPageRoute(
+            builder: (_) => const CreatePoemScreen(),
+            fullscreenDialog: true,
+          ),
+        );
+      },
+      onOpenSettings: () {
+        Navigator.pop(context);
+        Navigator.push(
+          context,
+          MaterialPageRoute(builder: (_) => const SettingsScreen()),
+        );
+      },
+      onOpenArchive: () {
+        Navigator.pop(context);
+        Navigator.push(
+          context,
+          MaterialPageRoute(builder: (_) => const PoetryArchiveScreen()),
+        );
+      },
+      onOpenArena: () {
+        Navigator.pop(context);
+        Navigator.push(
+          context,
+          MaterialPageRoute(builder: (_) => const PoetryMatchArenaScreen()),
+        );
+      },
+      onSignOut: _handleSignOut,
     );
   }
+
+  /// تبويب موحد بالتمييز الدلالي — يُحاكي تبديل التبويب من الأعلى والدرج
+  void _onNavDestinationSelected(int index) {
+    if (_selectedIndex == index) return;
+    HapticFeedback.selectionClick();
+    setState(() => _selectedIndex = index);
+  }
+
+  /// زر الإنشاء الذهبي — نفس السلوك الأصلي (fullscreenDialog + تحديث بعد العودة)
+  void _openCreatePoem() {
+    Navigator.push(
+      context,
+      MaterialPageRoute(
+        builder: (_) => const CreatePoemScreen(),
+        fullscreenDialog: true,
+      ),
+    ).then((_) {
+      if (mounted) {
+        setState(() {});
+      }
+    });
+  }
+
+  /// تسجيل الخروج — نفس تدفق التأكيد الأصلي حرفيًا
+  Future<void> _handleSignOut() async {
+    final navigator = Navigator.of(context);
+    if (navigator.canPop()) {
+      navigator.pop(); // إغلاق الدرج المفتوح أولًا
+    }
+
+    final confirm = await showDialog<bool>(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: const Text('تسجيل الخروج',
+            style: TextStyle(fontFamily: 'Cairo')),
+        content: const Text('هل تريد تسجيل الخروج من التطبيق؟',
+            style: TextStyle(fontFamily: 'Cairo')),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(context, false),
+            child: const Text('إلغاء',
+                style: TextStyle(fontFamily: 'Cairo')),
+          ),
+          TextButton(
+            onPressed: () => Navigator.pop(context, true),
+            child: Text('تسجيل الخروج',
+                style: TextStyle(
+                    fontFamily: 'Cairo', color: context.errorColor)),
+          ),
+        ],
+      ),
+    );
+
+    if (confirm ?? false) {
+      if (mounted) {
+        await context.read<AuthProvider>().signOut();
+        if (mounted) {
+          Navigator.of(context)
+              .pushNamedAndRemoveUntil('/', (route) => false);
+        }
+      }
+    }
+  }
+
 }
 
 /// كلاس مساعد للرأس اللاصق

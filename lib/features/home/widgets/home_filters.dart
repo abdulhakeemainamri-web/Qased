@@ -26,6 +26,8 @@ class HomeFilters extends StatelessWidget {
           _buildEnhancedFilterChip(context, 'حر', 2, Icons.auto_awesome_rounded),
           _buildEnhancedFilterChip(context, 'نثري', 3, Icons.text_format_rounded),
           _buildEnhancedFilterChip(context, 'مفضلة', 4, Icons.favorite_rounded),
+          // خلاصة حقيقية: قصائد من تتابع — مصدرها SQLite (follows join poems)
+          _buildEnhancedFilterChip(context, 'متابَعون', 5, Icons.group_outlined),
         ],
       ),
     );

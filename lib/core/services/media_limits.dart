@@ -78,7 +78,7 @@ class MediaLimits {
     }
     if (duration != null && duration.inSeconds > videoMaxSeconds) {
       errors.add(
-          'مدة الفيديو تتجاوز الحد الأقصى (${videoMaxSeconds ~/ 60} دقائق)');
+          'المدة الزمنية للفيديو تتجاوز الحد الأقصى (${videoMaxSeconds ~/ 60} دقائق)');
     }
     if (errors.isEmpty && !await _hasMp4Signature(file)) {
       errors.add('محتوى الملف لا يطابق صيغة فيديو صالحة (MP4/MOV)');

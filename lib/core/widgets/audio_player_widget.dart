@@ -3,7 +3,9 @@ import 'dart:async';
 import 'package:audioplayers/audioplayers.dart';
 import 'package:flutter/material.dart';
 import 'package:qased/core/services/app_logger.dart';
+import 'package:qased/core/services/media_storage_service.dart';
 import 'package:qased/core/theme/app_semantic_colors.dart';
+import 'package:qased/core/services/media_playback_manager.dart';
 
 /// مشغّل صوتي مدمج لبطاقات المنشورات وصفحة التفاصيل.
 ///
@@ -28,6 +30,7 @@ class AudioPlayerWidget extends StatefulWidget {
 }
 
 class _AudioPlayerWidgetState extends State<AudioPlayerWidget> {
+  final String _playerId = MediaPlaybackManager.instance.newPlayerId();
   final AudioPlayer _player = AudioPlayer();
 
   bool _isPlaying = false;
@@ -45,6 +48,8 @@ class _AudioPlayerWidgetState extends State<AudioPlayerWidget> {
   @override
   void initState() {
     super.initState();
+    // ربط مع المدير: مشغّل آخر يُشغَّل ⇒ يُطلب إيقاف هذا المشغّل
+    MediaPlaybackManager.instance.register(_playerId, _pauseIfActive);
     _durationSub = _player.onDurationChanged.listen((d) {
       if (mounted) setState(() => _duration = d);
     });
@@ -60,6 +65,7 @@ class _AudioPlayerWidgetState extends State<AudioPlayerWidget> {
       }
     });
     _completeSub = _player.onPlayerComplete.listen((_) {
+      MediaPlaybackManager.instance.deactivate(_playerId);
       if (mounted) {
         setState(() {
           _isPlaying = false;
@@ -86,8 +92,16 @@ class _AudioPlayerWidgetState extends State<AudioPlayerWidget> {
     }
   }
 
+  /// إيقاف من قِبل المدير (دون setState — المستمع يحدث الحالة)
+  void _pauseIfActive() {
+    if (_isPlaying) {
+      _player.pause();
+    }
+  }
+
   @override
   void dispose() {
+    MediaPlaybackManager.instance.unregister(_playerId);
     _durationSub?.cancel();
     _positionSub?.cancel();
     _stateSub?.cancel();
@@ -104,10 +118,19 @@ class _AudioPlayerWidgetState extends State<AudioPlayerWidget> {
         _isBuffering = true;
       });
       if (_isPlaying) {
+        MediaPlaybackManager.instance.deactivate(_playerId);
         await _player.pause();
       } else if (!_started || _position >= _duration) {
-        await _player.play(UrlSource(widget.audioUrl));
+        // مصدر محلي دائم عند غياب الرابط السحابي (دون اتصال)،
+        // ورابط شبكة عند توفره — يُختار حسب طبيعة المرجع فعلياً.
+        await _player.play(MediaStorageService.isRemoteRef(widget.audioUrl)
+            ? UrlSource(widget.audioUrl)
+            : DeviceFileSource(
+                MediaStorageService.stripFileScheme(widget.audioUrl),
+              ));
+        MediaPlaybackManager.instance.activate(_playerId);
       } else {
+        MediaPlaybackManager.instance.activate(_playerId);
         await _player.resume();
       }
     } catch (e) {

@@ -47,6 +47,21 @@ List<String>? _decodeListNullable(Object? raw) {
   return v.isEmpty && raw is String && raw.isEmpty ? null : v;
 }
 
+double? _toDoubleOrNull(Object? v) {
+  if (v is num && v.isFinite && v > 0) return v.toDouble();
+  return null;
+}
+
+int? _toIntOrNull(Object? v) {
+  if (v is num) return v.toInt();
+  return null;
+}
+
+int? _toBigIntOrNull(Object? v) {
+  if (v is num) return v.toInt();
+  return null;
+}
+
 int _toInt(Object? v, [int fallback = 0]) =>
     v is num ? v.toInt() : fallback;
 
@@ -55,25 +70,40 @@ bool _toBool(Object? v, [bool fallback = false]) =>
 
 String? _toStrOrNull(Object? v) => v == null ? null : '$v';
 
+/// روابط سحابية فقط تصل PostgreSQL: المسارات المحلية الدائمة (عرض/
+/// تشغيل دون اتصال) تُصفّى هنا حتى لا تُحفظ مسارات جهاز في السحابة.
+String? _remoteOrNull(String? v) =>
+    (v != null && v.startsWith('http')) ? v : null;
+
+List<String> _remoteList(List<String> items) =>
+    items.where((u) => u.startsWith('http')).toList();
+
 // ==================== القصائد ====================
 
 /// صف جاهز للإدراج/التحديث في `poems`.
 Map<String, dynamic> poemToRow(PoemModel p) {
-  final hasVideo = p.videoUrl != null && p.videoUrl!.isNotEmpty;
-  final hasAudio = p.audioUrl != null && p.audioUrl!.isNotEmpty;
+  final remoteVideo = _remoteOrNull(p.videoUrl);
+  final remoteAudio = _remoteOrNull(p.audioUrl);
+  final hasVideo = remoteVideo != null;
+  final hasAudio = remoteAudio != null;
   return <String, dynamic>{
     'id': p.id,
     'poet_id': p.poetId,
     'poet_name': p.poetName,
-    'poet_image': p.poetImage,
+    'poet_image': _remoteOrNull(p.poetImage),
     'title': p.title,
     'content': p.content,
     'poem_type': p.poemType.name,
     'media_type': hasVideo ? 'video' : (hasAudio ? 'audio' : 'none'),
-    'audio_url': p.audioUrl,
+    'audio_url': remoteAudio,
     'background_music': p.backgroundMusic,
-    'video_url': p.videoUrl,
-    'images': _encodeList(p.images), // يحتاج ترحيل 0005
+    'video_url': remoteVideo,
+    'video_aspect_ratio': p.videoAspectRatio,
+    'video_width': p.videoWidth,
+    'video_height': p.videoHeight,
+    'video_duration_ms': p.videoDurationMs,
+    'video_thumbnail': _remoteOrNull(p.videoThumbnail),
+    'images': _encodeList(_remoteList(p.images)), // يحتاج ترحيل 0005
     'tags': _encodeList(p.tags),
     'likes_count': p.likesCount,
     'comments_count': p.commentsCount,
@@ -87,18 +117,42 @@ Map<String, dynamic> poemToRow(PoemModel p) {
   };
 }
 
-/// عمليات `updatePoem` — نفس حقول Firebase القديمة (محتوى فقط).
-Map<String, dynamic> poemUpdateFields(PoemModel p) => <String, dynamic>{
-      'title': p.title,
-      'content': p.content,
-      'tags': _encodeList(p.tags),
-      'audio_url': p.audioUrl,
-      'video_url': p.videoUrl,
-      'images': _encodeList(p.images), // يحتاج ترحيل 0005
-      'background_music': p.backgroundMusic,
-      'updated_at': DateTime.now().millisecondsSinceEpoch,
-      'sync_status': 'synced',
-    };
+/// عمليات `updatePoem` — الطراز القديم (محتوى) + وسائط الفيديو.
+/// `video_*` التفصيلية تُرسل فقط عند معرفتها — تحديث جزئي (مثل إعادة
+/// بناء النموذج في شاشة التعديل) لا يمسح بيانات الخادم بالأصفار/الفارغ.
+Map<String, dynamic> poemUpdateFields(PoemModel p) {
+  final fields = <String, dynamic>{
+    'title': p.title,
+    'content': p.content,
+    'tags': _encodeList(p.tags),
+    'audio_url': _remoteOrNull(p.audioUrl),
+    // رابط الفيديو قابل للإزالة (null يمحو القيمة) — يبقى دائمًا
+    'video_url': _remoteOrNull(p.videoUrl),
+    'images': _encodeList(_remoteList(p.images)), // يحتاج ترحيل 0005
+    'background_music': p.backgroundMusic,
+    'updated_at': DateTime.now().millisecondsSinceEpoch,
+    'sync_status': 'synced',
+  };
+  if (p.videoAspectRatio != null) fields['video_aspect_ratio'] = p.videoAspectRatio;
+  if (p.videoWidth != null) fields['video_width'] = p.videoWidth;
+  if (p.videoHeight != null) fields['video_height'] = p.videoHeight;
+  if (p.videoDurationMs != null) fields['video_duration_ms'] = p.videoDurationMs;
+  final thumb = _remoteOrNull(p.videoThumbnail);
+  if (p.videoThumbnailCleared == true) {
+    fields['video_thumbnail'] = null; // العلم يتفوق على أي غلاف قديم
+  } else if (thumb != null) {
+    fields['video_thumbnail'] = thumb;
+  } else if (p.videoUrl == null) {
+    // لا يوجد فيديو في هذه النسخة (فيديو أُزيل أو قصيدة بلا فيديو) —
+    // لا نُبقي غلاف فيديو يتيمًا على الخادم (video_url تُفرَّغ دائمًا
+    // في هذا الفرع، فالغلاف تابع لها).
+    fields['video_thumbnail'] = null;
+  }
+  // خلاف ذلك (فيديو قائم بلا غلاف جديد معلق بعد): لا نرسل الغلاف —
+  // يبقى الغلاف القائم على الخادم حتى يصل الغلاف الجديد (تفادٍ لسحابة
+  // بلا غلاف أثناء إعادة المحاولة).
+  return fields;
+}
 
 PoemModel poemFromRow(Map<String, dynamic> row) {
   final createdMs = row['created_at'];
@@ -113,6 +167,11 @@ PoemModel poemFromRow(Map<String, dynamic> row) {
     audioUrl: _toStrOrNull(row['audio_url']),
     backgroundMusic: _toStrOrNull(row['background_music']),
     videoUrl: _toStrOrNull(row['video_url']),
+    videoThumbnail: _toStrOrNull(row['video_thumbnail']),
+    videoAspectRatio: _toDoubleOrNull(row['video_aspect_ratio']),
+    videoWidth: _toIntOrNull(row['video_width']),
+    videoHeight: _toIntOrNull(row['video_height']),
+    videoDurationMs: _toBigIntOrNull(row['video_duration_ms']),
     images: _decodeList(row['images']),
     tags: _decodeList(row['tags']),
     createdAt: _dt(createdMs),
@@ -141,14 +200,15 @@ Map<String, dynamic> userToRow(UserModel u) => <String, dynamic>{
       'id': u.id,
       'name': u.name,
       'email': u.email,
-      'avatar': u.avatar,
-      'profile_image': u.profileImage,
+      'avatar': _remoteOrNull(u.avatar) ?? '',
+      'profile_image': _remoteOrNull(u.profileImage),
       'user_type': u.userType.name,
       'bio': u.bio,
       'country': u.country,
       'poetic_schools': _encodeList(u.poeticSchools),
       'awards': u.awards == null ? null : jsonEncode(u.awards),
       'joined_at': u.joinedAt?.millisecondsSinceEpoch,
+      if (u.username != null) 'username': u.username,
       'followers_count': u.followersCount,
       'following_count': u.followingCount,
       'poems_count': u.poemsCount,
@@ -161,20 +221,33 @@ Map<String, dynamic> userToRow(UserModel u) => <String, dynamic>{
     };
 
 /// عمليات `updateUser` — بيانات الملف الشخصي فقط.
-Map<String, dynamic> userUpdateFields(UserModel u) => <String, dynamic>{
-      'name': u.name,
-      'bio': u.bio,
-      'avatar': u.avatar,
-      'profile_image': u.profileImage,
-      'poetic_schools': _encodeList(u.poeticSchools),
-      'awards': u.awards == null ? null : jsonEncode(u.awards),
-      'country': u.country,
-      'updated_at': DateTime.now().millisecondsSinceEpoch,
-      'sync_status': 'synced',
-    };
+/// صورة محلية معلّقة (لم تُرفع بعد) لا تُرسل: يُحذف الحقلان من
+/// الحمولة فيبقى رابط السحابة السابق سليماً حتى تكتمل المزامنة.
+Map<String, dynamic> userUpdateFields(UserModel u) {
+  final fields = <String, dynamic>{
+    'name': u.name,
+    'bio': u.bio,
+    'avatar': _remoteOrNull(u.avatar),
+    'profile_image': _remoteOrNull(u.profileImage),
+    'poetic_schools': _encodeList(u.poeticSchools),
+    'awards': u.awards == null ? null : jsonEncode(u.awards),
+    'country': u.country,
+    'updated_at': DateTime.now().millisecondsSinceEpoch,
+    'sync_status': 'synced',
+  };
+  if (u.username != null) {
+    fields['username'] = u.username!.trim().isEmpty ? null : u.username;
+  }
+  if (fields['avatar'] == null) fields.remove('avatar');
+  if (fields['profile_image'] == null) fields.remove('profile_image');
+  return fields;
+}
 
 UserModel userFromRow(Map<String, dynamic> row) => UserModel(
       id: '${row['id']}',
+      username: (row['username'] as String?)?.trim().isEmpty == true
+          ? null
+          : (row['username'] as String?)?.trim(),
       name: '${row['name'] ?? ''}',
       email: '${row['email'] ?? ''}',
       profileImage: _toStrOrNull(row['profile_image']),

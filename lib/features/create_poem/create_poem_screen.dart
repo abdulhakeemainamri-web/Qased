@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:animate_do/animate_do.dart';
 import 'package:provider/provider.dart';
 import 'package:uuid/uuid.dart';
+import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 import 'package:dio/dio.dart';
@@ -10,18 +11,23 @@ import '../../core/theme/app_semantic_colors.dart';
 import '../../core/data/di/service_locator.dart';
 import '../../core/data/datasources/local/drafts_local_data_source.dart';
 import '../../core/services/media_limits.dart';
+import '../../core/services/media_storage_service.dart';
 import '../../core/services/storage_upload_service.dart';
 import '../../core/services/video_selection_service.dart';
 import '../../core/services/audio_recording_service.dart';
 import '../../core/services/video_compression_service.dart';
+import '../../core/services/image_thumbnail_service.dart';
 import '../../core/models/poem_model.dart';
 import '../../core/providers/auth_provider.dart';
 import '../../core/widgets/theme_extensions.dart';
 import '../../core/widgets/offline_indicator.dart';
 import '../../core/services/logger_service.dart';
-import '../home/widgets/video_preview_dialog.dart';
 import 'widgets/video_source_dialog.dart';
-import 'widgets/video_compression_dialog.dart';
+import 'video_pre_publish_screen.dart';
+import '../../core/widgets/post_media_gallery.dart';
+import '../../core/widgets/video_player_widget.dart';
+import '../../core/widgets/audio_player_widget.dart';
+import '../../core/widgets/user_avatar.dart';
 
 class CreatePoemScreen extends StatefulWidget {
   const CreatePoemScreen({super.key});
@@ -55,6 +61,16 @@ class _CreatePoemScreenState extends State<CreatePoemScreen> {
   final LoggerService _logger = LoggerService();
 
   File? _compressedVideoFile;
+  /// غلاف مختار في المحرر (إطار/صورة مخصصة) — يُرفع مع النشر
+  String? _videoCoverPath;
+
+  /// أبعاد/نسبة فيديو المحرر (من VideoEditResult) — تُكتب مرة عند النشر
+  /// في جدول poem_media_meta؛ لا تُسلسل.
+  int? _videoWidth;
+  int? _videoHeight;
+  double? _videoAspectRatio;
+  int? _videoDurationMs;
+  int? _videoFileSizeBytes;
 
   /// صور منتقاة محلياً (تُرفع عند النشر بترتيب الاختيار)
   final List<File> _imageFiles = [];
@@ -83,6 +99,23 @@ class _CreatePoemScreenState extends State<CreatePoemScreen> {
     super.initState();
     WidgetsBinding.instance.addPostFrameCallback((_) => _restoreDraft());
     _audioRecordingService = AudioRecordingService();
+    // بلوغ 30 دقيقة ⇒ إيقاف تلقائي + حفظ + إشعار بدل تسجيل لا نهائي صامت
+    _audioRecordingService.onAutoStopped = (recording) {
+      if (!mounted) return;
+      setState(() {
+        _recordedAudio = recording;
+        hasRecordedAudio = true;
+        hasAudio = true;
+        isRecording = false;
+        _uploadedAudioUrl = null;
+      });
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text(
+              'بلغتَ الحد الأقصى للتسجيل (30 دقيقة) — أُوقف التسجيل وحُفظ تلقائيًا'),
+        ),
+      );
+    };
     _videoSelectionService = VideoSelectionService();
     _videoCompressionService = VideoCompressionService();
   }
@@ -95,6 +128,53 @@ class _CreatePoemScreenState extends State<CreatePoemScreen> {
     _contentController.dispose();
     _tagsController.dispose();
     super.dispose();
+  }
+
+  /// نسخة دائمة من ملف قبل تسجيل رفع مؤجل — مسار المنتقي قد يُمسح
+  /// من الكاش قبل الإقلاع التالي فتفشل كل إعادات المحاولة بصمت.
+  Future<File> _durableCopy(File file, String poemId, String kind) async {
+    try {
+      return await MediaStorageService.instance
+          .importFile(file, kind: kind, poemId: poemId);
+    } catch (e) {
+      _logger.info('⚠️ durable copy failed ($kind): $e — using original path');
+      return file;
+    }
+  }
+
+  /// صورة مصغرة دائمة للفيديو (نفس الملف المحلي بعد نسخة durable) —
+  /// يُرجع المسار أو null عند الفشل دون مقاطعة النشر.
+  Future<String?> _prepareVideoThumbnail(String videoPath, String poemId,
+      {String? preferred}) async {
+    try {
+      // غلاف مختار في المحرر — أولوية على التوليد التلقائي
+      if (preferred != null && preferred.isNotEmpty) {
+        final src = File(preferred);
+        if (await src.exists()) {
+          final ext = MediaLimits.extensionOf(preferred);
+          final durable = await MediaStorageService.instance.importFile(
+            src,
+            kind: 'thumbnail',
+            poemId: poemId,
+            fileName: '${poemId}_cover.${ext.isEmpty ? 'jpg' : ext}',
+          );
+          return durable.path;
+        }
+      }
+      final thumb =
+          await _videoCompressionService.generateThumbnail(File(videoPath));
+      if (thumb == null) return null;
+      // تقليص الإطار المولّد تلقائيًا (قد يكون بدقة الفيديو الكاملة)
+      // قبل الحفظ الدائم والرفع — وفرة حجم وذاكرة بلا فقد جودة ظاهر.
+      final downscaled = await ImageThumbnailService.instance
+          .downscaleToMaxEdgeDurable(thumb, maxEdge: 720, quality: 82, poemId: poemId);
+      if (downscaled != null) return downscaled.path;
+      final durable = await MediaStorageService.instance
+          .importFile(thumb, kind: 'thumbnail', poemId: poemId);
+      return durable.path;
+    } catch (_) {
+      return null;
+    }
   }
 
   String _formatVideoSize(int bytes) {
@@ -166,6 +246,7 @@ class _CreatePoemScreenState extends State<CreatePoemScreen> {
     try {
       final picked = await ImagePicker().pickMultiImage(
         maxWidth: 2048,
+        imageQuality: 82,
         limit: remaining,
       );
       for (final xFile in picked) {
@@ -179,7 +260,11 @@ class _CreatePoemScreenState extends State<CreatePoemScreen> {
           }
           continue;
         }
-        if (mounted) setState(() => _imageFiles.add(file));
+        // نسخة دائمة فوراً: مسار المنتقي المؤقت قد يُمسح بإغلاق التطبيق
+        // قبل الرفع — المسودة والرفع المؤجل يستخدمان الدائم فقط.
+        final durable = await MediaStorageService.instance
+            .importFile(file, kind: 'image');
+        if (mounted) setState(() => _imageFiles.add(durable));
       }
     } catch (e) {
       _logger.error('❌ Error picking images', e);
@@ -330,6 +415,13 @@ class _CreatePoemScreenState extends State<CreatePoemScreen> {
               _contentController.clear();
               _tagsController.clear();
               _selectedVideoFile = null;
+              _compressedVideoFile = null;
+              _videoCoverPath = null;
+              _videoWidth = null;
+              _videoHeight = null;
+              _videoAspectRatio = null;
+              _videoDurationMs = null;
+              _videoFileSizeBytes = null;
               hasVideo = false;
               _recordedAudio = null;
               hasRecordedAudio = false;
@@ -344,89 +436,437 @@ class _CreatePoemScreenState extends State<CreatePoemScreen> {
 
   // ── معاينة ──────────────────────────────────────────────────────────
 
+  /// تحليل مرفقات المعاينة مسبقًا — يمنع ظهور منشور محطّم (ملف محذوف
+  /// من القرص بعد اختياره) ويعطي للمستخدم سببًا واضحًا بدل شاشة فارغة.
+  List<String> _existingImagePaths() {
+    final paths = <String>[];
+    for (final f in _imageFiles) {
+      try {
+        if (f.existsSync()) paths.add(f.path);
+      } catch (_) {}
+    }
+    return paths;
+  }
+
+  int? _safeFileSize(File f) {
+    try {
+      return f.lengthSync();
+    } catch (_) {
+      return null;
+    }
+  }
+
+  String _formatDurationMs(int ms) {
+    if (ms <= 0) return '';
+    final total = ms ~/ 1000;
+    final h = total ~/ 3600;
+    final m = (total % 3600) ~/ 60;
+    final s = total % 60;
+    final ss = s.toString().padLeft(2, '0');
+    if (h > 0) return '$h:${m.toString().padLeft(2, '0')}:$ss';
+    return '$m:$ss';
+  }
+
+  /// معاينة حقيقية في ورقة سفلية شبه كاملة: المنشور كما سيظهر فعلًا في
+  /// الخلاصة — نفس المكوّنات (معرض الصور التكيفي، مشغّل الفيديو الحقيقي
+  /// بنسبته الحقيقية وغلافه، مشغّل التسجيل الصوتي) مع زر «نشر» مرتبط
+  /// بالحفظ الفعلي، وتحذير الحقول الناقصة قبل أي إرسال.
   void _showPreview() {
-    showDialog<void>(
+    final title = _titleController.text.trim();
+    final content = _contentController.text.trim();
+    final tags = _tagsController.text
+        .split(',')
+        .map((t) => t.trim())
+        .where((t) => t.isNotEmpty)
+        .toList();
+    final existingImages = _existingImagePaths();
+    final missingImages = _imageFiles.length - existingImages.length;
+    final missingRequired = <String>[
+      if (title.isEmpty) 'العنوان',
+      if (content.isEmpty) 'نص القصيدة',
+    ];
+    final videoFileMissing = hasVideo &&
+        (_selectedVideoFile == null || !_selectedVideoFile!.existsSync());
+
+    showModalBottomSheet<void>(
       context: context,
-      builder: (ctx) => AlertDialog(
-        title: const Text('معاينة المنشور'),
-        content: SingleChildScrollView(
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              Text(
-                _titleController.text.trim().isEmpty
-                    ? '(عنوان فارغ)'
-                    : _titleController.text.trim(),
-                style: const TextStyle(
-                  fontFamily: 'Amiri',
-                  fontSize: 20,
-                  fontWeight: FontWeight.bold,
-                ),
+      isScrollControlled: true,
+      useSafeArea: true,
+      backgroundColor: Colors.transparent,
+      builder: (ctx) {
+        final semantic = ctx.semanticColors;
+        final theme = Theme.of(ctx);
+        final user = context.read<AuthProvider>().currentUser;
+        final authorName = (user?.name ?? '').trim().isEmpty
+            ? 'أنت'
+            : user!.name.trim();
+        final avatarUrl = user?.getValidAvatarUrl();
+        final videoFile = _selectedVideoFile;
+        final videoSize =
+            videoFile != null ? _safeFileSize(videoFile) : null;
+        final videoDuration = _formatDurationMs(_videoDurationMs ?? 0);
+
+        Widget metaChip(IconData icon, String label) => Container(
+              padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+              decoration: BoxDecoration(
+                color: semantic.inputFill,
+                borderRadius: BorderRadius.circular(8),
               ),
-              const SizedBox(height: 12),
-              Text(
-                _contentController.text.trim().isEmpty
-                    ? '(محتوى فارغ)'
-                    : _contentController.text.trim(),
-                style: const TextStyle(fontFamily: 'Amiri', fontSize: 16),
-              ),
-              if (_imageFiles.isNotEmpty) ...[
-                const SizedBox(height: 16),
-                GridView.builder(
-                  shrinkWrap: true,
-                  physics: const NeverScrollableScrollPhysics(),
-                  gridDelegate:
-                      const SliverGridDelegateWithFixedCrossAxisCount(
-                    crossAxisCount: 3,
-                    crossAxisSpacing: 8,
-                    mainAxisSpacing: 8,
+              child: Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Icon(icon, size: 13, color: semantic.iconSecondary),
+                  const SizedBox(width: 4),
+                  Text(
+                    label,
+                    style: TextStyle(
+                      fontSize: 11,
+                      color: semantic.textSecondary,
+                      fontWeight: FontWeight.w600,
+                    ),
                   ),
-                  itemCount: _imageFiles.length,
-                  itemBuilder: (context, i) => ClipRRect(
-                    borderRadius: BorderRadius.circular(10),
-                    child: Image.file(_imageFiles[i], fit: BoxFit.cover),
+                ],
+              ),
+            );
+
+        return FractionallySizedBox(
+          heightFactor: 0.93,
+          child: Container(
+            decoration: BoxDecoration(
+              color: semantic.scaffoldBackground,
+              borderRadius:
+                  const BorderRadius.vertical(top: Radius.circular(24)),
+            ),
+            child: Column(
+              children: [
+                // المقبض + العنوان
+                Container(
+                  padding: const EdgeInsets.fromLTRB(12, 10, 12, 12),
+                  child: Column(
+                    children: [
+                      Container(
+                        width: 44,
+                        height: 4,
+                        margin: const EdgeInsets.only(bottom: 10),
+                        decoration: BoxDecoration(
+                          color: semantic.borderSubtle,
+                          borderRadius: BorderRadius.circular(2),
+                        ),
+                      ),
+                      Row(
+                        children: [
+                          Icon(Icons.auto_awesome_motion_rounded,
+                              size: 20, color: semantic.brandText),
+                          const SizedBox(width: 8),
+                          Text(
+                            'معاينة المنشور',
+                            style: theme.textTheme.titleMedium?.copyWith(
+                              fontFamily: 'Cairo',
+                              fontWeight: FontWeight.w800,
+                              color: semantic.textPrimary,
+                            ),
+                          ),
+                          const SizedBox(width: 8),
+                          Text(
+                            'كما ستظهر في الخلاصة',
+                            style: TextStyle(
+                              fontSize: 11,
+                              color: semantic.textTertiary,
+                            ),
+                          ),
+                          const Spacer(),
+                          IconButton(
+                            tooltip: 'إغلاق',
+                            onPressed: () => Navigator.pop(ctx),
+                            icon: Icon(Icons.close_rounded,
+                                color: semantic.iconSecondary),
+                          ),
+                        ],
+                      ),
+                    ],
                   ),
                 ),
-              ],
-              if (hasVideo && _selectedVideoFile != null) ...[
-                const SizedBox(height: 12),
-                Row(
-                  children: [
-                    const Icon(Icons.videocam, size: 18),
-                    const SizedBox(width: 8),
-                    Expanded(
-                      child: Text(
-                        'فيديو: ${_selectedVideoFile!.path.split('/').last} '
-                        '(${_formatVideoSize(_selectedVideoFile!.lengthSync())})',
-                        overflow: TextOverflow.ellipsis,
+                Divider(height: 1, color: semantic.borderSubtle),
+                // تحذير الحقول الناقصة / الملفات المفقودة — قبل أي نشر
+                if (missingRequired.isNotEmpty || videoFileMissing ||
+                    missingImages > 0)
+                  Container(
+                    width: double.infinity,
+                    color: semantic.warningContainer,
+                    padding: const EdgeInsets.fromLTRB(20, 10, 20, 10),
+                    child: Row(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Icon(Icons.warning_amber_rounded,
+                            size: 19, color: semantic.onWarningContainer),
+                        const SizedBox(width: 8),
+                        Expanded(
+                          child: Text(
+                            [
+                              if (missingRequired.isNotEmpty)
+                                'أكمل قبل النشر: ${missingRequired.join('، ')}.',
+                              if (videoFileMissing)
+                                'ملف الفيديو المختار لم يعد موجودًا — أعد اختياره.',
+                              if (missingImages > 0)
+                                'تعذرت قراءة $missingImages صورة (محذوفة من الجهاز؟) — أعد إرفاقها.',
+                            ].join('\n'),
+                            style: TextStyle(
+                              fontSize: 12,
+                              height: 1.6,
+                              fontWeight: FontWeight.w600,
+                              color: semantic.onWarningContainer,
+                            ),
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                // المنشور كما سيظهر فعلًا
+                Expanded(
+                  child: SingleChildScrollView(
+                    padding: const EdgeInsets.all(16),
+                    child: Container(
+                      padding: const EdgeInsets.all(16),
+                      decoration: BoxDecoration(
+                        color: semantic.cardSurface,
+                        borderRadius: BorderRadius.circular(18),
+                        border: Border.all(color: semantic.borderSubtle),
+                        boxShadow: [context.cardShadow],
+                      ),
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          // رأس الكاتب — كما في بطاقة الخلاصة
+                          Row(
+                            children: [
+                              UserAvatar(
+                                radius: 22,
+                                imageRef: avatarUrl,
+                                name: authorName,
+                                userId: user?.id,
+                              ),
+                              const SizedBox(width: 12),
+                              Expanded(
+                                child: Column(
+                                  crossAxisAlignment:
+                                      CrossAxisAlignment.start,
+                                  children: [
+                                    Text(
+                                      authorName,
+                                      maxLines: 1,
+                                      overflow: TextOverflow.ellipsis,
+                                      style: theme.textTheme.titleSmall
+                                          ?.copyWith(
+                                        fontWeight: FontWeight.w700,
+                                        color: semantic.textPrimary,
+                                      ),
+                                    ),
+                                    const SizedBox(height: 2),
+                                    Text(
+                                      'الآن • $selectedType',
+                                      maxLines: 1,
+                                      style: TextStyle(
+                                        fontSize: 11.5,
+                                        color: semantic.textSecondary,
+                                      ),
+                                    ),
+                                  ],
+                                ),
+                              ),
+                            ],
+                          ),
+                          // العنوان
+                          if (title.isNotEmpty) ...[
+                            const SizedBox(height: 12),
+                            Text(
+                              title,
+                              style: TextStyle(
+                                fontFamily: 'Amiri',
+                                fontSize: 22,
+                                fontWeight: FontWeight.bold,
+                                height: 1.6,
+                                color: semantic.brandText,
+                              ),
+                            ),
+                          ],
+                          // النص
+                          const SizedBox(height: 8),
+                          Text(
+                            content.isEmpty ? '(نص القصيدة فارغ)' : content,
+                            style: TextStyle(
+                              fontFamily: 'Amiri',
+                              fontSize: 16.5,
+                              height: 2.0,
+                              color: content.isEmpty
+                                  ? semantic.textTertiary
+                                  : semantic.textPrimary,
+                              fontStyle: content.isEmpty
+                                  ? FontStyle.italic
+                                  : FontStyle.normal,
+                            ),
+                          ),
+                          // الصور — نفس مكوّن الخلاصة بنسبه الحقيقية
+                          if (existingImages.isNotEmpty) ...[
+                            const SizedBox(height: 12),
+                            PostMediaGallery(images: existingImages),
+                          ],
+                          // الفيديو — مشغّل حقيقي بالنسبة الحقيقية والغلاف
+                          if (hasVideo && !videoFileMissing &&
+                              videoFile != null) ...[
+                            const SizedBox(height: 12),
+                            VideoPlayerWidget(
+                              videoUrl: videoFile.path,
+                              videoThumbnail: _videoCoverPath,
+                              aspectRatio: _videoAspectRatio,
+                              maxHeight: 400,
+                            ),
+                            const SizedBox(height: 6),
+                            Row(
+                              children: [
+                                if (videoDuration.isNotEmpty)
+                                  metaChip(Icons.schedule_rounded,
+                                      'المدة $videoDuration'),
+                                if (videoSize != null) ...[
+                                  const SizedBox(width: 8),
+                                  metaChip(Icons.sd_storage_rounded,
+                                      _formatVideoSize(videoSize)),
+                                ],
+                                const SizedBox(width: 8),
+                                metaChip(Icons.compress_rounded,
+                                    'مُقصوص/مُحسّن للنشر'),
+                              ],
+                            ),
+                          ] else if (videoFileMissing) ...[
+                            const SizedBox(height: 12),
+                            Container(
+                              width: double.infinity,
+                              padding: const EdgeInsets.all(16),
+                              decoration: BoxDecoration(
+                                color: semantic.inputFill,
+                                borderRadius: BorderRadius.circular(14),
+                                border: Border.all(
+                                    color: semantic.borderSubtle),
+                              ),
+                              child: Row(
+                                children: [
+                                  Icon(Icons.videocam_off_rounded,
+                                      color: semantic.iconSecondary),
+                                  const SizedBox(width: 10),
+                                  Expanded(
+                                    child: Text(
+                                      'لا يمكن تشغيل المعاينة — ملف الفيديو غير موجود.',
+                                      style: TextStyle(
+                                        fontSize: 12.5,
+                                        color: semantic.textSecondary,
+                                      ),
+                                    ),
+                                  ),
+                                ],
+                              ),
+                            ),
+                          ],
+                          // الصوت — مشغّل التسجيل الفعلي
+                          if (_recordedAudio != null) ...[
+                            const SizedBox(height: 12),
+                            AudioPlayerWidget(
+                              audioUrl: _recordedAudio!.filePath,
+                              title: 'تسجيلك الصوتي',
+                            ),
+                          ],
+                          // الوسوم — كما ستظهر في الخلاصة
+                          if (tags.isNotEmpty) ...[
+                            const SizedBox(height: 12),
+                            Wrap(
+                              spacing: 8,
+                              runSpacing: 8,
+                              children: tags
+                                  .map((tag) => Container(
+                                        padding: const EdgeInsets.symmetric(
+                                            horizontal: 10, vertical: 4),
+                                        decoration: BoxDecoration(
+                                          color: semantic.inputFill,
+                                          borderRadius:
+                                              BorderRadius.circular(8),
+                                        ),
+                                        child: Text(
+                                          '#$tag',
+                                          style: TextStyle(
+                                            fontSize: 12.5,
+                                            color: semantic.brandText,
+                                            fontWeight: FontWeight.w600,
+                                          ),
+                                        ),
+                                      ))
+                                  .toList(),
+                            ),
+                          ],
+                        ],
                       ),
                     ),
-                  ],
+                  ),
+                ),
+                // شريط الإجراءات — تعديل أو نشر (النشر يمر بقاعدة النشر نفسها)
+                Divider(height: 1, color: semantic.borderSubtle),
+                SafeArea(
+                  child: Padding(
+                    padding: const EdgeInsets.all(12),
+                    child: Row(
+                      children: [
+                        Expanded(
+                          child: OutlinedButton.icon(
+                            onPressed: () => Navigator.pop(ctx),
+                            icon: const Icon(Icons.edit_outlined, size: 18),
+                            label: const Text('متابعة التعديل'),
+                            style: OutlinedButton.styleFrom(
+                              minimumSize: const Size.fromHeight(50),
+                              foregroundColor: semantic.brandText,
+                              side: BorderSide(color: semantic.brandText),
+                              shape: RoundedRectangleBorder(
+                                borderRadius: BorderRadius.circular(14),
+                              ),
+                            ),
+                          ),
+                        ),
+                        const SizedBox(width: 12),
+                        Expanded(
+                          flex: 2,
+                          child: FilledButton.icon(
+                            onPressed: missingRequired.isNotEmpty ||
+                                    videoFileMissing
+                                ? null
+                                : () {
+                                    Navigator.pop(ctx);
+                                    _publishPoem();
+                                  },
+                            icon: const Icon(Icons.publish_rounded,
+                                size: 18),
+                            label: const Text('نشر المنشور'),
+                            style: FilledButton.styleFrom(
+                              minimumSize: const Size.fromHeight(50),
+                              backgroundColor: semantic.brandText,
+                              foregroundColor: semantic.brandOnGradient,
+                              disabledBackgroundColor:
+                                  semantic.inputFill,
+                              disabledForegroundColor:
+                                  semantic.textTertiary,
+                              shape: RoundedRectangleBorder(
+                                borderRadius: BorderRadius.circular(14),
+                              ),
+                            ),
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
                 ),
               ],
-              if (_recordedAudio != null) ...[
-                const SizedBox(height: 12),
-                Row(
-                  children: [
-                    const Icon(Icons.mic, size: 18),
-                    const SizedBox(width: 8),
-                    Text('تسجيل صوتي (${_recordedAudio!.readableSize})'),
-                  ],
-                ),
-              ],
-            ],
+            ),
           ),
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(ctx),
-            child: const Text('إغلاق'),
-          ),
-        ],
-      ),
+        );
+      },
     );
   }
+
 
   void _showVideoSourceDialog() {
     showDialog(
@@ -471,23 +911,20 @@ class _CreatePoemScreenState extends State<CreatePoemScreen> {
         return;
       }
 
-      if (mounted) {
-        showDialog(
-          context: context,
-          builder: (context) => VideoPreviewDialog(
-            videoFile: result.videoFile,
-            videoName: result.fileName,
-            videoSizeBytes: result.fileSizeBytes,
-            onConfirm: () {
-              Navigator.pop(context);
-              _confirmVideoSelection(result.videoFile, result.fileSizeInMB);
-            },
-            onCancel: () {
-              Navigator.pop(context);
-            },
-          ),
-        );
-      }
+      // نسخة دائمة قبل المحرر — مسار الكاميرا/المعرض المؤقت لا يُعتمد.
+      final durable = await MediaStorageService.instance.importFile(
+        result.videoFile,
+        kind: 'video',
+      );
+      if (!mounted) return;
+      final edit = await Navigator.of(context).push<VideoEditResult>(
+        MaterialPageRoute(
+          fullscreenDialog: true,
+          builder: (_) => VideoPrePublishScreen(videoFile: durable),
+        ),
+      );
+      if (edit == null || !mounted) return; // ألغى المحرر — لا شيء يُختار
+      await _applyVideoEditResult(edit);
     } catch (e) {
       _logger.error('❌ Error picking video', e);
       if (mounted) {
@@ -504,98 +941,53 @@ class _CreatePoemScreenState extends State<CreatePoemScreen> {
     _showVideoSourceDialog();
   }
 
-  void _confirmVideoSelection(File videoFile, String sizeInMB) {
+  /// تطبيق نتيجة محرر ما قبل النشر: الملف المعتمد (مضغوط/مقصوص أو
+  /// الأصلي) يُنسخ دائمًا قبل الرفع، ويُستلم الغلاف المختار إن وجد.
+  Future<void> _applyVideoEditResult(VideoEditResult edit) async {
+    final working = edit.workingFile;
+    final durable = working.path.contains('qased_media')
+        ? working
+        : await MediaStorageService.instance
+            .importFile(working, kind: 'video');
+    if (!mounted) return;
     setState(() {
-      _selectedVideoFile = videoFile;
+      _selectedVideoFile = durable;
+      // المخرج معتمد ومضغوط/مقصوص — تخطي خطوة ضغط لاحقة
+      _compressedVideoFile = durable;
+      _videoCoverPath = edit.coverPath;
+      _videoWidth = edit.width;
+      _videoHeight = edit.height;
+      _videoAspectRatio = edit.aspectRatio;
+      // بعد القص: مدة المقطع المحفوظ هي الأدق في poem_media_meta
+      _videoDurationMs = edit.trimDurationMs ?? edit.durationMs;
+      _videoFileSizeBytes = edit.fileSizeBytes;
       hasVideo = true;
       _uploadedVideoUrl = null;
       _videoUploadProgress = 0.0;
-      _compressedVideoFile = null;
     });
-
-    if (mounted) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(
-          content: Text('✅ تم اختيار الفيديو ($sizeInMB MB)'),
-        ),
-      );
-    }
-
-    _compressVideo();
-  }
-
-  Future<void> _compressVideo() async {
-    if (_selectedVideoFile == null) return;
-
-    if (mounted) {
-      showDialog(
-        context: context,
-        barrierDismissible: false,
-        builder: (context) {
-          return VideoCompressionDialog(
-            originalSize: _formatVideoSize(_selectedVideoFile!.lengthSync()),
-            onCancel: () {
-              _videoCompressionService.cancelCompression();
-              if (mounted) {
-                setState(() {
-                  _selectedVideoFile = null;
-                  hasVideo = false;
-                  _compressedVideoFile = null;
-                });
-              }
-            },
-          );
-        },
-      );
-    }
-
+    // تنظيف كاش الحزمة (مخرجات الضغط الوسيطة + إطارات المعاينة) بعد
+    // الاستعادة الدائمة — لا يُمس مجلد qased_media ولا ملفات المستخدم.
     try {
-      final result = await _videoCompressionService.compressVideo(
-        _selectedVideoFile!,
-        quality: CompressionQuality.medium,
-        onProgress: (progress) {
-          if (mounted) {
-            setState(() {});
-          }
-        },
-      );
-
-      if (result != null && mounted) {
-        setState(() {
-          _compressedVideoFile = result.compressedFile;
-        });
-
-        Navigator.pop(context);
-
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(
-            content: Text(
-              '✅ تم ضغط الفيديو بنجاح\n'
-              'من ${result.originalSizeString} إلى ${result.compressedSizeString}\n'
-              'تقليل ${result.compressionRatio.toStringAsFixed(1)}%',
-            ),
-            duration: const Duration(seconds: 3),
-          ),
-        );
-
-        _logger.info(
-          '✅ Video compressed: ${result.originalSizeString} → ${result.compressedSizeString}',
-        );
-      }
-    } catch (e) {
-      if (mounted) {
-        Navigator.pop(context);
-
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(
-            content: Text('⚠️ فشل ضغط الفيديو، سيتم استخدام الملف الأصلي'),
-          ),
-        );
-
-        _logger.warning('⚠️ Video compression failed: $e, using original file');
-      }
-    }
+      await _videoCompressionService.deleteAllCache();
+    } catch (_) {}
+    final sizeMb = (await durable.length() / (1024 * 1024)).toStringAsFixed(1);
+    if (!mounted) return;
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(
+        content: Text(
+          edit.trimmed
+              ? '✅ تم تجهيز الفيديو (قص + جودة ${_qualityLabel(edit.quality)}) — $sizeMb MB'
+              : '✅ تم تجهيز الفيديو (جودة ${_qualityLabel(edit.quality)}) — $sizeMb MB',
+        ),
+      ),
+    );
   }
+
+  String _qualityLabel(CompressionQuality q) => switch (q) {
+        CompressionQuality.high => 'عالية',
+        CompressionQuality.medium => 'متوازنة',
+        CompressionQuality.low => 'اقتصادية',
+      };
 
   void _publishPoem() async {
     // منع النشر المكرر حتى لو اسُتدعي برمجياً (الزر معطّل أصلاً أثناءه)
@@ -633,6 +1025,7 @@ class _CreatePoemScreenState extends State<CreatePoemScreen> {
     final uploadedImageIndexes = <int>{};
     String? videoUrl;
     String? audioUrl;
+    String? videoThumbUrl;
 
     try {
       PoemType poemType = PoemType.classical;
@@ -680,12 +1073,19 @@ class _CreatePoemScreenState extends State<CreatePoemScreen> {
         final file = _imageFiles[i];
         stage('رفع الصور (${i + 1}/${_imageFiles.length})…',
             0.05 + 0.5 * (i / _imageFiles.length));
+        // نسخة دائمة أولًا — مسار المنتقي المؤقت قد يُمسح قبل/أثناء
+        // الرفع؛ وحفظ المنشور بلا وسائط مفقودة يبدأ من ملف موجود فعلًا.
+        final durableImg = await _durableCopy(file, poemId, 'image');
+        if (!await durableImg.exists()) {
+          failures.add('صورة');
+          continue;
+        }
         try {
           final url = await storage.upload(
-            file: file,
+            file: durableImg,
             folder: 'media/image/$poemId',
             stableName:
-                '${poemId}_img${i}_${file.path.split('/').last}',
+                '${poemId}_img${i}_${durableImg.path.split('/').last}',
             cancelToken: cancelToken,
             onProgress: (p) => stage(
                 'رفع الصور (${i + 1}/${_imageFiles.length})…',
@@ -693,15 +1093,22 @@ class _CreatePoemScreenState extends State<CreatePoemScreen> {
           );
           imageUrls.add(url);
           uploadedImageIndexes.add(i);
+          await locator.mediaUploadManager.recordUploaded(
+            poemId: poemId,
+            mediaType: 'image',
+            localPath: durableImg.path,
+            remoteUrl: url,
+            fileSize: await durableImg.length(),
+          );
         } on StorageUploadCancelledException {
           rethrow;
         } catch (e) {
           failures.add('صورة');
           await locator.mediaUploadManager.enqueue(
             poemId: poemId,
-            localPath: file.path,
+            localPath: durableImg.path,
             mediaType: 'image',
-            fileSize: await file.length(),
+            fileSize: await durableImg.length(),
           );
         }
       }
@@ -711,7 +1118,25 @@ class _CreatePoemScreenState extends State<CreatePoemScreen> {
         if (cancelToken.isCancelled) {
           throw const StorageUploadCancelledException();
         }
-        final file = _compressedVideoFile ?? _selectedVideoFile!;
+        // مخرج الضغط في كاش الحزمة قد يُمسح — نسخة دائمة قبل الرفع/الإدراج.
+        final file = await MediaStorageService.instance.importFile(
+          _compressedVideoFile ?? _selectedVideoFile!,
+          kind: 'video',
+          poemId: poemId,
+        );
+        // أبعاد/نسبة الفيديو للتغذية — كتابة محلية idempotent؛ الفشل
+        // لا يؤثر على الرفع ولا على النشر. ننتظرها فعليًا (قصيرة) كيلا
+        // تُبنى حمولة المزامنة قبل توفر الأبعاد في poem_media_meta.
+        try {
+          await locator.poemsRepository.attachVideoMediaMeta(
+            poemId: poemId,
+            width: _videoWidth,
+            height: _videoHeight,
+            aspectRatio: _videoAspectRatio,
+            durationMs: _videoDurationMs,
+            fileSizeBytes: _videoFileSizeBytes,
+          );
+        } catch (_) {}
         stage('رفع الفيديو…', 0.58);
         try {
           final ext = MediaLimits.extensionOf(file.path);
@@ -722,29 +1147,74 @@ class _CreatePoemScreenState extends State<CreatePoemScreen> {
             cancelToken: cancelToken,
             onProgress: (p) => stage('رفع الفيديو…', 0.58 + 0.3 * p),
           );
+          await locator.mediaUploadManager.recordUploaded(
+            poemId: poemId,
+            mediaType: 'video',
+            localPath: file.path,
+            remoteUrl: videoUrl,
+            thumbnailPath: _videoCoverPath,
+            fileSize: await file.length(),
+          );
+          String? durableThumbPath;
           try {
-            final thumb =
-                await _videoCompressionService.generateThumbnail(file);
-            if (thumb != null && !cancelToken.isCancelled) {
-              await storage.upload(
-                file: thumb,
+            durableThumbPath = await _prepareVideoThumbnail(file.path, poemId, preferred: _videoCoverPath);
+            if (durableThumbPath != null && !cancelToken.isCancelled) {
+              final thumbUrl = await storage.upload(
+                file: File(durableThumbPath),
                 folder: 'media/thumbnail/$poemId',
-                stableName: '${poemId}_thumb.jpg',
+                // اسم فريد زمنيًا — وإلا يثبت URL فيبقى الغلاف القديم مخزنًا في كاش الشبكة
+                stableName: '${poemId}_thumb_${DateTime.now().millisecondsSinceEpoch}.jpg',
                 cancelToken: cancelToken,
               );
+              videoThumbUrl = thumbUrl;
+              // تسجيل الغلاف المرفوع — يستبدل أي غلاف سابق لنفس القصيدة
+              // محليًا (صفوف + ملفات) وتبقى الاستمرارية صحيحة بلا مراجع
+              // قديمة اختلطت بالفيديو الجديد.
+              await locator.mediaUploadManager.recordUploaded(
+                poemId: poemId,
+                mediaType: 'thumbnail',
+                localPath: durableThumbPath,
+                remoteUrl: thumbUrl,
+                fileSize: await File(durableThumbPath).length(),
+              );
             }
-          } catch (_) {
-            // الصورة المصغرة تحسين اختياري — لا يحجب النشر
+          } catch (e) {
+            // لا صمت: الغلاف يُسجَّل بانتظار الرفع حتى يلحق الفيديو
+            // المرفوع — وإلا بقي الفيديو بلا غلاف سحابي بعد الاستبدال.
+            _logger.info('⚠️ Cover upload failed ($e) — queued for retry');
+            failures.add('الغلاف');
+            try {
+              // إن وُجد الغلاف الدائم الذي فشل رفعه: أعِد استخدامه؛
+              // وإلا ولّد غلافًا من الفيديو نفسه.
+              var coverToQueue = durableThumbPath;
+              if (coverToQueue == null ||
+                  !await File(coverToQueue).exists()) {
+                coverToQueue = await _prepareVideoThumbnail(
+                    file.path, poemId,
+                    preferred: _videoCoverPath);
+              }
+              if (coverToQueue != null && await File(coverToQueue).exists()) {
+                await locator.mediaUploadManager.enqueue(
+                  poemId: poemId,
+                  localPath: coverToQueue,
+                  mediaType: 'thumbnail',
+                );
+              }
+            } catch (queueError) {
+              _logger.info('⚠️ Cover queue failed: $queueError');
+            }
           }
         } on StorageUploadCancelledException {
           rethrow;
         } catch (e) {
           failures.add('الفيديو');
+          final thumbPath = await _prepareVideoThumbnail(file.path, poemId, preferred: _videoCoverPath);
           await locator.mediaUploadManager.enqueue(
             poemId: poemId,
             localPath: file.path,
             mediaType: 'video',
             fileSize: await file.length(),
+            thumbnailPath: thumbPath,
           );
         }
       }
@@ -754,7 +1224,11 @@ class _CreatePoemScreenState extends State<CreatePoemScreen> {
         if (cancelToken.isCancelled) {
           throw const StorageUploadCancelledException();
         }
-        final file = File(_recordedAudio!.filePath);
+        final file = await MediaStorageService.instance.importFile(
+          File(_recordedAudio!.filePath),
+          kind: 'audio',
+          poemId: poemId,
+        );
         stage('رفع التسجيل الصوتي…', 0.9);
         try {
           final ext = MediaLimits.extensionOf(file.path);
@@ -765,6 +1239,13 @@ class _CreatePoemScreenState extends State<CreatePoemScreen> {
             cancelToken: cancelToken,
             onProgress: (p) =>
                 stage('رفع التسجيل الصوتي…', 0.9 + 0.08 * p),
+          );
+          await locator.mediaUploadManager.recordUploaded(
+            poemId: poemId,
+            mediaType: 'audio',
+            localPath: file.path,
+            remoteUrl: audioUrl,
+            fileSize: await file.length(),
           );
         } on StorageUploadCancelledException {
           rethrow;
@@ -786,6 +1267,11 @@ class _CreatePoemScreenState extends State<CreatePoemScreen> {
             images: imageUrls,
             videoUrl: videoUrl,
             audioUrl: audioUrl,
+            videoThumbnail: videoThumbUrl,
+            videoAspectRatio: _videoAspectRatio,
+            videoWidth: _videoWidth,
+            videoHeight: _videoHeight,
+            videoDurationMs: _videoDurationMs,
           ),
         );
       }
@@ -812,21 +1298,24 @@ class _CreatePoemScreenState extends State<CreatePoemScreen> {
       try {
         for (var i = 0; i < _imageFiles.length; i++) {
           if (!uploadedImageIndexes.contains(i)) {
+            final durable = await _durableCopy(_imageFiles[i], poemId, 'image');
             await locator.mediaUploadManager.enqueue(
               poemId: poemId,
-              localPath: _imageFiles[i].path,
+              localPath: durable.path,
               mediaType: 'image',
-              fileSize: await _imageFiles[i].length(),
+              fileSize: await durable.length(),
             );
           }
         }
         if (hasVideo && _selectedVideoFile != null && videoUrl == null) {
           final file = _compressedVideoFile ?? _selectedVideoFile!;
+          final thumbPath = await _prepareVideoThumbnail(file.path, poemId, preferred: _videoCoverPath);
           await locator.mediaUploadManager.enqueue(
             poemId: poemId,
             localPath: file.path,
             mediaType: 'video',
             fileSize: await file.length(),
+            thumbnailPath: thumbPath,
           );
         }
         if (hasAudio && _recordedAudio != null && audioUrl == null) {
@@ -1643,15 +2132,33 @@ class _CreatePoemScreenState extends State<CreatePoemScreen> {
                                     children: [
                                       Row(
                                         children: [
-                                          Icon(
-                                            _uploadedVideoUrl != null
-                                                ? Icons.check_circle
-                                                : Icons.video_file,
-                                            color: _uploadedVideoUrl != null
-                                                ? context.successColor
-                                                : context.infoColor,
-                                            size: 20,
-                                          ),
+                                          if (_videoCoverPath != null)
+                                            ClipRRect(
+                                              borderRadius:
+                                                  BorderRadius.circular(8),
+                                              child: Image.file(
+                                                File(_videoCoverPath!),
+                                                width: 44,
+                                                height: 58,
+                                                fit: BoxFit.cover,
+                                                // ملف الغلاف قد يُمسح — أيقونة بدل كسر
+                                                errorBuilder: (_, __, ___) =>
+                                                    const Icon(
+                                                  Icons.video_file,
+                                                  size: 20,
+                                                ),
+                                              ),
+                                            )
+                                          else
+                                            Icon(
+                                              _uploadedVideoUrl != null
+                                                  ? Icons.check_circle
+                                                  : Icons.video_file,
+                                              color: _uploadedVideoUrl != null
+                                                  ? context.successColor
+                                                  : context.infoColor,
+                                              size: 20,
+                                            ),
                                           const SizedBox(width: 8),
                                           Expanded(
                                             child: Column(
@@ -1702,6 +2209,13 @@ class _CreatePoemScreenState extends State<CreatePoemScreen> {
                                               onPressed: () {
                                                 setState(() {
                                                   _selectedVideoFile = null;
+                                                  _compressedVideoFile = null;
+                                                  _videoCoverPath = null;
+                                                  _videoWidth = null;
+                                                  _videoHeight = null;
+                                                  _videoAspectRatio = null;
+                                                  _videoDurationMs = null;
+                                                  _videoFileSizeBytes = null;
                                                   hasVideo = false;
                                                   _uploadedVideoUrl = null;
                                                   _videoUploadProgress = 0.0;

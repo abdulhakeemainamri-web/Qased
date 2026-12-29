@@ -1,10 +1,13 @@
+import 'dart:io';
+
 import 'package:cached_network_image/cached_network_image.dart';
 import 'package:flutter/material.dart';
+import 'package:qased/core/services/media_storage_service.dart';
 import 'package:qased/core/theme/app_semantic_colors.dart';
 
 /// معرض صور المنشور: تخطيط مختلف حسب العدد بدل قالب واحد قسري.
 ///
-/// - صورة واحدة: عرض كامل بنسبة 16:10 (يستغل العرض دون اقتصاص عنيف).
+/// - صورة واحدة: نسبة طبيعية مقروءة من الصورة نفسها (بدل 16:10 القسرية).
 /// - صورتان: صفّ متجاور بنصف العرض لكل منهما.
 /// - ثلاث فأكثر: صورة رئيسية علوية + صف سفلي، والأخيرة تحمل شارة «+N».
 /// يفتح النقر عارضاً بملء الشاشة (PageView + تكبير بالقرص).
@@ -24,7 +27,11 @@ class PostMediaGallery extends StatelessWidget {
       builder: (context, constraints) {
         final width = constraints.maxWidth;
         if (images.length == 1) {
-          return _tile(context, 0, width, width * 10 / 16);
+          return _AdaptiveSingleImage(
+            ref: images[0],
+            width: width,
+            onOpen: () => _openViewer(context, 0),
+          );
         }
         if (images.length == 2) {
           final tileW = (width - _gap) / 2;
@@ -89,28 +96,7 @@ class PostMediaGallery extends StatelessWidget {
             child: Stack(
               fit: StackFit.expand,
               children: [
-                CachedNetworkImage(
-                  imageUrl: images[index],
-                  fit: BoxFit.cover,
-                  placeholder: (context, url) => Container(
-                    color: semantic.shimmerBase,
-                    child: const Center(
-                      child: SizedBox(
-                        width: 22,
-                        height: 22,
-                        child: CircularProgressIndicator(strokeWidth: 2),
-                      ),
-                    ),
-                  ),
-                  errorWidget: (context, url, error) => Container(
-                    color: semantic.surfaceSubtle,
-                    child: Icon(
-                      Icons.broken_image_outlined,
-                      color: semantic.iconSecondary,
-                      size: 32,
-                    ),
-                  ),
-                ),
+                _MediaImage(ref: images[index], fit: BoxFit.cover),
                 if (badge != null)
                   Container(
                     color: semantic.mediaScrim.withValues(alpha: 0.55),
@@ -139,6 +125,106 @@ class PostMediaGallery extends StatelessWidget {
         builder: (_) => _GalleryViewer(
           images: images,
           initialIndex: initialIndex,
+        ),
+      ),
+    );
+  }
+}
+
+/// صورة منفردة تُعرض بنسبة أبعادها الحقيقية: تُقرأ مرة واحدة (وتُخزَّن
+/// في كاش ثابت على طول الجلسة) بدل ارتفاع قسري 16:10 — فلا قصّ للمحتوى
+/// المهم لا للعموديات ولا للصور البانورامية. تُقيَّد النسبة بين عمودية
+/// طويلة (0.62) وأفقية عريضة (2.0) حتى لا تنتفخ بطاقة التغذية؛ وما قبل
+/// اكتمال القراءة يُعرض بنفس شكل 16:10 السابقة (لا قفز بصري مزعج).
+class _AdaptiveSingleImage extends StatefulWidget {
+  const _AdaptiveSingleImage({
+    required this.ref,
+    required this.width,
+    required this.onOpen,
+  });
+
+  final String ref;
+  final double width;
+  final VoidCallback onOpen;
+
+  @override
+  State<_AdaptiveSingleImage> createState() => _AdaptiveSingleImageState();
+}
+
+class _AdaptiveSingleImageState extends State<_AdaptiveSingleImage> {
+  static final Map<String, double> _aspectCache = <String, double>{};
+
+  static const double _minAspect = 0.62;
+  static const double _maxAspect = 2.0;
+  static const double _fallbackAspect = 16 / 10;
+
+  double? _aspect;
+  ImageStream? _stream;
+  ImageStreamListener? _listener;
+
+  @override
+  void initState() {
+    super.initState();
+    _aspect = _aspectCache[widget.ref];
+    if (_aspect == null) _resolve();
+  }
+
+  @override
+  void dispose() {
+    final stream = _stream;
+    final listener = _listener;
+    if (stream != null && listener != null) {
+      stream.removeListener(listener);
+    }
+    super.dispose();
+  }
+
+  void _resolve() {
+    final ref = widget.ref;
+    final provider =
+        MediaStorageService.classifyRef(ref) == MediaRefKind.localFile
+            ? (FileImage(File(MediaStorageService.stripFileScheme(ref.trim())))
+                as ImageProvider)
+            : (CachedNetworkImageProvider(ref) as ImageProvider);
+    _listener = ImageStreamListener(
+      (info, _) {
+        final w = info.image.width;
+        final h = info.image.height;
+        if (w > 0 && h > 0) {
+          final aspect = (w / h).clamp(_minAspect, _maxAspect);
+          _aspectCache[ref] = aspect;
+          if (mounted) setState(() => _aspect = aspect);
+        }
+      },
+      onError: (_, __) {
+        // تُبقي الارتفاع الافتراضي؛ حدود الخطأ في _MediaImage تشرح نفسها
+      },
+    );
+    _stream = provider.resolve(const ImageConfiguration());
+    _stream!.addListener(_listener!);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final aspect = _aspect ?? _fallbackAspect;
+    final height = widget.width / aspect;
+    return AnimatedSize(
+      duration: const Duration(milliseconds: 180),
+      curve: Curves.easeOut,
+      alignment: Alignment.topCenter,
+      child: Material(
+        color: Colors.transparent,
+        child: InkWell(
+          onTap: widget.onOpen,
+          borderRadius: BorderRadius.circular(PostMediaGallery._radius),
+          child: ClipRRect(
+            borderRadius: BorderRadius.circular(PostMediaGallery._radius),
+            child: SizedBox(
+              width: widget.width,
+              height: height,
+              child: _MediaImage(ref: widget.ref, fit: BoxFit.cover),
+            ),
+          ),
         ),
       ),
     );
@@ -195,23 +281,56 @@ class _GalleryViewerState extends State<_GalleryViewer> {
             minScale: 1,
             maxScale: 4,
             child: Center(
-              child: CachedNetworkImage(
-                imageUrl: widget.images[index],
-                fit: BoxFit.contain,
-                placeholder: (context, url) => Center(
-                  child: CircularProgressIndicator(
-                      color: semantic.mediaAccent),
-                ),
-                errorWidget: (context, url, error) => Icon(
-                  Icons.broken_image_outlined,
-                  color: semantic.mediaForeground.withValues(alpha: 0.6),
-                  size: 48,
-                ),
-              ),
+              child: _MediaImage(ref: widget.images[index], fit: BoxFit.contain),
             ),
           );
         },
       ),
+    );
+  }
+}
+
+/// صورة منشور واحدة بمصدر محلول حسب طبيعة المرجع:
+/// رابط شبكة ← كاش شبكة؛ مسار محلي دائم ← ملف (يعمل دون اتصال)؛
+/// ملف مفقود/تالف ← حالة خطأ واضحة بدل صورة مكسورة صامتة.
+class _MediaImage extends StatelessWidget {
+  final String ref;
+  final BoxFit fit;
+
+  const _MediaImage({required this.ref, required this.fit});
+
+  @override
+  Widget build(BuildContext context) {
+    final semantic = context.semanticColors;
+    final error = Container(
+      color: semantic.surfaceSubtle,
+      child: Icon(
+        Icons.broken_image_outlined,
+        color: semantic.iconSecondary,
+        size: 40,
+      ),
+    );
+    if (MediaStorageService.classifyRef(ref) == MediaRefKind.localFile) {
+      return Image.file(
+        File(MediaStorageService.stripFileScheme(ref.trim())),
+        fit: fit,
+        errorBuilder: (context, err, stackTrace) => error,
+      );
+    }
+    return CachedNetworkImage(
+      imageUrl: ref,
+      fit: fit,
+      placeholder: (context, url) => Container(
+        color: semantic.shimmerBase,
+        child: const Center(
+          child: SizedBox(
+            width: 22,
+            height: 22,
+            child: CircularProgressIndicator(strokeWidth: 2),
+          ),
+        ),
+      ),
+      errorWidget: (context, url, err) => error,
     );
   }
 }

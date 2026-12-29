@@ -3,6 +3,7 @@ import 'package:qased/core/data/datasources/remote/remote_data_sources.dart';
 import 'package:qased/core/data/repositories/base_repository.dart';
 import 'package:qased/core/database/app_database.dart';
 import 'package:qased/core/models/comment_model.dart';
+import 'package:qased/core/models/follow_list_entry.dart';
 import 'package:qased/core/services/connectivity_service.dart';
 
 /// مستودع التفاعلات: تعليقات + إعجابات + حفظ + مشاركة + مشاهدة + متابعة.
@@ -136,9 +137,20 @@ class SocialRepository extends BaseRepository {
     return local.isFollowing(uid, followingId);
   }
 
+  /// عدد المتابعين الحقيقي (صفوف follows المحلية).
+  Future<int> followersCount(String userId) =>
+      local.followersCountOf(userId);
+
+  /// عدد المتابَعين الحقيقي (صفوف follows المحلية).
+  Future<int> followingCount(String userId) =>
+      local.followingCountOf(userId);
+
   Future<void> follow(String followingId) async {
     final uid = currentUserId;
     if (uid == null) return;
+    if (uid == followingId) {
+      throw ArgumentError('لا يمكن متابعة الذات');
+    }
     await local.follow(uid, followingId);
     await requestDrain();
   }
@@ -148,5 +160,67 @@ class SocialRepository extends BaseRepository {
     if (uid == null) return;
     await local.unfollow(uid, followingId);
     await requestDrain();
+  }
+
+  /// صفحة متابعي [userId] (الأحدث أولًا).
+  /// عبر الإنترنت: سحب من الخادم وترطيبه محليًا أولًا (رفع اتساق عبر الأجهزة)؛
+  /// دون إنترنت: قراءة المخزّن المحلي (آخر لقطة معروفة).
+  Future<List<FollowListEntry>> fetchFollowersPage(
+    String userId, {
+    required int limit,
+    required int offset,
+    String query = '',
+  }) async {
+    if (connectivity.isOnline) {
+      try {
+        final rows = await remote.fetchFollowList(
+          userId: userId,
+          direction: 'followers',
+          limit: limit,
+          offset: offset,
+          query: query,
+        );
+        await local.upsertFollowsFromPull(rows);
+      } catch (_) {
+        // غير متاح ⇒ نكمل محليًا بدل فشل الشاشة
+      }
+    }
+    return local.fetchFollowersPage(
+      userId: userId,
+      currentUserId: currentUserId,
+      limit: limit,
+      offset: offset,
+      query: query,
+    );
+  }
+
+  /// صفحة الحسابات التي يتابعها [userId] (الأحدث أولًا) — بنفس السياسة.
+  Future<List<FollowListEntry>> fetchFollowingPage(
+    String userId, {
+    required int limit,
+    required int offset,
+    String query = '',
+  }) async {
+    if (connectivity.isOnline) {
+      try {
+        final rows = await remote.fetchFollowList(
+          userId: userId,
+          direction: 'following',
+          limit: limit,
+          offset: offset,
+          query: query,
+        );
+        await local.upsertFollowsFromPull(rows);
+      } catch (_) {
+        // غير متاح ⇒ نكمل محليًا
+      }
+    }
+    return local.fetchFollowingPage(
+      userId: userId,
+      currentUserId: currentUserId,
+      limit: limit,
+      offset: offset,
+      query: query,
+    );
   }
 }

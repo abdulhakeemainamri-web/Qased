@@ -6,7 +6,62 @@ import 'package:qased/core/models/comment_model.dart';
 import 'package:qased/core/models/poem_model.dart';
 import 'package:qased/core/models/poetry_note_model.dart';
 import 'package:qased/core/models/user_model.dart';
+import 'package:qased/core/services/app_logger.dart';
 import 'package:qased/core/services/supabase_service.dart';
+
+/// الأعمدة الاختيارية التي تتطلب migrations قد لا تكون مطبقة على الخادم
+/// بعد (0005 صور، 0008 وسائط الفيديو). عند غياب العمود عن مخطط الخادم
+/// يرمي PostgREST خطأ «عمود غير موجود» (PGRST204 / 42703) — وليس فشلًا
+/// عابرًا. بدل أن تسقط كل مزامنة قصيدة إلى الأبد، نعيد المحاولة **مرة**
+/// بدون هذه الأعمدة (تدهور رشيق: تصل القصيدة، وتُفقد فقط بيانات الوسائط
+/// التفصيلية على الخادم — تبقى محليًا وتعود مع أي سحب بعد تطبيق الترحيل).
+/// لا يدّعي هذا الكود أن الترحيل مطبّق — بل لا يفترض شيئًا.
+const _kOptionalMediaColumns = <String>[
+  'video_aspect_ratio',
+  'video_width',
+  'video_height',
+  'video_duration_ms',
+  'video_thumbnail',
+  'images',
+];
+
+bool _isMissingColumnError(Object error) {
+  final msg = error.toString().toLowerCase();
+  final hintsMissing = msg.contains('pgrst204') ||
+      msg.contains('42703') ||
+      (msg.contains('column') &&
+          (msg.contains('schema') || msg.contains('could not find')));
+  if (!hintsMissing) return false;
+  // نقصر التحويل: يجب أن يذكر الخطأ أحد أعمدة الوسائط الاختيارية
+  return _kOptionalMediaColumns.any(msg.contains) ||
+      msg.contains('poems');
+}
+
+Map<String, dynamic> _stripOptionalMediaColumns(Map<String, dynamic> row) {
+  final out = Map<String, dynamic>.from(row);
+  for (final c in _kOptionalMediaColumns) {
+    out.remove(c);
+  }
+  return out;
+}
+
+/// تنفيذ مصار البوابة البعيدة مع إعادة محاولة واحدة بلا أعمدة الوسائط
+/// عند خطأ «عمود غير موجود». يعيد true إن نجحت المحاولة المختزلة.
+Future<T> _withOptionalMediaFallback<T>(
+  Future<T> Function(Map<String, dynamic> payload) send,
+  Map<String, dynamic> payload, {
+  required String op,
+}) async {
+  try {
+    return await send(payload);
+  } catch (e) {
+    if (!_isMissingColumnError(e)) rethrow;
+    final reduced = _stripOptionalMediaColumns(payload);
+    AppLogger.info(
+        '⚠️ Remote $op: خادم بلا أعمدة وسائط اختيارية — تُعيد المحاولة بدونها (تظهر بعد تطبيق 0005/0008)');
+    return await send(reduced);
+  }
+}
 
 /// تنفيذ المصادر البعيدة فوق Supabase (PostgreSQL) — نفس واجهات
 /// `remote_data_sources.dart` تمامًا: لا تغيير في المستودعات أو الشاشات.
@@ -90,10 +145,15 @@ class SupabasePoemsRemote extends _SupabaseRemoteBase
   Future<void> createPoem(PoemModel poem) async {
     // إدراج idempotent (ON CONFLICT DO NOTHING): إعادة المحاولة لا تعيد
     // الإنشاء ولا ترفع العدّاد مرتين — يُعاد فقط ما أُدرج فعليًا للتو
-    final inserted = await _c
-        .from('poems')
-        .upsert(poemToRow(poem), onConflict: 'id', ignoreDuplicates: true)
-        .select('id');
+    final row = poemToRow(poem);
+    final inserted = await _withOptionalMediaFallback(
+      (payload) async => _c
+          .from('poems')
+          .upsert(payload, onConflict: 'id', ignoreDuplicates: true)
+          .select('id'),
+      row,
+      op: 'createPoem',
+    );
     if (inserted.isNotEmpty) {
       await _bump('user_poems', poem.poetId, 1);
     }
@@ -101,11 +161,16 @@ class SupabasePoemsRemote extends _SupabaseRemoteBase
 
   @override
   Future<void> updatePoem(PoemModel poem) async {
-    await _c
-        .from('poems')
-        .update(poemUpdateFields(poem))
-        .eq('id', poem.id)
-        .eq('is_deleted', false);
+    final fields = poemUpdateFields(poem);
+    await _withOptionalMediaFallback(
+      (payload) async => _c
+          .from('poems')
+          .update(payload)
+          .eq('id', poem.id)
+          .eq('is_deleted', false),
+      fields,
+      op: 'updatePoem',
+    );
   }
 
   @override
@@ -165,6 +230,47 @@ class SupabaseUsersRemote extends _SupabaseRemoteBase
         .order('name')
         .limit(limit);
     return rows.map(userFromRow).toList();
+  }
+
+  @override
+  Future<List<UserModel>> listPoets({
+    required String sort,
+    required int limit,
+    required int offset,
+    String? school,
+  }) async {
+    final orderColumn = sort == 'active' ? 'poems_count' : 'created_at';
+    final schoolSafe =
+        school?.replaceAll(RegExp(r'[%_,()."]'), ' ').replaceAll(RegExp(r'\s+'), ' ').trim() ?? '';
+    var q = _c
+        .from('users')
+        .select()
+        .eq('user_type', 'poet')
+        .eq('is_deleted', false);
+    if (schoolSafe.isNotEmpty) {
+      q = q.ilike('poetic_schools', '%$schoolSafe%');
+    }
+    final rows = await q
+        .order(orderColumn, ascending: false)
+        .range(offset, offset + limit - 1);
+    return rows.map((r) => userFromRow(Map<String, dynamic>.from(r as Map))).toList();
+  }
+
+  @override
+  Future<UserModel?> findUserByUsername(String username) async {
+    final q = sanitizeSearchQuery(username);
+    if (q.isEmpty) return null;
+    final rows = await _c
+        .from('users')
+        .select()
+        .eq('is_deleted', false)
+        .ilike('username', q)
+        .limit(3);
+    for (final r in rows) {
+      final u = userFromRow(Map<String, dynamic>.from(r as Map));
+      if ((u.username ?? '').toLowerCase() == q.toLowerCase()) return u;
+    }
+    return null;
   }
 }
 
@@ -365,6 +471,92 @@ class SupabaseInteractionsRemote extends _SupabaseRemoteBase
       await _bump('user_following', followerId, -1);
       await _bump('user_followers', followingId, -1);
     }
+  }
+
+  /// تعقيم قيمة ilike (تزيل محارف بناء or(...) وفرم LIKE) — لا حقن بناء.
+  static String _likeSafe(String q) {
+    var out = q.replaceAll(RegExp(r'[,()."*%_\\]'), ' ');
+    out = out.replaceAll(RegExp(r'\s+'), ' ').trim();
+    return out;
+  }
+
+  @override
+  Future<List<RemoteFollowRow>> fetchFollowList({
+    required String userId,
+    required String direction,
+    required int limit,
+    required int offset,
+    String query = '',
+  }) async {
+    final followColumn = direction == 'followers' ? 'following_id' : 'follower_id';
+    final otherColumn = direction == 'followers' ? 'follower_id' : 'following_id';
+
+    // 1) عند البحث: حدّد المستخدمين المطابقين أولًا (حد أقصى 200) — لا مسح شامل.
+    List<String>? matchedIds;
+    final safe = _likeSafe(query);
+    if (safe.isNotEmpty) {
+      final q = safe;
+      final rows = await _c
+          .from('users')
+          .select('id')
+          .or('name.ilike.%$q%,username.ilike.%$q%')
+          .limit(200);
+      matchedIds = (rows as List)
+          .map((r) => '${Map<String, dynamic>.from(r as Map)['id']}')
+          .toList();
+      if (matchedIds.isEmpty) return const [];
+    }
+
+    // 2) صفحة العلاقات من الخادم (الأحدث أولًا)
+    var sel = _c
+        .from('follows')
+        .select('follower_id,following_id,created_at')
+        .eq(followColumn, userId);
+    if (matchedIds != null) {
+      sel = sel.inFilter(otherColumn, matchedIds);
+    }
+    final followRows = await sel
+        .order('created_at', ascending: false)
+        .range(offset, offset + limit - 1);
+
+    if (followRows.isEmpty) return const [];
+    final otherIds = (followRows as List)
+        .map((r) =>
+            '${Map<String, dynamic>.from(r as Map)[otherColumn]}')
+        .toList();
+
+    // 3) ترطيب الهوية دفعة واحدة (لا N+1)
+    final userRows =
+        await _c.from('users').select().inFilter('id', otherIds);
+    final byId = <String, UserModel>{};
+    for (final r in (userRows as List)) {
+      final m = userFromRow(Map<String, dynamic>.from(r as Map));
+      byId[m.id] = m;
+    }
+
+    return [
+      for (final r in followRows)
+        () {
+          final row = Map<String, dynamic>.from(r as Map);
+          final other = '${row[otherColumn]}';
+          return RemoteFollowRow(
+            followerId: '${row['follower_id']}',
+            followingId: '${row['following_id']}',
+            createdAt: DateTime.fromMillisecondsSinceEpoch(
+                (row['created_at'] as num?)?.toInt() ?? 0,
+                isUtc: true),
+            user: byId[other] ??
+                UserModel(
+                  id: other,
+                  name: '',
+                  email: '',
+                  avatar: '',
+                  userType: UserType.reader,
+                  createdAt: DateTime.fromMillisecondsSinceEpoch(0, isUtc: true),
+                ),
+          );
+        }(),
+    ];
   }
 }
 

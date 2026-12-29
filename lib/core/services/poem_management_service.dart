@@ -6,6 +6,7 @@ import 'package:qased/core/models/poem_model.dart';
 import 'package:qased/core/providers/auth_provider.dart';
 import 'package:qased/core/services/app_logger.dart';
 import 'package:qased/core/services/storage_upload_service.dart';
+import 'package:qased/core/services/media_storage_service.dart';
 import 'package:qased/features/poem_details/edit_poem_screen.dart';
 
 /// إدارة المنشور للمالك (تعديل/حذف) — مستعملة من البطاقة ومن صفحة
@@ -93,10 +94,20 @@ class PoemManagementService {
       await locator.poemsRepository.deletePoem(poem.id);
       // 2) إلغاء أي رفع وسائط معلّق لهذه القصيدة حتى لا تُرفع بعد حذفها
       await locator.mediaUploadManager.cancelForPoem(poem.id);
+      // 2ب) تنظيف النسخ الدائمة المحلية + صفوف poem_media (لا نملك
+      //     حذفًا فيزيائيًا للقصيدة — tombstone فقط — فبدون هذا تتراكم)
+      await locator.poemsRepository.clearUploadedMedia(poem.id,
+          types: const ['image', 'video', 'audio', 'music', 'thumbnail']);
+      await MediaStorageService.deletePoemSubtree(
+        userId: poem.poetId,
+        poemId: poem.id,
+      );
       // 3) تنظيف كائنات التخزين أفضل-جهد (روابط هذه القصيدة فقط)
       final urls = <String>[
         if (poem.videoUrl != null && poem.videoUrl!.isNotEmpty) poem.videoUrl!,
         if (poem.audioUrl != null && poem.audioUrl!.isNotEmpty) poem.audioUrl!,
+        if (poem.videoThumbnail != null && poem.videoThumbnail!.isNotEmpty)
+          poem.videoThumbnail!,
         ...poem.images,
       ].where((u) => u.startsWith('http')).toList();
       final paths = urls

@@ -1,3 +1,6 @@
+import 'dart:async';
+import 'dart:io';
+
 import 'package:flutter/material.dart';
 import 'package:uuid/uuid.dart';
 import '../services/auth_service.dart';
@@ -5,6 +8,8 @@ import '../services/session_service.dart';
 import '../services/auth_error_handler.dart';
 import '../services/offline_data_service.dart';
 import '../services/connectivity_service.dart';
+import '../services/media_storage_service.dart';
+import '../services/storage_upload_service.dart';
 import '../models/user_model.dart';
 import '../data/di/service_locator.dart';
 import 'package:qased/core/services/app_logger.dart';
@@ -36,6 +41,7 @@ class AuthProvider with ChangeNotifier {
   bool _isSignUp = false;
   bool _isInitialized = false;
   bool _isOnline = true;
+  bool _avatarSyncInFlight = false;
 
   AuthStatus _status = AuthStatus.initializing;
 
@@ -114,8 +120,44 @@ class AuthProvider with ChangeNotifier {
   }
   
   void _onConnectivityChanged(bool isOnline) {
+    final wasOffline = !_isOnline;
     _isOnline = isOnline;
     notifyListeners();
+    if (isOnline && wasOffline) {
+      // مهمة خلفية: رفع الصورة الشخصية المحلية المعلقة ثم إعادة إدراج
+      // التحديث بطابور المزامنة — الفشل لا يفقد الصورة ولا الجلسة،
+      // وتُعاد المحاولة مع كل عودة اتصال (محلية أولًا).
+      unawaited(_syncPendingAvatar());
+    }
+  }
+
+  /// رفع الصورة الشخصية المحلية المعلقة للسحابة عند عودة الاتصال.
+  Future<void> _syncPendingAvatar() async {
+    if (_avatarSyncInFlight) return;
+    final user = _currentUser;
+    if (user == null) return;
+    if (_status == AuthStatus.localOnly) return; // حساب محلي صريح — لا سحابة
+    final avatar = user.avatar;
+    if (MediaStorageService.classifyRef(avatar) != MediaRefKind.localFile) {
+      return; // صورة شبكة أو لا شيء — لا حاجة لرفع
+    }
+    _avatarSyncInFlight = true;
+    try {
+      final file = File(MediaStorageService.stripFileScheme(avatar));
+      if (!await file.exists()) {
+        AppLogger.info('⚠️ Local avatar file missing — بقاء المسار المحلي للعرض');
+        return;
+      }
+      final remoteUrl =
+          await StorageUploadService().uploadProfilePhoto(file, user.id);
+      // حفظ محلي + طابور مزامنة (payload مدمج) — بلا فقدان أو تكرار
+      await updateProfile(avatar: remoteUrl);
+      AppLogger.info('✅ Local profile avatar synced to cloud');
+    } catch (e) {
+      AppLogger.info('⚠️ Profile avatar sync deferred (offline/failure): $e');
+    } finally {
+      _avatarSyncInFlight = false;
+    }
   }
 
   Future<bool> signIn(String email, String password) async {
@@ -351,6 +393,7 @@ class AuthProvider with ChangeNotifier {
     String? country,
     String? avatar,
     List<String>? poeticSchools,
+    String? username,
   }) async {
     if (_currentUser == null) return false;
 
@@ -365,21 +408,27 @@ class AuthProvider with ChangeNotifier {
         bio: bio,
         avatar: avatar,
         poeticSchools: poeticSchools,
+        username: username,
       );
       await ServiceLocator.instance.usersRepository
           .saveProfile(_currentUser!);
       await _offlineData.cacheUser(_currentUser!);
 
       // 2) تحديث فوري للخادم عند التوفر (السلوك القديم محفوظ)
+      // صورة محلية معلّقة بالمزامنة لا تُرسل للخادم أبدًا (مسار جهاز لا
+      // يعني شيئًا لسيرفر) — تبقى محليًا وتُلتقط عند عودة الاتصال
       if (_isOnline) {
+        final serverAvatar =
+            (avatar != null && avatar.startsWith('http')) ? avatar : null;
         try {
           await _authService.updateUserProfile(
             userId: _currentUser!.id,
             fullName: fullName,
             bio: bio,
             country: country,
-            avatar: avatar,
+            avatar: serverAvatar,
             poeticSchools: poeticSchools,
+            username: username,
           );
         } catch (e) {
           AppLogger.info(

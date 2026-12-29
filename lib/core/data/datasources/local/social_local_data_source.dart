@@ -5,6 +5,8 @@ import 'package:qased/core/database/database_constants.dart';
 import 'package:qased/core/data/datasources/local/base_local_data_source.dart';
 import 'package:qased/core/data/mappers/entity_mappers.dart';
 import 'package:qased/core/models/comment_model.dart';
+import 'package:qased/core/models/follow_list_entry.dart';
+import 'package:qased/core/data/datasources/remote/remote_data_sources.dart';
 
 /// مصدر البيانات المحلية للتفاعلات الاجتماعية:
 /// تعليقات + إعجابات التعليقات + إعجابات/حفظ/مشاركات/مشاهدات/متابعة
@@ -341,6 +343,140 @@ class SocialLocalDataSource extends BaseLocalDataSource {
 
   // ==================== المتابعة ====================
 
+  static String _likeSafe(String q) => q.replaceAll(RegExp(r'[%_]'), '');
+
+  /// معرفات المستخدمين المطابقين للبحث (محليًا) — أساس ترشيح صفحات المتابعة
+  /// دون جلب كل المستخدمين إلى الذاكرة.
+  Future<List<String>?> _matchingUserIds(String query) async {
+    final q = _likeSafe(query.trim());
+    if (q.isEmpty) return null;
+    final rows = await (db.select(db.users)
+          ..where((u) =>
+              u.name.like('%$q%') | (u.username.like('%$q%'))))
+        .get();
+    return rows.map((u) => u.id).toList();
+  }
+
+  /// أيّ من [ids] أتابعه أنا الآن (batch واحد) — لحالة زر المتابعة في القوائم.
+  Future<Set<String>> myFollowingAmong(String? me, List<String> ids) async {
+    if (me == null || ids.isEmpty) return {};
+    final rows = await (db.select(db.follows)
+          ..where((f) =>
+              f.followerId.equals(me) & f.followingId.isIn(ids)))
+        .get();
+    return rows.map((r) => r.followingId).toSet();
+  }
+
+  /// ترطيب من الخادم: صفوف متابعة + مستخدموهم → محليًا (pull).
+  /// لا يعلّل أي تعديل محلي غير متزامن (يتخطاها) — مطابق لنمط users_local_data_source.
+  Future<void> upsertFollowsFromPull(List<RemoteFollowRow> rows) async {
+    if (rows.isEmpty) return;
+    await db.transaction(() async {
+      for (final r in rows) {
+        final existing = await (db.select(db.users)
+              ..where((u) => u.id.equals(r.user.id)))
+            .getSingleOrNull();
+        if (existing == null || existing.syncStatus == 'synced') {
+          await db.into(db.users).insertOnConflictUpdate(
+              r.user.toCompanion(syncStatus: 'synced'));
+        }
+        final exists = await (db.select(db.follows)
+              ..where((f) =>
+                  f.followerId.equals(r.followerId) &
+                  f.followingId.equals(r.followingId)))
+            .getSingleOrNull();
+        if (exists == null) {
+          await db.into(db.follows).insert(FollowsCompanion.insert(
+                id: BaseLocalDataSource.newId(),
+                followerId: r.followerId,
+                followingId: r.followingId,
+                createdAt: r.createdAt.millisecondsSinceEpoch,
+                syncStatus: const Value('synced'),
+              ));
+        }
+      }
+    });
+  }
+
+  /// ترطيب صفوف follows ببيانات users (استعلام واحد IN) — يحتفظ بترتيب العلاقات.
+  Future<List<FollowListEntry>> _hydrate(
+    List<FollowEntity> follows,
+    String otherSide, // 'follower' | 'following'
+    String? me,
+  ) async {
+    if (follows.isEmpty) return const [];
+    final ids = follows
+        .map((f) => otherSide == 'follower' ? f.followerId : f.followingId)
+        .toList();
+    final users = await (db.select(db.users)..where((u) => u.id.isIn(ids))).get();
+    final byId = {for (final u in users) u.id: u};
+    final mine = await myFollowingAmong(me, ids);
+    return [
+      for (final f in follows)
+        () {
+          final id = otherSide == 'follower' ? f.followerId : f.followingId;
+          final u = byId[id];
+          return FollowListEntry(
+            userId: id,
+            name: (u == null || u.name.trim().isEmpty) ? u?.username : u.name,
+            username: u?.username,
+            avatar: u == null
+                ? null
+                : (u.avatar.isNotEmpty ? u.avatar : u.profileImage),
+            bio: u?.bio,
+            followersCount: u?.followersCount,
+            createdAt: f.createdAt,
+            followedByMe: mine.contains(id),
+            isUnknown: u == null,
+          );
+        }(),
+    ];
+  }
+
+  /// صفحة متابعي [userId] — الأحدث أولًا. query يصفّي محليًا بلا جلب شامل.
+  Future<List<FollowListEntry>> fetchFollowersPage({
+    required String userId,
+    required String? currentUserId,
+    required int limit,
+    required int offset,
+    String query = '',
+  }) async {
+    final filter = await _matchingUserIds(query);
+    if (filter != null && filter.isEmpty) return const [];
+    final sel = db.select(db.follows)
+      ..where((f) => f.followingId.equals(userId));
+    if (filter != null) {
+      sel.where((f) => f.followerId.isIn(filter));
+    }
+    final rows = await (sel
+          ..orderBy([(f) => OrderingTerm.desc(f.createdAt)])
+          ..limit(limit, offset: offset))
+        .get();
+    return _hydrate(rows, 'follower', currentUserId);
+  }
+
+  /// صفحة الحسابات التي يتابعها [userId] — الأحدث أولًا.
+  Future<List<FollowListEntry>> fetchFollowingPage({
+    required String userId,
+    required String? currentUserId,
+    required int limit,
+    required int offset,
+    String query = '',
+  }) async {
+    final filter = await _matchingUserIds(query);
+    if (filter != null && filter.isEmpty) return const [];
+    final sel = db.select(db.follows)
+      ..where((f) => f.followerId.equals(userId));
+    if (filter != null) {
+      sel.where((f) => f.followingId.isIn(filter));
+    }
+    final rows = await (sel
+          ..orderBy([(f) => OrderingTerm.desc(f.createdAt)])
+          ..limit(limit, offset: offset))
+        .get();
+    return _hydrate(rows, 'following', currentUserId);
+  }
+
   Future<bool> isFollowing(String followerId, String followingId) async {
     final row = await (db.select(db.follows)
           ..where((f) =>
@@ -350,7 +486,30 @@ class SocialLocalDataSource extends BaseLocalDataSource {
     return row != null;
   }
 
+  /// عدد المتابعين الحقيقي من جدول follows (مصدر محلي فعلي).
+  Future<int> followersCountOf(String userId) async {
+    final count = db.follows.id.count();
+    final q = db.selectOnly(db.follows)
+      ..addColumns([count])
+      ..where(db.follows.followingId.equals(userId));
+    final row = await q.getSingle();
+    return row.read(count) ?? 0;
+  }
+
+  /// عدد المتابَعين الحقيقي من جدول follows (مصدر محلي فعلي).
+  Future<int> followingCountOf(String userId) async {
+    final count = db.follows.id.count();
+    final q = db.selectOnly(db.follows)
+      ..addColumns([count])
+      ..where(db.follows.followerId.equals(userId));
+    final row = await q.getSingle();
+    return row.read(count) ?? 0;
+  }
+
   Future<void> follow(String followerId, String followingId) async {
+    if (followerId == followingId) {
+      throw ArgumentError('لا يمكن متابعة الذات');
+    }
     await db.transaction(() async {
       final exists = await (db.select(db.follows)
             ..where((f) =>
@@ -376,12 +535,16 @@ class SocialLocalDataSource extends BaseLocalDataSource {
   }
 
   Future<void> unfollow(String followerId, String followingId) async {
+    if (followerId == followingId) {
+      throw ArgumentError('لا يمكن إلغاء متابعة الذات');
+    }
     await db.transaction(() async {
-      await (db.delete(db.follows)
+      final rows = await (db.delete(db.follows)
             ..where((f) =>
                 f.followerId.equals(followerId) &
                 f.followingId.equals(followingId)))
           .go();
+      if (rows == 0) return; // لا سجل محذوف ⇒ لا طابور ⇒ لا انحراف للعدادات
       await enqueue(
         entityType: 'follow',
         entityId: '$followerId:$followingId',

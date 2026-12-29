@@ -2,7 +2,7 @@ import 'package:flutter/material.dart';
 import '../models/user_model.dart';
 import '../theme/app_semantic_colors.dart';
 import 'app_card.dart';
-import 'package:qased/core/services/app_logger.dart';
+import 'user_avatar.dart';
 
 class UserCard extends StatelessWidget {
   final UserModel user;
@@ -28,18 +28,11 @@ class UserCard extends StatelessWidget {
       padding: const EdgeInsets.all(12),
       child: Row(
         children: [
-          CircleAvatar(
+          UserAvatar(
             radius: 28,
-            backgroundColor: semantic.surfaceSubtle,
-            backgroundImage: NetworkImage(user.getValidAvatarUrl()),
-            onBackgroundImageError: (exception, stackTrace) {
-              AppLogger.info('Failed to load avatar: $exception');
-            },
-            child: Icon(
-              Icons.person_outline,
-              size: 28,
-              color: semantic.iconSecondary,
-            ),
+            imageRef: user.getValidAvatarUrl(),
+            name: user.name,
+            userId: user.id,
           ),
           const SizedBox(width: 12),
           Expanded(

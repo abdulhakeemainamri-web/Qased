@@ -21,8 +21,16 @@ class PoemsRepository extends BaseRepository {
 
   // ==================== القراءة (محلي دائمًا) ====================
 
-  Stream<List<PoemModel>> watchFeed({int limit = 20}) =>
-      local.watchFeed(limit: limit, currentUserId: currentUserId);
+  Stream<List<PoemModel>> watchFeed({int limit = 20, String? poemType}) =>
+      local.watchFeed(limit: limit, currentUserId: currentUserId, poemType: poemType);
+
+  /// خلاصة المفضلة — القصائد التي حفظها المستخدم الحالي (محلي، لحظي).
+  Stream<List<PoemModel>> watchSavedFeed({int limit = 20}) =>
+      local.watchSavedFeed(limit: limit, currentUserId: currentUserId);
+
+  /// خلاصة المتابَعين — قصائد من يتابعهم المستخدم الحالي (محلي، لحظي).
+  Stream<List<PoemModel>> watchFollowingFeed({int limit = 20}) =>
+      local.watchFollowingFeed(limit: limit, currentUserId: currentUserId);
 
   Stream<PoemModel?> watchPoem(String poemId) =>
       local.watchPoem(poemId, currentUserId: currentUserId);
@@ -55,6 +63,59 @@ class PoemsRepository extends BaseRepository {
   }
 
   Future<int> countByPoet(String poetId) => local.countByPoet(poetId);
+
+  /// إدراج صف thumbnail مرفوع لوسائط قصيدة (فيديو) — تفويض للمحلي.
+  Future<void> attachThumbnailRow({
+    required String poemId,
+    required String localPath,
+    required String remoteUrl,
+  }) =>
+      local.attachThumbnailRow(
+        poemId: poemId,
+        localPath: localPath,
+        remoteUrl: remoteUrl,
+      );
+
+  /// إسقاط وسائط قصيدة مفردة محليًا (عند إزالة الوسيط أو حذف المنشور) —
+  /// يحذف صفوف poem_media وملفات qased_media المرتبطة (لا ملفات المستخدم).
+  Future<void> clearUploadedMedia(
+    String poemId, {
+    List<String> types = const ['video', 'audio', 'music', 'thumbnail'],
+  }) =>
+      local.clearUploadedMedia(poemId, types: types);
+
+  /// إدراج/تحديث أبعاد فيديو قصيدة (جدول خام poem_media_meta) —
+  /// تفويض للمحلي؛ لا يُسقط النشر إن فشل.
+  Future<void> attachVideoMediaMeta({
+    required String poemId,
+    int? width,
+    int? height,
+    double? aspectRatio,
+    int? durationMs,
+    int? fileSizeBytes,
+  }) =>
+      local.attachVideoMediaMeta(
+        poemId: poemId,
+        width: width,
+        height: height,
+        aspectRatio: aspectRatio,
+        durationMs: durationMs,
+        fileSizeBytes: fileSizeBytes,
+      );
+
+  /// القصائد المحفوظة للمستخدم الحالي — محلي بالكامل (دون إنترنت).
+  Future<List<PoemModel>> getSavedPoems({int limit = 50}) async {
+    final uid = currentUserId;
+    if (uid == null) return [];
+    return local.getSavedPoems(uid, limit: limit, currentUserId: uid);
+  }
+
+  /// القصائد المُعجب بها للمستخدم الحالي — محلي بالكامل (دون إنترنت).
+  Future<List<PoemModel>> getLikedPoems({int limit = 50}) async {
+    final uid = currentUserId;
+    if (uid == null) return [];
+    return local.getLikedPoems(uid, limit: limit, currentUserId: uid);
+  }
 
   /// بحث كتدفق: يُغذّي الفهرس المحلي من السحابة عند التوفر ثم يبث نتائج
   /// SQLite — يعمل دون إنترنت بالكامل.

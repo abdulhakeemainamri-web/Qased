@@ -16,6 +16,7 @@ class UserModel {
   int poemsCount;
   final List<String>? awards; // الجوائز
   final String country; // البلد
+  final String? username; // معرّف علني فريد (nullable — حسابات قديمة)
 
   UserModel({
     required this.id,
@@ -33,22 +34,26 @@ class UserModel {
     this.poemsCount = 0,
     this.awards,
     this.country = '',
+    this.username,
   });
 
   String getValidAvatarUrl() {
-    if (avatar.isNotEmpty && avatar != '' && avatar != 'null') {
-      final trimmed = avatar.trim();
-      if (trimmed.isNotEmpty && !trimmed.startsWith('file://')) {
-        try {
-          Uri.parse(trimmed);
-          return trimmed;
-        } catch (e) {
-          AppLogger.info('⚠️ Invalid user avatar URL: $trimmed');
-          return 'https://i.pravatar.cc/150?img=12';
-        }
+    final raw = avatar.trim();
+    if (raw.isEmpty || raw == 'null') return '';
+    if (raw.startsWith('file://')) {
+      try {
+        return Uri.parse(raw).toFilePath();
+      } catch (_) {
+        return '';
       }
     }
-    return 'https://i.pravatar.cc/150?img=12';
+    // رابط شبكة أو مسار ملف محلي دائم — كلاهما صورة حقيقية تُعرض.
+    if (raw.startsWith('http://') ||
+        raw.startsWith('https://') ||
+        raw.contains('/')) {
+      return raw;
+    }
+    return '';
   }
 
   // تحويل من JSON مع معالجة شاملة
@@ -99,6 +104,9 @@ class UserModel {
             ? List<String>.from(json['awards'] as List? ?? [])
             : null,
         country: (json['country'] as String?) ?? '',
+        username: (json['username'] as String?)?.trim().isEmpty == true
+            ? null
+            : (json['username'] as String?)?.trim(),
       );
     } catch (e) {
       AppLogger.info('❌ Error parsing UserModel from JSON: $e');
@@ -124,6 +132,7 @@ class UserModel {
       'poemsCount': poemsCount,
       'awards': awards,
       'country': country,
+      'username': username,
     };
   }
 
@@ -144,6 +153,7 @@ class UserModel {
     int? poemsCount,
     List<String>? awards,
     String? country,
+    String? username,
   }) {
     return UserModel(
       id: id ?? this.id,
@@ -161,6 +171,7 @@ class UserModel {
       poemsCount: poemsCount ?? this.poemsCount,
       awards: awards ?? this.awards,
       country: country ?? this.country,
+      username: username ?? this.username,
     );
   }
 }
