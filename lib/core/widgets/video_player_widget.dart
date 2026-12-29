@@ -165,7 +165,7 @@ class _VideoPlayerWidgetState extends State<VideoPlayerWidget>
     // اشتراك مرة واحدة مع موضع التمرير المحيط (إن وُجد) — لا يعمل
     // خارج قائمة قابلة للتمرير (تفاصيل/معاينة) ويبقى الفحص الأولي يعمل.
     if (_scrollPosition == null) {
-      final scrollable = Scrollable.of(context);
+      final scrollable = Scrollable.maybeOf(context);
       _scrollPosition = scrollable?.position;
       _scrollPosition?.addListener(_onScroll);
     }

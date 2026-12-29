@@ -690,11 +690,8 @@ class PoemsLocalDataSource extends BaseLocalDataSource {
         if (p != null &&
             p.contains('qased_media') &&
             p != localPath) {
-          // فيديو/غلاف قديم لم يعد مستخدمًا — احذف نسخة التخزين المحلية
-          try {
-            final f = File(p);
-            if (await f.exists()) await f.delete();
-          } catch (_) {}
+          // غلاف قديم لم يعد مستخدمًا — احذف نسختنا الدائمة (لا ملفات المستخدم)
+          await MediaStorageService.deleteDurableIfOurs(p);
         }
       }
       await (db.delete(db.poemMedia)
