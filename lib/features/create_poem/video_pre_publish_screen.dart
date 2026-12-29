@@ -81,6 +81,9 @@ class _VideoPrePublishScreenState extends State<VideoPrePublishScreen> {
 
   VideoPlayerController? _controller;
   bool _initialized = false;
+  /// خطأ تهيئة المعاينة (ملف تالف/غير مدعوم/تعذر القراءة) — تُعرض
+  /// رسالة واضحة مع «إعادة المحاولة» بدل سبينر لا نهائي.
+  String? _initError;
   double _volume = 1.0;
   double _savedVolume = 1.0;
 
@@ -114,16 +117,34 @@ class _VideoPrePublishScreenState extends State<VideoPrePublishScreen> {
   }
 
   Future<void> _initPlayer() async {
+    // تحرير أي مشغّل سابق قبل (إعادة)المحاولة — لا وحدتان حيتان.
+    final previous = _controller;
+    if (previous != null) {
+      previous.removeListener(_trimPreviewListener);
+      try {
+        await previous.dispose();
+      } catch (_) {}
+    }
     final controller = VideoPlayerController.file(widget.videoFile);
     controller.addListener(_trimPreviewListener);
-    setState(() => _controller = controller);
+    setState(() {
+      _controller = controller;
+      _initialized = false;
+      _initError = null;
+    });
     try {
       await controller.initialize();
       if (!mounted) return;
       await controller.setLooping(true);
-      setState(() => _initialized = true);
+      setState(() {
+        _initialized = true;
+        _initError = null;
+      });
     } catch (e) {
       AppLogger.info('Video preview init error: $e');
+      if (!mounted) return;
+      setState(() => _initError =
+          'تعذر تشغيل معاينة الفيديو — قد يكون الملف تالفًا أو غير مدعوم');
     }
   }
 
@@ -444,6 +465,36 @@ class _VideoPrePublishScreenState extends State<VideoPrePublishScreen> {
     );
   }
 
+  /// حالة الخطأ: رسالة عربية واضحة + زر إعادة المحاولة — بلا سبينر
+  /// لا نهائي وبلا شاشة فارغة عند فشل تهيئة الملف.
+  Widget _buildPreviewError(AppSemanticColors semantic) {
+    return Container(
+      color: semantic.mediaScrim,
+      alignment: Alignment.center,
+      padding: const EdgeInsets.all(20),
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        mainAxisAlignment: MainAxisAlignment.center,
+        children: [
+          Icon(Icons.videocam_off_outlined,
+              size: 44, color: semantic.mediaForeground.withValues(alpha: 0.6)),
+          const SizedBox(height: 10),
+          Text(
+            _initError ?? 'تعذر تهيئة المعاينة',
+            textAlign: TextAlign.center,
+            style: TextStyle(fontSize: 13, color: semantic.mediaForeground),
+          ),
+          const SizedBox(height: 10),
+          OutlinedButton.icon(
+            onPressed: _initPlayer,
+            icon: const Icon(Icons.refresh_rounded, size: 18),
+            label: const Text('إعادة المحاولة'),
+          ),
+        ],
+      ),
+    );
+  }
+
   // ───────────────────────── المعاينة ─────────────────────────
   Widget _buildPreviewCard(AppSemanticColors semantic) {
     final c = _controller;
@@ -473,14 +524,16 @@ class _VideoPrePublishScreenState extends State<VideoPrePublishScreen> {
               return SizedBox(
                 width: fit.width,
                 height: fit.height,
-                child: _initialized && c != null
-                    ? VideoPlayer(c)
-                    : Center(
-                        child: CircularProgressIndicator(
-                          color: semantic.mediaAccent,
-                          strokeWidth: 2,
-                        ),
-                      ),
+                child: _initError != null
+                    ? _buildPreviewError(semantic)
+                    : _initialized && c != null
+                        ? VideoPlayer(c)
+                        : Center(
+                            child: CircularProgressIndicator(
+                              color: semantic.mediaAccent,
+                              strokeWidth: 2,
+                            ),
+                          ),
               );
             }),
             Container(
